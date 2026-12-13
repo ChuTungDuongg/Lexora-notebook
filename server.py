@@ -35,6 +35,7 @@ if getattr(sys, "frozen", False):
 os.environ["TESSDATA_PREFIX"] = str(ASSETS_ROOT / "tessdata")
 
 import pages
+import book_backup
 from pages import get_json, write_json
 import key_vault
 from openai_luna import LunaClient, LunaError, MODEL
@@ -426,6 +427,86 @@ async def books():
     return [d.summary() for d in sorted(library.values(), key=lambda d: d.meta.get("modified", 0), reverse=True)]
 
 
+class BackupSelection(BaseModel, extra="forbid"):
+    ids: list[str] = Field(min_length=1, max_length=2000)
+
+
+class BackupDownload(FileResponse):
+    """Release the temporary archive even if the reader cancels the download."""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            Path(self.path).unlink(missing_ok=True)
+
+
+@app.post("/api/backups/export")
+async def backup_books(selection: BackupSelection):
+    keys = set(selection.ids)
+    if len(keys) != len(selection.ids):
+        raise HTTPException(400, "Mỗi cuốn sách chỉ được chọn một lần.")
+    docs = [book_for(key) for key in selection.ids]
+    if (keys & exports or any(k in keys for k, _ in edits) or (working and working[0] in keys)
+            or any(doc.pending() for doc in docs)):
+        raise HTTPException(409, "Hãy tạm dừng dịch và đợi thao tác hiện tại hoàn tất trước khi sao lưu.")
+    exports.update(keys)
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=DATA, suffix=".zip", delete=False) as file:
+            path = Path(file.name)
+        await asyncio.to_thread(book_backup.write_archive, path, [doc.folder for doc in docs])
+        response = BackupDownload(path, filename=time.strftime("SongNgu-%Y-%m-%d.zip"),
+                                  media_type="application/zip")
+        path = None  # The response now owns the temporary ZIP.
+        return response
+    except book_backup.InvalidBackup as exc:
+        raise HTTPException(400, str(exc)) from None
+    except OSError:
+        raise HTTPException(507, "Không tạo được tệp sao lưu. Hãy kiểm tra dung lượng ổ đĩa.") from None
+    finally:
+        exports.difference_update(keys)
+        if path is not None:
+            path.unlink(missing_ok=True)
+
+
+def install_books(staging, items):
+    # No awaits during publication. Concurrent imports can only see complete books.
+    new = {key: Book(staging / key, meta) for key, meta in items.items()
+           if key not in library and not os.path.lexists(DATA / key)}
+    moved = []
+    try:
+        for doc in new.values():
+            doc.folder = doc.folder.rename(DATA / doc.id)
+            moved.append(doc)
+    except OSError:
+        for doc in reversed(moved):
+            doc.folder.rename(staging / doc.id)
+        raise
+    library.update(new)
+    return {"imported": len(new), "skipped": len(items) - len(new),
+            "paused": sum(bool(doc.meta["paused"]) for doc in new.values())}
+
+
+@app.post("/api/backups/import")
+async def restore_books(request: Request):
+    try:
+        with tempfile.TemporaryDirectory(dir=DATA, prefix=".restore-") as tmp:
+            staging = Path(tmp)
+            path = staging / "upload.zip"
+            with path.open("xb") as file:
+                async for chunk in request.stream():
+                    if file.tell() + len(chunk) > book_backup.MAX_ARCHIVE:
+                        raise HTTPException(413, "Tệp ZIP vượt giới hạn 16 GB.")
+                    file.write(chunk)
+            items = await pdf_job(book_backup.unpack_archive, path, staging)
+            return install_books(staging, items)
+    except book_backup.InvalidBackup as exc:
+        raise HTTPException(400, str(exc)) from None
+    except OSError:
+        raise HTTPException(507, "Không thể khôi phục. Hãy kiểm tra dung lượng và quyền ghi thư viện.") from None
+
+
 @app.get("/api/ping")
 async def ping():
     return {"app": "SongNgu"}
@@ -677,6 +758,8 @@ async def organize(key: str, body: OrganizeBook):
 @app.post("/api/books/{key}/{action}")
 async def action(key: str, action: Literal["pause", "resume", "retry", "remove"]):
     doc = book_for(key)
+    if action in ("resume", "retry") and key in exports:
+        raise HTTPException(409, "Hãy đợi xuất tệp xong trước khi tiếp tục dịch.")
     if action == "remove":
         if key in exports or any(k == key for k, _ in edits):
             raise HTTPException(409, "Hãy đợi app lưu thay đổi hoặc xuất tệp xong.")

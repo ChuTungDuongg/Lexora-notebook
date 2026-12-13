@@ -1,4 +1,4 @@
-# Song Ngữ 1.1.0 cho Windows x64
+# Song Ngữ 1.2.0 cho Windows x64
 
 ## Mã nguồn và giấy phép
 

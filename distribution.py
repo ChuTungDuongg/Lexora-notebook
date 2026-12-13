@@ -9,6 +9,7 @@ import tempfile
 
 _FILES = (
     "server.py",
+    "book_backup.py",
     "pages.py",
     "desktop.py",
     "desktop_session.py",

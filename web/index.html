@@ -19,6 +19,7 @@
    <button data-filter="review" data-icon="file-text" aria-pressed="false">Cần kiểm tra <span>0</span></button>
   </div>
   <div class="shelfSettings">
+   <button id="homeBackup" title="Sao lưu và khôi phục" aria-label="Sao lưu và khôi phục" aria-haspopup="dialog" data-icon="archive"><span>Sao lưu và khôi phục</span></button>
    <button id="homeTerms" title="Từ điển thuật ngữ" data-icon="notebook-pen"><span>Từ điển thuật ngữ</span></button>
    <button id="homeTheme" title="Đổi nền đọc" data-icon="moon"><span>Đổi nền đọc</span></button>
    <button id="homeApi" title="Cài đặt OpenAI" data-icon="shield-check"><span>OpenAI<small id="homeEngine">Dịch ngoại tuyến</small></span></button>
@@ -118,7 +119,44 @@
   <button id="bookmark" data-icon="bookmark" title="Đánh dấu trang"><span>Đánh dấu</span></button>
  </footer>
 </main>
-<dialog id="popup"><div class="dia-head"><h2 id="diaTitle"></h2><button id="dismiss" class="icon" data-icon="x" title="Đóng"></button></div><div id="body"></div></dialog>
+<dialog id="popup" aria-labelledby="diaTitle"><div class="dia-head"><h2 id="diaTitle"></h2><button id="dismiss" class="icon" data-icon="x" title="Đóng"></button></div><div id="body"></div></dialog>
+<template id="backupTemplate">
+ <div id="backupPanel">
+  <div class="backupTabs" role="group" aria-label="Thao tác với thư viện">
+   <button id="backupTab" aria-controls="backupBooks" data-icon="download">Sao lưu</button>
+   <button id="restoreTab" aria-controls="restoreBooks" data-icon="file-up">Khôi phục</button>
+  </div>
+  <div id="backupBooks">
+   <p>Chọn tài liệu để lưu chung vào một tệp ZIP. Mỗi tài liệu gồm PDF gốc, bản dịch, phần hiệu đính, ghi chú, tô sáng và dấu trang.</p>
+   <input id="backupSearch" type="search" placeholder="Tìm theo tên tài liệu" aria-label="Tìm tài liệu để sao lưu">
+   <div class="backupSelection">
+    <label><input id="backupAll" type="checkbox"><span id="backupAllLabel">Chọn tất cả</span></label>
+    <span id="backupCount" role="status"></span>
+   </div>
+   <div id="backupList" role="group" aria-label="Tài liệu để sao lưu"></div>
+  </div>
+  <div id="restoreBooks" hidden>
+   <p>Chọn tệp ZIP đã xuất từ Song Ngữ. Ứng dụng sẽ bỏ qua tài liệu trùng và giữ nguyên bản trên máy. Tài liệu đang dịch dở sẽ tạm dừng cho đến khi bạn tiếp tục dịch.</p>
+   <div class="backupPicker">
+    <input id="backupFile" type="file" accept=".zip,application/zip" hidden>
+    <button id="backupChoose" class="border" data-icon="folder-open">Chọn tệp ZIP</button>
+    <span id="backupFilename">Chưa chọn tệp</span>
+   </div>
+  </div>
+  <p class="backupPrivacy"><i data-icon="shield-check"></i>Tệp ZIP không được mã hóa và không chứa khóa API.</p>
+  <div class="buttons">
+   <button id="backupCancel" class="border">Đóng</button>
+   <button id="backupExport" class="primary" data-icon="download" disabled>Xuất ZIP</button>
+   <button id="backupImport" class="primary" data-icon="file-up" hidden disabled>Khôi phục</button>
+  </div>
+ </div>
+ <p id="backupStatus" role="status"></p>
+ <div id="backupResult" hidden>
+  <h2 tabindex="-1"></h2>
+  <p></p>
+  <div class="buttons"><button id="backupDone" class="primary">Về thư viện</button></div>
+ </div>
+</template>
 <div id="themeMenu" popover aria-label="Tùy chọn hiển thị">
  <h2>Nền đọc</h2>
  <div class="swatches">

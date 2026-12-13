@@ -6,7 +6,7 @@ from distribution import runtime_manifest
 
 
 APPROVED = {
-    "server.py", "pages.py", "desktop.py", "desktop_session.py", "layout.py",
+    "server.py", "book_backup.py", "pages.py", "desktop.py", "desktop_session.py", "layout.py",
     "source_fonts.py", "comparison_marks.py", "fonts/OFL.txt",
     "fonts/MontserratRegular.ttf", "fonts/MontserratBold.ttf", "fonts/MontserratBlack.ttf",
     "fonts/MontserratItalic.ttf", "fonts/MontserratBoldItalic.ttf",

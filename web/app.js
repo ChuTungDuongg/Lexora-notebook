@@ -22,14 +22,18 @@ function button(text, fn, cls='', glyph='') {
   b.onclick = fn
   return b
 }
-for (const control of document.querySelectorAll('[data-icon]')) {
-  if (control.tagName==='I') {
-    control.replaceWith(icon(control.dataset.icon))
-    continue
+function addIcons(root) {
+  for (const control of root.querySelectorAll('[data-icon]')) {
+    if (control.tagName==='I') {
+      control.replaceWith(icon(control.dataset.icon))
+      continue
+    }
+    control.prepend(icon(control.dataset.icon))
+    if (control.title && !control.textContent) control.ariaLabel = control.title
   }
-  control.prepend(icon(control.dataset.icon))
-  if (control.title && !control.textContent) control.ariaLabel = control.title
 }
+addIcons(document)
+addIcons(el('backupTemplate').content)
 let toastTimer
 function toast(msg, duration=3600) {
   clearTimeout(toastTimer)
@@ -45,7 +49,7 @@ function fail(e) {
   } else toast(msg, 6000)
 }
 window.addEventListener('unhandledrejection', e => { e.preventDefault(); fail(e.reason) })
-async function api(path, payload, headers={}) {
+async function apiResponse(path, payload, headers={}) {
   const opts = {headers}
   if (payload !== undefined) {
     opts.method = 'POST'
@@ -63,7 +67,10 @@ async function api(path, payload, headers={}) {
     const data = await response.json().catch(()=>({}))
     throw new Error(typeof data.detail === 'string' ? data.detail : 'Thao tác không thành công. Vui lòng thử lại.')
   }
-  return response.json()
+  return response
+}
+async function api(path, payload, headers) {
+  return (await apiResponse(path, payload, headers)).json()
 }
 const mobile = matchMedia('(max-width: 1000px)')
 function sidebar(open) {
@@ -96,6 +103,7 @@ el('dismiss').onclick = close
 el('popup').addEventListener('close', () => {
   const field = el('apiKey')
   if (field) field.value = ''
+  if (!el('popup').open && el('backupPanel')) el('body').replaceChildren()
 })
 el('popup').onclick = e => {
   if (el('dismiss').disabled) return
@@ -276,6 +284,7 @@ const filters={
 const titles={all:'Tài liệu của tôi',pins:'Đã ghim',active:'Đang dịch',review:'Cần kiểm tra'}
 const plain=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('đ','d')
 const bookUrl=b=>'books/'+b.id+'/'
+const bookEngine=item=>item.sample?'Bản mẫu':isCloud(item)?'GPT-6 Luna':'Ngoại tuyến'
 async function enterBook(item) {
   const book=await api(bookUrl(item)+'open',{})
   close()
@@ -343,8 +352,7 @@ function card(item) {
   const summary=node('span','bookSummary')
   const name=node('strong','',item.title)
   if (item.pinned) name.prepend(icon('pin'))
-  const engine=item.sample?'Bản mẫu':isCloud(item)?'GPT-6 Luna':'Ngoại tuyến'
-  summary.append(name,node('small','',item.pages+' trang   ·   '+engine))
+  summary.append(name,node('small','',item.pages+' trang   ·   '+bookEngine(item)))
   read.append(thumb,summary)
   const complete=item.done===item.pages
   const review=Object.keys(item.review||{}).length
@@ -437,6 +445,156 @@ el('homeTerms').onclick=()=>dictionary()
 el('homeTheme').onclick=()=>theme(document.documentElement.dataset.theme==='dark'?'light':'dark')
 el('library').onclick=library
 el('shelfScroll').onscroll=()=>{if(el('bookMenu').matches(':popover-open')) el('bookMenu').hidePopover()}
+
+function backupSelection() {
+  const list=el('backupList'), all=el('backupAll'), search=el('backupSearch')
+  const options=books.map(book=>{
+    const row=node('label'), check=node('input'), summary=node('span')
+    check.type='checkbox'
+    check.value=book.id
+    const progress=book.done===book.pages?book.pages+' trang':'Đã dịch '+book.done+'/'+book.pages+' trang'
+    summary.append(node('strong','',book.title),node('small','',progress+' · '+bookEngine(book)))
+    row.append(check,summary)
+    list.append(row)
+    return {row,check,title:plain(book.title)}
+  })
+  const empty=node('p','','Không tìm thấy tài liệu.')
+  list.append(empty)
+  const matching=()=>options.filter(item=>!item.row.hidden)
+  const selected=()=>options.filter(item=>item.check.checked).map(item=>item.check.value)
+  function update() {
+    const visible=matching(), count=selected().length
+    const marked=visible.filter(item=>item.check.checked).length
+    all.disabled=!visible.length
+    all.checked=marked>0 && marked===visible.length
+    all.indeterminate=marked>0 && marked<visible.length
+    empty.hidden=!!visible.length
+    el('backupCount').textContent='Đã chọn '+count+' / '+options.length
+    el('backupExport').disabled=!count || count>2000
+    el('backupStatus').textContent=count>2000?'Mỗi tệp ZIP có thể chứa tối đa 2.000 tài liệu.':''
+  }
+  search.oninput=()=>{
+    const term=plain(search.value.trim())
+    el('backupAllLabel').textContent=term?'Chọn kết quả':'Chọn tất cả'
+    for (const item of options) item.row.hidden=!item.title.includes(term)
+    list.scrollTop=0
+    update()
+  }
+  all.onchange=()=>{
+    for (const item of matching()) item.check.checked=all.checked
+    update()
+  }
+  list.onchange=update
+  update()
+  return selected
+}
+function backupDialog() {
+  modal('Sao lưu và khôi phục').append(el('backupTemplate').content.cloneNode(true))
+  const panel=el('backupPanel'), status=el('backupStatus'), file=el('backupFile')
+  const selected=backupSelection()
+  function switchMode(restore) {
+    pressed('backupTab',!restore)
+    pressed('restoreTab',restore)
+    el('backupBooks').hidden=el('backupExport').hidden=restore
+    el('restoreBooks').hidden=el('backupImport').hidden=!restore
+    status.textContent=''
+  }
+  function report(message,error=false) {
+    status.classList.toggle('error',error)
+    status.textContent=message
+  }
+  async function run(message,task) {
+    if (panel.inert) return
+    const trigger=document.activeElement
+    panel.inert=el('dismiss').disabled=true
+    report(message)
+    try {
+      await task()
+    } catch (e) {
+      report(e.message==='Failed to fetch'?'Mất kết nối với ứng dụng. Hãy mở lại Song Ngữ.':e.message,true)
+    } finally {
+      panel.inert=el('dismiss').disabled=false
+      if (!panel.hidden) trigger.focus()
+    }
+  }
+  el('backupCancel').onclick=el('backupDone').onclick=close
+  el('backupTab').onclick=()=>switchMode(false)
+  el('restoreTab').onclick=()=>switchMode(true)
+  el('backupTab').disabled=!books.length
+  switchMode(!books.length)
+  el(books.length?'backupSearch':'backupChoose').focus()
+  // Creating a large archive can outlast the click that started it. A fresh
+  // click lets Edge open its save dialog, then stream directly to that file.
+  async function saveLargeArchive(response,filename,size) {
+    const controls=node('div','buttons')
+    report('Đã tạo bản sao lưu ('+Math.ceil(size/1024/1024)+' MB). Chọn nơi lưu tệp ZIP.')
+    status.after(controls)
+    panel.hidden=true
+    try {
+      const target=await new Promise((resolve,reject)=>{
+        const choose=button('Chọn nơi lưu',()=>{
+          window.showSaveFilePicker({suggestedName:filename,types:[
+            {description:'Tệp ZIP',accept:{'application/zip':['.zip']}}
+          ]}).then(resolve,reject)
+        },'primary','folder-open')
+        controls.append(button('Hủy',()=>resolve(null),'border'),choose)
+        choose.focus()
+      })
+      controls.remove()
+      if (!target) return report('Đã hủy lưu tệp ZIP.')
+      report('Đang lưu tệp ZIP…')
+      await response.body.pipeTo(await target.createWritable())
+      report('Đã lưu '+target.name+'.')
+    } catch (e) {
+      if (e.name==='AbortError') return report('Đã hủy lưu tệp ZIP.')
+      throw new Error('Không thể lưu tệp ZIP. Hãy kiểm tra dung lượng và quyền ghi thư mục.')
+    } finally {
+      controls.remove()
+      panel.hidden=false
+      await response.body.cancel().catch(()=>{})
+    }
+  }
+  el('backupExport').onclick=()=>run('Đang tạo tệp ZIP…',async()=>{
+    const response=await apiResponse('backups/export',{ids:selected()})
+    const filename='SongNgu-'+new Date().toLocaleDateString('sv-SE')+'.zip'
+    const size=Number(response.headers.get('Content-Length'))
+    if (size>256*1024*1024 && window.showSaveFilePicker) return saveLargeArchive(response,filename,size)
+    const link=node('a')
+    link.download=filename
+    link.href=URL.createObjectURL(await response.blob())
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+    report('Đã tạo '+link.download+'. Xem tệp trong mục Tải xuống.')
+  })
+  el('backupChoose').onclick=()=>file.click()
+  file.onchange=()=>{
+    const zip=file.files[0]
+    el('backupFilename').textContent=zip?.name || 'Chưa chọn tệp'
+    const valid=zip?.size>0 && /\.zip$/i.test(zip.name)
+    el('backupImport').disabled=!valid
+    report(zip && !valid?'Hãy chọn tệp ZIP có dữ liệu do Song Ngữ tạo.':'',!valid)
+  }
+  el('backupImport').onclick=()=>run('Đang khôi phục tài liệu…',async()=>{
+    const {imported,skipped,paused}=await api('backups/import',file.files[0],{'Content-Type':'application/zip'})
+    bookFilter='all'
+    el('findBook').value=''
+    let note='Đã bỏ qua '+skipped+' tài liệu trùng. '
+    if (paused) note+=paused+' tài liệu dịch dở đang tạm dừng. Mở từng tài liệu để tiếp tục dịch.'
+    try {
+      await fetchBooks()
+    } catch {
+      note+=' Chưa tải được thư viện. Hãy mở lại ứng dụng để xem tài liệu.'
+    }
+    report('')
+    panel.hidden=true
+    el('backupResult').hidden=false
+    const heading=$('#backupResult h2')
+    heading.textContent='Đã khôi phục '+imported+' tài liệu'
+    $('#backupResult p').textContent=note
+    heading.focus()
+  })
+}
+el('homeBackup').onclick=backupDialog
 
 let saveQueue = Promise.resolve()
 function save() {

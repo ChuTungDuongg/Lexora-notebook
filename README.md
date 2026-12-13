@@ -1,6 +1,23 @@
 # Song Ngữ cho Windows
 
-Nếu đã có bộ cài, giải nén **SongNgu-1.1.0-Windows-x64.zip**, chạy **SongNgu-Setup-1.1.0-x64.exe** và mở **Song Ngữ Notebook** trong menu Bắt đầu. Bộ cài dành cho Windows x64, gồm mô hình dịch và dữ liệu OCR. Gỡ ứng dụng vẫn giữ thư viện cá nhân.
+Giải nén **SongNgu-1.2.0-Windows-x64.zip**, chạy **SongNgu-Setup-1.2.0-x64.exe** và mở **Song Ngữ Notebook** trong menu Bắt đầu. Bộ cài dành cho Windows x64, gồm mô hình dịch và dữ liệu OCR. Gỡ ứng dụng vẫn giữ thư viện cá nhân.
+
+## Cập nhật trong thư mục cũ
+
+1. Dùng cùng tài khoản Windows. Chờ các tác vụ hoàn tất hoặc tạm dừng dịch, sau đó đóng Song Ngữ. Bạn có thể giữ nguyên bản đang cài.
+2. Chạy bộ cài mới. Kiểm tra đường dẫn được gợi ý hoặc nhấn **Duyệt...** để chọn đúng thư mục chứa `SongNgu.exe` của bản cài trước. Đường dẫn mặc định là `%LOCALAPPDATA%\Programs\SongNguNotebook`.
+3. Tiếp tục cài đặt. Nếu ứng dụng còn chạy ngầm, đợi khoảng 2 phút rồi thử lại. Bộ cài sẽ từ chối thư mục lạ, thư mục con của bản cài và phiên bản mới hơn.
+
+Thư viện của tài khoản Windows nằm riêng tại `%LOCALAPPDATA%\SongNgu\library`. Cập nhật từ bản 1.1.0 giữ lại sách, bản dịch và ghi chú. Để cài mới, chọn thư mục trống.
+
+## Sao lưu và chuyển sách sang máy khác
+
+- Từ bản 1.2.0, vào **Thư viện PDF → Sao lưu và khôi phục**. Tạm dừng những tài liệu còn đang dịch và đợi thao tác hiện tại kết thúc. Tích chọn từng sách hoặc tìm theo tên và nhấn **Chọn kết quả**. Chọn **Xuất ZIP** để lưu chung một tệp.
+- Mỗi sách gồm PDF gốc, các trang đã dịch, hiệu đính, bộ nhớ dịch riêng, mục lục, ghi chú, tô sáng, dấu trang và vị trí đọc. Mỗi nhóm tối đa 2.000 sách và 16 GiB tổng dữ liệu. Tệp ZIP không mã hóa, hãy giữ kín nếu có dữ liệu riêng tư. Khóa API và từ điển chung của máy nằm ngoài tệp sao lưu.
+- Trên máy nhận, cài Song Ngữ, vào **Sao lưu và khôi phục → Khôi phục → Chọn tệp ZIP**. Chọn ZIP sách bạn đã xuất rồi nhấn **Khôi phục**. Thư viện trống mở sẵn phần này. Chỉ dùng bản sao lưu từ nguồn tin cậy.
+- Sách có cùng PDF gốc và cùng chế độ dịch sẽ được bỏ qua để bảo vệ hiệu đính trên máy nhận. Bản ngoại tuyến và bản OpenAI của cùng một PDF được lưu riêng. Đọc các trang đã dịch không cần khóa. Sách dịch dở sẽ tạm dừng cho đến khi bạn chọn tiếp tục.
+
+## Thư viện PDF
 
 Mở **Song Ngữ** để vào **Thư viện PDF**. Bấm **Chọn PDF** hoặc kéo thả tệp tiếng Anh vào cửa sổ. App nhận PDF đã mở khóa, tối đa 1 GB mỗi tệp. Nếu bạn nhập lại cùng một PDF ở cùng chế độ, app mở bản đã lưu.
 

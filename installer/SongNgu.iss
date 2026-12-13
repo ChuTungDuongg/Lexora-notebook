@@ -3,7 +3,7 @@
   #define PayloadDir "..\tmp\release\dist\SongNgu"
 #endif
 #define AppTitle "Song Ngữ Notebook"
-#define ReleaseVersion "1.1.0"
+#define ReleaseVersion "1.2.0"
 
 [Setup]
 AppId={{F27E949E-BB31-4637-9464-28BE90B1D9B6}
@@ -21,6 +21,10 @@ DefaultDirName={localappdata}\Programs\SongNguNotebook
 DefaultGroupName={#AppTitle}
 DisableProgramGroupPage=yes
 DisableDirPage=no
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
+AppendDefaultDirName=no
+DirExistsWarning=no
 DisableWelcomePage=no
 DisableStartupPrompt=yes
 WizardStyle=modern dynamic
@@ -30,6 +34,7 @@ OutputDir=..\output
 OutputBaseFilename=SongNgu-Setup-{#ReleaseVersion}-x64
 Compression=lzma2/fast
 SolidCompression=yes
+CloseApplications=no
 RestartApplications=no
 ; An explicit test run under /VERYSILENT should not touch the real uninstall entry.
 CreateUninstallRegKey=not IsolatedTest
@@ -38,8 +43,12 @@ CreateUninstallRegKey=not IsolatedTest
 Name: "vi"; MessagesFile: "compiler:Default.isl,..\tmp\wizard-tools\Vietnamese.isl"
 
 [Messages]
-WelcomeLabel1=Cài đặt {#AppTitle}
-WelcomeLabel2=Đọc bản gốc tiếng Anh và bản dịch tiếng Việt cạnh nhau.%n%nTrình cài đặt sẽ thêm ứng dụng và mô hình dịch ngoại tuyến vào tài khoản Windows hiện tại. Bạn có thể mở PDF ngay sau khi cài.%n%nNếu muốn dịch bằng OpenAI, hãy nhập khóa API của bạn trong ứng dụng. Dịch qua API có thể phát sinh phí.
+WelcomeLabel1=Cài đặt hoặc cập nhật {#AppTitle}
+WelcomeLabel2=Nếu đã cài Song Ngữ, bạn có thể cập nhật ngay trong thư mục cũ. Thư viện, bản dịch và ghi chú của tài khoản Windows này sẽ được giữ lại.%n%nTrước khi cập nhật, hãy chờ các tác vụ hoàn tất rồi đóng Song Ngữ.%n%nTrên máy mới, bạn có thể khôi phục sách từ tệp ZIP trong Thư viện.
+WizardSelectDir=Chọn thư mục cài đặt
+SelectDirDesc=Bạn muốn cài đặt hoặc cập nhật Song Ngữ ở đâu?
+SelectDirLabel3=Để cập nhật, nhấn “Duyệt...” và chọn thư mục cũ chứa SongNgu.exe.
+SelectDirBrowseLabel=Để cài mới, chọn thư mục trống hoặc tạo thư mục mới. Không chọn thư mục chứa sách.
 WizardSelectTasks=Tạo lối tắt
 SelectTasksDesc=Bạn muốn mở ứng dụng từ đâu?
 SelectTasksLabel2=Ứng dụng sẽ có trong menu Bắt đầu. Bạn cũng có thể tạo lối tắt trên màn hình nền.
@@ -55,6 +64,9 @@ Source: "{#PayloadDir}\SongNgu.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
+[UninstallDelete]
+Type: files; Name: "{app}\SongNgu.version"
+
 [Icons]
 Name: "{userprograms}\{#AppTitle}"; Filename: "{app}\SongNgu.exe"; WorkingDir: "{app}"; Check: not WizardSilent
 Name: "{userdesktop}\{#AppTitle}"; Filename: "{app}\SongNgu.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: not WizardSilent
@@ -66,4 +78,114 @@ Filename: "{app}\SongNgu.exe"; WorkingDir: "{app}"; Description: "Mở {#AppTitl
 function IsolatedTest: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:ISOLATEDTEST|0}') = '1');
+end;
+
+function IsEmptyDir(const Dir: String): Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := False;
+  if not FindFirst(AddBackslash(Dir) + '*', Entry) then Exit;
+  try
+    repeat
+      if (Entry.Name <> '.') and (Entry.Name <> '..') then Exit;
+    until not FindNext(Entry);
+    Result := True;
+  finally
+    FindClose(Entry);
+  end;
+end;
+
+function CanReplace(const FileName: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  try
+    { Open for read/write with exclusive sharing. Never truncate or kill a reader. }
+    Stream := TFileStream.Create(FileName, $0012);
+    Stream.Free;
+    Result := True;
+  except
+    Result := False;
+  end;
+end;
+
+function CheckTarget(const Location: String): String;
+var
+  Dir, Parent, Root, Exe, Stamp: String;
+  Saved: AnsiString;
+  Installed, Incoming: Int64;
+begin
+  Dir := RemoveBackslashUnlessRoot(ExpandFileName(Location));
+  Parent := Dir;
+  repeat
+    if CompareText(Parent, ExpandConstant('{localappdata}\SongNgu\library')) = 0 then begin
+      Result := 'Đây là thư mục lưu sách. Hãy chọn thư mục cài đặt ứng dụng.';
+      Exit;
+    end;
+    if CompareText(ExtractFileName(Parent), '_internal') = 0 then begin
+      Result := 'Hãy chọn thư mục chứa SongNgu.exe, không chọn thư mục _internal.';
+      Exit;
+    end;
+    if (Parent <> Dir) and FileExists(AddBackslash(Parent) + 'SongNgu.exe') then begin
+      Result := 'Bạn đã chọn thư mục con. Hãy chọn thư mục chứa SongNgu.exe để cập nhật.';
+      Exit;
+    end;
+    Root := Parent;
+    Parent := ExtractFileDir(Parent);
+  until (Parent = Root) or (Parent = '');
+
+  Result := '';
+  if not DirExists(Dir) or IsEmptyDir(Dir) then Exit;
+  Root := AddBackslash(Dir);
+  Exe := Root + 'SongNgu.exe';
+  Stamp := Root + 'SongNgu.version';
+  Result := 'Thư mục này đã có dữ liệu và không nhận diện được bản cài Song Ngữ. Hãy chọn thư mục có SongNgu.exe hoặc thư mục trống.';
+  if not (FileExists(Exe) and FileExists(Root + '_internal\desktop_session.pyd') and
+    FileExists(Root + '_internal\reader_assets.pyd') and FileExists(Root + '_internal\SongNgu.ico') and
+    FileExists(Root + 'unins000.dat')) then Exit;
+
+  if not CanReplace(Exe) then begin
+    Result := 'Song Ngữ đang chạy hoặc tệp ứng dụng đang bị khóa. Hãy chờ các tác vụ hoàn tất rồi đóng ứng dụng. Nếu vừa đóng, hãy đợi khoảng 2 phút rồi thử lại.';
+    Exit;
+  end;
+  if FileExists(Stamp) then begin
+    Result := 'Không đọc được phiên bản Song Ngữ trong thư mục đã chọn.';
+    if not LoadStringFromFile(Stamp, Saved) then Exit;
+    if not StrToVersion(Trim(String(Saved)), Installed) then Exit;
+    if not StrToVersion('{#ReleaseVersion}', Incoming) then Exit;
+    if ComparePackedVersion(Installed, Incoming) > 0 then begin
+      Result := 'Thư mục này đã có bản Song Ngữ mới hơn. Hãy dùng bộ cài cùng phiên bản hoặc mới hơn.';
+      Exit;
+    end;
+  end else begin
+    { The published 1.1.0 launcher has no version resource or stamp. }
+    if CompareText(GetSHA256OfFile(Exe), '2EB03064B43EEC660A304F5FA0EA765E0C4B0FF9F9656E3A71F79348548FC2F6') <> 0 then Exit;
+  end;
+  Result := '';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Problem: String;
+begin
+  Result := True;
+  if (CurPageID <> wpSelectDir) or WizardSilent then Exit;
+  Problem := CheckTarget(WizardDirValue);
+  Result := Problem = '';
+  if not Result then MsgBox(Problem, mbError, MB_OK);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  { Recheck at the last possible point, including command-line installs. }
+  Result := CheckTarget(ExpandConstant('{app}'));
+  if Result <> '' then Log(Result);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    if not SaveStringToFile(ExpandConstant('{app}\SongNgu.version'), '{#ReleaseVersion}', False) then
+      RaiseException('Không lưu được phiên bản Song Ngữ.');
 end;

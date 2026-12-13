@@ -268,6 +268,8 @@ body[data-screen=home] :is(#reader,#sidebar,#shade),body[data-screen=reader] #ho
 .shelfSettings{margin-top:auto;border-top:1px solid #ffffff21;padding:16px 0 22px}
 .shelfNav button{min-height:46px;gap:13px;justify-content:flex-start;padding:0 14px;color:#d5e1ee;text-align:left;font-weight:500}
 .shelfNav button svg{width:19px;height:19px}
+#homeBackup{white-space:normal}
+@media(min-width:821px){#homeBackup{padding-right:3px}}
 .shelfNav button:hover{background:#ffffff11}
 .shelfNav button[aria-pressed=true]{background:#17464e;color:#a8f5e8;font-weight:650}
 .shelfFilters button span{margin-left:auto;font-variant-numeric:tabular-nums;opacity:.85;font-size:13px}
@@ -321,6 +323,30 @@ body[data-screen=home] :is(#reader,#sidebar,#shade),body[data-screen=reader] #ho
 #bookMenu{position:fixed;inset:auto;margin:0;background:var(--surface);border:1px solid var(--edge);color:var(--text);border-radius:11px;box-shadow:0 10px 34px #11253b23;padding:5px;min-width:196px}
 #bookMenu button{display:flex;justify-content:flex-start;gap:10px;min-height:40px;width:100%}
 .bookTitleInput{width:100%;margin-bottom:9px;height:42px}
+.backupTabs{display:flex;gap:4px;background:var(--hover);border-radius:10px;padding:4px;margin-bottom:14px}
+.backupTabs button{flex:1}
+.backupTabs button[aria-pressed=true]{background:var(--surface);border-color:var(--edge);box-shadow:var(--shadow)}
+.backupTabs button[aria-pressed=false]{color:var(--muted)}
+.backupTabs button[aria-pressed=false]:hover:not(:disabled){background:var(--soft);color:var(--teal)}
+#backupSearch{width:100%;margin-top:14px;min-height:40px}
+.backupSelection{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 12px;font-size:13px}
+#backupCount{font-weight:600;color:var(--teal)}
+#backupPanel label{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;min-height:36px}
+#backupPanel input[type=checkbox]{accent-color:var(--teal);margin:0;flex:none;width:17px;height:17px;cursor:pointer}
+#backupList{max-height:clamp(120px,31dvh,280px);overflow:auto;overscroll-behavior:contain;border:1px solid var(--edge);border-radius:9px}
+#backupList label,#backupList p{padding:11px}
+#backupList label+label{border-top:1px solid var(--edge)}
+#backupList label:hover{background:var(--hover)}
+#backupList label:has(:checked){background:var(--soft)}
+#backupList strong{font-weight:600}
+#backupList small{display:block;margin-top:3px;font-weight:400;color:var(--muted)}
+.backupPicker{margin:18px 0;padding:20px 12px;display:flex;align-items:center;flex-direction:column;gap:9px;text-align:center;font-size:13px;background:var(--hover);border:1px dashed var(--edge);border-radius:9px}
+.backupPicker button{background:var(--surface);min-height:38px;font-size:14px}
+#backupChoose:hover{background:var(--soft);color:var(--teal)}
+.backupPrivacy{margin-top:14px;display:flex;gap:8px;align-items:flex-start}
+.backupPrivacy svg{margin-top:2px}
+#backupStatus:not(:empty){margin-top:12px}
+#backupResult h2{font-size:17px;color:var(--teal);margin-bottom:7px}
 @media(max-width:960px){
  .shelfNav{width:196px;padding:0 10px}
  .shelfNav button{gap:9px;padding:0 10px}
@@ -366,4 +392,10 @@ body[data-screen=home] :is(#reader,#sidebar,#shade),body[data-screen=reader] #ho
  .bookStatus{grid-column:1;min-width:0}
  .bookStatus small,.bookStatus span{font-size:12px}
  #shelfNote{font-size:12px}
+}
+@media(max-width:370px){
+ .shelfSettings button{padding:0 7px}
+ #popup:has(#backupPanel) #body{padding:14px}
+ .backupTabs button{padding:0 6px;gap:5px}
+ .backupSelection{padding-right:2px}
 }
