@@ -6,6 +6,12 @@
 
 ## Kiểu chữ và khoảng trống
 
+App ưu tiên phông TrueType hoặc OpenType nhúng trong tài liệu nếu đủ ký tự và cho phép nhúng lại. Tiếp theo, app tìm phông trùng tên và kiểu trên máy. Khi thiếu chữ Việt, app dùng [Montserrat](https://github.com/JulietaUla/Montserrat) cho Gotham và [Roboto Condensed](https://github.com/google/fonts/tree/main/ofl/robotocondensed) cho một số phông hẹp. Hai họ phông đi kèm có giấy phép SIL OFL trong thư mục fonts. Phông thay thế có thể khác nét và độ rộng so với bản gốc.
+
+Mỗi từ có thể dùng nhiều phông. Ký tự đặc biệt được đo và vẽ bằng phông có ký tự đó, giữ nguyên khoảng trắng khi sao chép. Với danh sách có dấu riêng, app giữ hình gốc, gom câu dẫn in đậm với phần giải thích và dàn lại cả mục. Các đoạn đã dịch ở phiên bản trước được ghép theo tọa độ lúc hiển thị, giữ chỉ số hiệu đính. Lỗi không thể ghi chữ có cảnh báo riêng. Với dấu so sánh có gạch vẽ rời, app chỉ khôi phục dấu nếu vị trí, độ rộng, màu và số đi kèm đủ rõ để đối chiếu.
+
+Các kỹ thuật tham khảo gồm [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate), [ánh xạ phông trong BabelDOC](https://github.com/funstory-ai/BabelDOC/blob/main/babeldoc/format/pdf/document_il/utils/fontmap.py) và [pdf-layout-translate](https://github.com/joanmarcriera/pdf-layout-translate). Song Ngữ tự triển khai các bước này trong bộ dàn trang cục bộ.
+
 Mô-đun chọn phông Windows theo họ, độ đậm và độ nghiêng, rồi kiểm tra từng ký tự trong bản dịch. Các họ được nhận diện gồm Arial, Times New Roman, Segoe UI, Calibri, Cambria, Consolas và một số phông thông dụng khác. Nếu thiếu phông gốc hoặc phông thiếu dấu tiếng Việt, mô-đun chọn phông thay thế có đủ ký tự. Phông nhúng trong sách có thể chỉ chứa một phần bảng chữ cái.
 
 Mục tiêu là giữ cỡ chữ gốc và chiều rộng cột. Khi câu dịch dài hơn, nhãn ngắn có thể mở rộng trong vùng trống liền kề. Đoạn văn có thể thêm một dòng nếu còn chỗ phía dưới. Mô-đun đo chiều rộng từng từ trước khi xuống dòng, nén ngang tối đa 10% và giảm cỡ chữ nếu cần. Một số nhãn đầu chú thích hình và bảng được giữ màu và độ đậm riêng. Trong đoạn có nhiều kiểu chữ, phần còn lại dùng kiểu chủ đạo của đoạn.

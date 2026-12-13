@@ -36,9 +36,7 @@ def _result(rows):
 
 def test_request_format_and_unicode(transport):
     conn = transport.return_value
-    conn.getresponse.return_value = _http(_result([
-        {"id": "b", "vi": " Màu xanh "}, {"id": "a", "vi": "Nhiệt độ"},
-    ]))
+    conn.getresponse.return_value = _http(_result({"b": " Màu xanh ", "a": "Nhiệt độ"}))
     client = LunaClient(" dummy-token ")
     payload = {"a": "Temperature", "b": "Blue", "context": "nhiệt độ"}
     assert client.request("Translate", payload, ["a", "b"]) == {"a": "Nhiệt độ", "b": "Màu xanh"}
@@ -55,17 +53,40 @@ def test_request_format_and_unicode(transport):
     fmt = body["text"]["format"]
     assert fmt["type"] == "json_schema" and fmt["strict"] is True
     assert fmt["schema"]["required"] == ["translations"]
-    item = fmt["schema"]["properties"]["translations"]["items"]
-    assert item["required"] == ["id", "vi"] and item["additionalProperties"] is False
+    slots = fmt["schema"]["properties"]["translations"]
+    assert slots["type"] == "object" and slots["additionalProperties"] is False
+    assert slots["required"] == ["a", "b"]
+    assert slots["properties"] == {"a": {"type": "string"}, "b": {"type": "string"}}
     conn.close.assert_called_once()
 
 
 def test_check_uses_only_synthetic_text(transport):
     conn = transport.return_value
-    conn.getresponse.return_value = _http(_result([{"id": "check", "vi": "Chào buổi sáng."}]))
+    conn.getresponse.return_value = _http(_result({"check": "Chào buổi sáng."}))
     assert LunaClient("dummy-token").check() is None
     body = json.loads(conn.request.call_args.kwargs["body"])
     assert json.loads(body["input"]) == {"id": "check", "text": "Good morning."}
+
+
+def test_dense_table_preserves_each_slot_even_with_identical_cells(transport):
+    from medical_pipeline import translate_medical
+
+    conn = transport.return_value
+    batches = []
+    def response():
+        body = json.loads(conn.request.call_args.kwargs["body"])
+        ids = [row["id"] for row in json.loads(body["input"])["items"]]
+        schema = body["text"]["format"]["schema"]["properties"]["translations"]
+        assert schema["required"] == ids == list(schema["properties"])
+        assert not schema["additionalProperties"]
+        batches.append(ids)
+        return _http(_result({key: "Bình thường" for key in reversed(ids)}))
+
+    conn.getresponse.side_effect = response
+    blocks = [{"text": "Normal"} for _ in range(100)]
+    assert translate_medical(LunaClient("dummy"), blocks, {}) == ["Bình thường"] * 100
+    assert [key for batch in batches[::2] for key in batch] == [f"{n}.0" for n in range(100)]
+    assert batches[::2] == batches[1::2]
 
 
 @pytest.mark.parametrize("key", [None, "", " \t", "a\r\nX: test", "a b", "a\x00b", "mã"])
@@ -85,7 +106,13 @@ def test_bad_ids_stay_local(ids, transport):
 
 
 @pytest.mark.parametrize("rows, code", [
-    ([], "incomplete"),
+    ({}, "incomplete"),
+    ({"x": "Mới"}, "invalid_response"),
+    ({"a": " \n"}, "invalid_response"),
+    ({"a": 220}, "invalid_response"),
+    ({"a": "Mới", "b": "Dư"}, "invalid_response"),
+    ({"a": {"vi": "Mới"}}, "invalid_response"),
+    ([], "invalid_response"),
     ([{"id": "x", "vi": "Mới"}], "invalid_response"),
     ([{"id": "a", "vi": "Mới"}, {"id": "a", "vi": "Mới"}], "invalid_response"),
     ([{"id": "a", "vi": "Mới"}, {"id": "b", "vi": "Mới"}], "invalid_response"),
@@ -93,7 +120,6 @@ def test_bad_ids_stay_local(ids, transport):
     ([{"id": "a", "vi": 220}], "invalid_response"),
     ([{"id": ["a"], "vi": "Mới"}], "invalid_response"),
     ([{"id": "a", "vi": "Mới", "extra": True}], "invalid_response"),
-    ({"a": "Mới"}, "invalid_response"),
 ])
 def test_rejects_partial_or_invalid_translations(rows, code, transport):
     transport.return_value.getresponse.return_value = _http(_result(rows))
@@ -109,7 +135,7 @@ def test_rejects_partial_or_invalid_translations(rows, code, transport):
     ("multiple", "invalid_response"), ("non-json", "invalid_response"),
 ])
 def test_rejects_unusable_response(mode, code, transport):
-    data = _result([{"id": "a", "vi": "Mới"}])
+    data = _result({"a": "Mới"})
     message = data["output"][1]
     if mode == "truncated":
         data["status"] = "incomplete"
@@ -120,7 +146,7 @@ def test_rejects_unusable_response(mode, code, transport):
     elif mode == "invalid":
         message["content"][0]["text"] = "private text"
     elif mode == "duplicate":
-        message["content"][0]["text"] = '{"translations":[{"id":"b","id":"a","vi":"New"}]}'
+        message["content"][0]["text"] = '{"translations":{"a":"New","a":"Mới"}}'
     elif mode == "multiple":
         data["output"].append(message)
     else:
@@ -157,7 +183,7 @@ def test_retry_after_and_recovery(transport):
     conn = transport.return_value
     conn.getresponse.side_effect = [
         _http(b"", 503, "3"),
-        _http(_result([{"id": "check", "vi": "Chào buổi sáng."}])),
+        _http(_result({"check": "Chào buổi sáng."})),
         _http(b"", 429, "60"),
     ]
     client = LunaClient("dummy")

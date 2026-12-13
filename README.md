@@ -1,5 +1,7 @@
 # Song Ngữ cho Windows
 
+Nếu đã có bộ cài, giải nén **SongNgu-1.1.0-Windows-x64.zip**, chạy **SongNgu-Setup-1.1.0-x64.exe** và mở **Song Ngữ Notebook** trong menu Bắt đầu. Bộ cài dành cho Windows x64, gồm mô hình dịch và dữ liệu OCR. Gỡ ứng dụng vẫn giữ thư viện cá nhân.
+
 Mở **Song Ngữ** để vào **Thư viện PDF**. Bấm **Chọn PDF** hoặc kéo thả tệp tiếng Anh vào cửa sổ. App nhận PDF đã mở khóa, tối đa 1 GB mỗi tệp. Nếu bạn nhập lại cùng một PDF ở cùng chế độ, app mở bản đã lưu.
 
 - Tìm theo tên, có thể gõ không dấu. Lọc theo tài liệu đã ghim, đang dịch hoặc cần kiểm tra.
@@ -68,4 +70,4 @@ uv pip install --python .runtime/Scripts/python.exe playwright
 
 Xem [mô hình](docs/model.md), [dàn trang](docs/layout.md) và [sách mẫu](docs/sample.md). Biểu tượng Lucide, dữ liệu Tesseract và mô hình dịch có giấy phép riêng trong các thư mục `web`, `tessdata` và `models`.
 
-Khi làm bộ cài Windows, lấy danh sách tệp bằng `distribution.runtime_manifest(Path("."))` trong thư mục mã nguồn. Tạo môi trường Python mới từ `requirements.txt` rồi chạy `distribution.prepare_windowed_launcher` với đường dẫn môi trường Windows đích trước khi tạo lối tắt tới `runtime/Scripts/pythonw.exe`. Chỉ lấy các tệp trong danh sách cho phần ứng dụng, kèm giấy phép và mô hình ngoại tuyến. Khóa, tệp phiên, PDF riêng, bộ nhớ dịch, từ điển cá nhân, ghi chú và dữ liệu thử đều nằm ngoài danh sách.
+Xem [cách tạo và kiểm tra bộ cài Windows](installer/README.md) và [giấy phép các thành phần](installer/THIRD-PARTY.md). Quy trình dựng dùng danh sách tệp cho phép. Khóa, tệp phiên, PDF riêng, bộ nhớ dịch, từ điển cá nhân, ghi chú và dữ liệu thử đều nằm ngoài bộ cài.

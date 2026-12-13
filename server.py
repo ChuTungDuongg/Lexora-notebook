@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 import time
 from typing import Literal
@@ -23,8 +24,15 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 ROOT = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("SONGNGU_DATA", Path(os.environ["LOCALAPPDATA"]) / "SongNgu" / "library"))
-os.environ["TESSDATA_PREFIX"] = str(ROOT / "tessdata")
+DATA = Path(os.environ.get("SONGNGU_DATA", Path(os.environ["LOCALAPPDATA"]) / "SongNgu" / "library")).absolute()
+# The Windows OCR runtime opens language files through a narrow-character
+# path. Resolve the bundled data relative to a fixed process directory so
+# Vietnamese installation paths work even when NTFS short names are disabled.
+ASSETS_ROOT = ROOT
+if getattr(sys, "frozen", False):
+    os.chdir(ROOT)
+    ASSETS_ROOT = Path(".")
+os.environ["TESSDATA_PREFIX"] = str(ASSETS_ROOT / "tessdata")
 
 import pages
 from pages import get_json, write_json
@@ -60,7 +68,7 @@ def translate(texts, terms=None):
         return []
     if translator is None:
         from translator import Translator
-        translator = Translator(ROOT / "models")
+        translator = Translator(ASSETS_ROOT / "models")
     result = translator.translate(texts, terms=terms)
     if len(result) != len(texts) or any(not x.strip() for x in result):
         raise ValueError("Incomplete translation")
@@ -224,6 +232,13 @@ async def translate_page(doc, number, active):
     replace_edits = doc.meta.get("rebuild", {}).get(str(number), False)
     if old.get("blocks") and not blocks and rebuilding:
         raise ValueError("Empty page after extraction")
+    # A layout update can combine old split rows. Keep existing paragraph IDs
+    # for highlighted or manually corrected pages when recompiling them.
+    if rebuilding and old.get("blocks") and any("\x07" in b["text"] for b in old["blocks"]):
+        marked = doc.meta.get("state", {}).get("highlights", [])
+        if (old.get("edited") and not replace_edits) or any(
+                str(mark).startswith(f"{number}-") for mark in (marked if isinstance(marked, list) else [])):
+            blocks = old["blocks"]
     prior = {(old["blocks"][i]["text"], tuple(old["blocks"][i]["bbox"])):old["vi"][i]
              for i in old.get("edited", []) if not replace_edits}
     edited = []
@@ -693,7 +708,26 @@ async def read_page(key: str, num: int):
     doc.check(num)
     if num not in doc.done and not doc.previous_available(num):
         raise HTTPException(409, "Trang đang được dịch.")
-    return presentation(get_json(doc.folder / f"{num}.json"))
+    path = doc.folder / f"{num}.json"
+    record = get_json(path)
+    if (record.get("layout_version") != pages.LAYOUT_VERSION and num in doc.done
+            and (key, num) not in edits and key not in exports):
+        # Refresh obsolete layout warnings locally. Never queue a translation,
+        # revive a paused job, or overwrite a concurrent edit/recompile.
+        version = record["version"]
+        checked = await pdf_job(pages.assess, doc.folder, num, record.copy())
+        if library.get(key) is not doc:
+            raise HTTPException(404, "Tài liệu không còn trong thư viện.")
+        record = get_json(path)
+        if (num in doc.done and (key, num) not in edits and key not in exports
+                and record["version"] == version):
+            write_json(path, checked)
+            problems = [i for i, issue in enumerate(checked["issues"])
+                        if issue and i not in checked["edited"]]
+            doc.meta.setdefault("review", {})[str(num)] = problems if checked["blocks"] else [-1]
+            doc.save()
+            record = checked
+    return presentation(record)
 
 
 @app.get("/api/books/{key}/image/{num}/{lang}")
@@ -770,4 +804,16 @@ async def export(key: str, lang: Literal["vi", "both"], page: int | None = None)
         exports.remove(key)
 
 
-app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
+if getattr(sys, "frozen", False):
+    # The Windows distribution serves only the bundled, minified reader assets.
+    from reader_assets import ASSETS
+
+    @app.get("/{filename:path}")
+    async def bundled_reader(filename: str):
+        asset = ASSETS.get(filename or "index.html")
+        if asset is None:
+            raise HTTPException(404)
+        media_type, content = asset
+        return Response(content=content, media_type=media_type)
+else:
+    app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

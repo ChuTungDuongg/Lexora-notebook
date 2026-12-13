@@ -3,4 +3,6 @@
 *.traineddata binary
 *.ico binary
 *.png binary
+*.ttf binary
 models/LICENSE.txt binary
+fonts/*OFL.txt binary

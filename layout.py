@@ -11,11 +11,16 @@ import os
 import re
 import unicodedata
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 from statistics import median
+from typing import NamedTuple
 
 import pymupdf as fitz
 from PIL import Image, ImageStat
+
+import comparison_marks
+from source_fonts import SourceFonts
 
 
 _FLAGS = fitz.TEXTFLAGS_DICT & ~(
@@ -25,11 +30,13 @@ _BULLET = re.compile(r"^(?:[•▪●◦‣➤–—-]|\(?\d+[.)]|[A-Za-z][.)])\
 _ALPHA = re.compile(r"[A-Za-z]")
 _RAISED = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
 _LOWERED = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+_TICKS = "✓✔☑✅"
+_CROSSES = "✗✘✕✖❌"
 
 
 def _clean(s):
     # Some TrueType cmaps map both hyphens to the same glyph, including in numbers.
-    return " ".join(unicodedata.normalize("NFC", s).replace("\u00ad", "-").split())
+    return " ".join(unicodedata.normalize("NFC", s).replace("\u00ad", "-").replace("\x07", " ").split())
 
 
 def _paragraph_text(lines):
@@ -48,6 +55,30 @@ def _paragraph_text(lines):
 
 def _style(span):
     return {k: span[k] for k in ("font", "size", "flags", "color")}
+
+
+def _list_body(group):
+    """Keep a separate native list sign outside the text replacement rectangle."""
+    first = group[0][0]
+    sign = first["text"].strip()
+    start = int(len(sign) == 1 and sign in _CROSSES + _TICKS + "X")
+    while start < len(group) and not _clean(group[start][0]["text"]):
+        start += 1
+    if not start or start == len(group):
+        return group, None
+    body, rect = group[start]
+    if sign:
+        # Never detach the X in ordinary text (X-ray, axis labels, etc.).
+        if sign == "X" and not (first["size"] > 1.35 * body["size"]
+                                and first["color"] != body["color"]):
+            return group, None
+        if group[0][1].x1 > rect.x0:
+            return group, None
+        return group[start:], sign
+    # Some authoring tools emit an empty tab + BEL before a vector bullet.
+    if any("\x07" in span["text"] for span, _ in group[:start]):
+        return group[start:], "vector"
+    return group, None
 
 
 def _lines(data, scan):
@@ -74,6 +105,7 @@ def _lines(data, scan):
                 groups[-1].append((span, local))
 
             for group in groups:
+                group, marker = (group, None) if scan else _list_body(group)
                 spans = [s for s, _ in group if s["text"].strip()]
                 if not spans:
                     continue
@@ -86,6 +118,8 @@ def _lines(data, scan):
                     if chunks and rect.x0 - box.x1 > .16 * main["size"]:
                         chunks.append(" ")
                     chunk = span["text"]
+                    if span["font"].split("+")[-1] == "Wingdings3" and chunk.strip() == "f":
+                        chunk = "• "
                     offset = (fitz.Point(span["origin"]) * frame).y - base
                     if abs(offset) > .15 * main["size"] and span["size"] < main["size"] * .9:
                         if re.fullmatch(r"[\d+\- ]+", chunk):
@@ -107,7 +141,7 @@ def _lines(data, scan):
                 yield {
                     **style, "text": text, "rect": box, "base": base, "angle": angle % 360,
                     "ocr": ocr, "skew": abs(degrees - angle) > 2.5,
-                    "src": block["number"], "marks": marks,
+                    "src": block["number"], "marks": marks, "marker": marker,
                     "prefix": dict(_style(spans[0]), text=_clean(spans[0]["text"]))
                     if len(spans) > 1 and not ocr else None,
                 }
@@ -117,15 +151,18 @@ def _continues(prev, cur):
     size = prev["size"]
     inline = (cur["text"].startswith("(") and prev["src"] == cur["src"]
               and prev["text"].endswith((",", " or", " and")))
-    if (cur["angle"] != prev["angle"] or cur["ocr"] != prev["ocr"]
+    if (cur.get("marker") or cur["angle"] != prev["angle"] or cur["ocr"] != prev["ocr"]
             or cur["skew"] or prev["skew"] or (_BULLET.match(cur["text"]) and not inline)
             or (prev.get("cell") and cur.get("cell"))):
         return False
     if not .65 < (cur["base"] - prev["base"]) / size < (2.1 if cur["ocr"] else 1.57):
         return False
-    if not cur["ocr"] and (abs(cur["size"] / size - 1) > .1
-                           or cur["color"] != prev["color"]
-                           or cur["flags"] & 16 != prev["flags"] & 16):
+    if not cur["ocr"] and (abs(cur["size"] / size - 1) > .1 or cur["color"] != prev["color"]):
+        return False
+    if (prev.get("marker") and abs(prev["rect"].x0 - cur["rect"].x0) < size * .25
+            and prev["rect"].width > 6 * size and not cur.get("cell")):
+        return True
+    if not cur["ocr"] and cur["flags"] & 16 != prev["flags"] & 16:
         return False
     if cur["ocr"] and abs(cur["size"] / size - 1) > .3:
         return False
@@ -163,6 +200,12 @@ def _make_block(group):
     for line in group:
         rect |= line["rect"]
     style = _style(max(group, key=lambda l: len(l["text"])))
+    prefix = first["prefix"]
+    if first.get("marker") and first["flags"] & fitz.TEXT_FONT_BOLD:
+        body = next((l for l in group[1:] if not l["flags"] & fitz.TEXT_FONT_BOLD), None)
+        if body:
+            style = _style(body)
+            prefix = prefix or dict(_style(first), text=first["text"])
     style["size"] = median(l["size"] for l in group)
     if first["ocr"] and len(group) >= 3:
         style.update(font="Times", flags=fitz.TEXT_FONT_SERIFED)
@@ -171,7 +214,8 @@ def _make_block(group):
         "angle": first["angle"], "skew": first["skew"], "ocr": first["ocr"],
         "rows": [[*l["rect"], l["base"]] for l in group],
         "marks": [r for l in group for r in l["marks"]],
-        "prefix": first["prefix"],
+        "prefix": prefix,
+        **({"marker": first["marker"]} if first.get("marker") else {}),
     }
 
 
@@ -262,6 +306,7 @@ def extract(page: fitz.Page) -> list[dict]:
 
     blocks = [_make_block(group) for group in groups
               if any(_ALPHA.search(line["text"]) for line in group)]
+    blocks, _ = comparison_marks.recover(page, blocks)
     if not any(len(b["rows"]) >= 3 for b in blocks):
         return blocks
     # Content streams may paint a right-hand column before the chapter heading.
@@ -306,14 +351,34 @@ def _face(path):
     return fitz.Font(fontfile=str(path))
 
 
-def _select(style, text):
+def _select(style, text, original=None):
     name = style["font"].split("+")[-1].lower()
     flags = style["flags"]
     bold = bool(flags & fitz.TEXT_FONT_BOLD or re.search("bold|black|demi|heavy", name))
     italic = bool(flags & fitz.TEXT_FONT_ITALIC or re.search("italic|oblique", name))
     idx = int(bold) + 2 * int(italic)
+    if original is not None:
+        match = original.match(style, text)
+        if not match:
+            letters = "".join(c for c in text if c.isalnum())
+            if letters and len(letters) < len(text):
+                match = original.match(style, letters)
+        if match:
+            return match
+    if name.startswith(("gotham", "montserrat")):
+        weight = ("Regular", "Bold", "Italic", "BoldItalic")[idx]
+        if "black" in name and not italic:
+            weight = "Black"
+        path = Path(__file__).parent / "fonts" / f"Montserrat{weight}.ttf"
+        if path.is_file():
+            return path, _face(path)
+    if not italic and ("condensed" in name or name.endswith("cond") or "narrow" in name):
+        filename = "RobotoCondensedBold.ttf" if bold else "RobotoCondensedRegular.ttf"
+        path = Path(__file__).parent / "fonts" / filename
+        if path.is_file():
+            return path, _face(path)
     default = ("consol" if flags & fitz.TEXT_FONT_MONOSPACED else
-               "arial" if name.startswith(("univers", "helvetica", "frutiger", "myriad")) else
+               "arial" if name.startswith(("univers", "helvetica", "frutiger", "myriad", "gotham")) else
                "times" if flags & fitz.TEXT_FONT_SERIFED else "arial")
     preferred = next((k for k in _FAMILIES if name.startswith(k)), default)
     chars = set(text)
@@ -328,6 +393,16 @@ def _select(style, text):
     return None
 
 
+@lru_cache(maxsize=512)
+def _fallback(char):
+    # Vietnamese faces do not necessarily contain dingbats and math symbols.
+    for filename in ("seguisym.ttf", "segoeui.ttf", "arial.ttf", "times.ttf", "cambria.ttc"):
+        path = _FONT_DIR / filename
+        if path.is_file() and (face := _face(path)).has_glyph(ord(char)):
+            return path, face
+    return None
+
+
 def _room(block, page_rect, obstacles):
     """Keep each column's width. Allow one extra line where the space is clear."""
     frame = fitz.Matrix(block["angle"])
@@ -338,6 +413,31 @@ def _room(block, page_rect, obstacles):
         return rect, False
     size = block["size"]
     page = page_rect * frame
+    if not block["ocr"]:
+        # Keep the left gutter clear when vector bullets share a text box
+        # with leading spaces (common in flow charts).
+        for kind, bounds in obstacles:
+            if kind != "fill-path":
+                continue
+            icon = fitz.Rect(bounds) * frame
+            if (abs(icon.x0 - rect.x0) < .15 * size
+                    and .25 * size <= icon.width <= .7 * size
+                    and .25 * size <= icon.height <= .7 * size
+                    and icon.y0 >= rect.y0 and icon.y1 <= rect.y1):
+                rect.x0 = max(rect.x0, icon.x1 + .2 * size)
+                break
+    if block.get("marker"):
+        # Short list entries should be allowed to use the same column as
+        # longer neighbours, but never grow through an adjacent cell.
+        right = max((r.x1 for kind, bounds in obstacles if kind == "source"
+                     and abs((r := fitz.Rect(bounds) * frame).x0 - rect.x0) < size * .3
+                     and abs(r.y0 - rect.y0) < size * 12), default=rect.x1)
+        right = min(right, rect.x1 + size * 3, page.x1 - size)
+        for _, bounds in obstacles:
+            item = fitz.Rect(bounds) * frame
+            if item.x0 >= rect.x1 and item.y0 < rect.y1 and item.y1 > rect.y0:
+                right = min(right, item.x0 - .6 * size)
+        rect.x1 = max(rect.x1, right)
     if not block["ocr"] and not block["text"].isupper() and len(block["text"].split()) >= 7:
         bottom = page.y1
         for kind, bounds in obstacles:
@@ -352,12 +452,24 @@ def _room(block, page_rect, obstacles):
     if len(block["rows"]) > 1:
         return rect, False
     center = (rect.x0 + rect.x1) / 2
-    centered = abs(center - (page.x0 + page.x1) / 2) < min(size, .016 * page.width)
+    centered = not block.get("marker") and abs(center - (page.x0 + page.x1) / 2) < min(size, .016 * page.width)
     gap = min(size * .65, page.width * .03)
     margin = max(gap, page.width * .05)
     right, left = page.x1 - margin, page.x0 + margin
+    panel = None
     for kind, bounds in obstacles:
         item = fitz.Rect(bounds) * frame
+        if (kind == "fill-path" and centered and item.contains(rect)
+                and rect.width > .7 * item.width and item.height < 2.5 * size
+                and abs(item.x0 + item.x1 - 2 * center) < size):
+            # Leave the original padding inside a colored title band.
+            return rect, True
+        if (kind == "fill-path" and item.width < .8 * page.width
+                and item.height < .6 * page.height and item.y0 <= rect.y0 + .2 * size
+                and item.y1 >= rect.y1 - .2 * size and item.x0 <= rect.x0
+                and item.x1 >= rect.x1 - .2 * size
+                and (panel is None or item.width < panel.width)):
+            panel = item
         if (kind in ("fill-image", "fill-path")
                 and (0 <= rect.y0 - item.y1 < 2.5 * size or item.contains(rect))
                 and item.x0 <= rect.x0 and item.x1 >= rect.x1):
@@ -368,6 +480,22 @@ def _room(block, page_rect, obstacles):
             right = min(right, item.x0 - gap)
         if item.x1 < rect.x0 + .05:
             left = max(left, item.x1 + gap)
+    if panel is not None:
+        pad = min(.38 * size, .08 * panel.width)
+        right = min(right, panel.x1 - pad)
+        left = max(left, panel.x0 + pad)
+        if abs(center - (panel.x0 + panel.x1) / 2) < .28 * size:
+            centered = True
+            room = min(right - center, center - left)
+            if room > .4 * rect.width:
+                rect.x0, rect.x1 = center - room, center + room
+                return rect, True
+        if right > rect.x0 + .85 * rect.width:
+            rect.x1 = min(rect.x1, right)
+    if (not centered and not block["ocr"] and block["text"].isupper()
+            and len(block["text"]) <= 3 and rect.width < 2.5 * size and left < rect.x0):
+        # A short label next to a diagram connector may have free space only on its left.
+        rect.x0 -= min(max(0, 3.6 * size - rect.width - max(0, right - rect.x1)), rect.x0 - left)
     extra = min(right - rect.x1, max(rect.width * .65, 3.5 * size))
     if centered:
         extra = max(0, min(extra, rect.x0 - left))
@@ -383,11 +511,63 @@ def _prefix_count(block, target):
         return 0
     if target.casefold().startswith(first["text"].casefold() + " "):
         return len(first["text"].split())
+    if block.get("marker") and first["flags"] & fitz.TEXT_FONT_BOLD:
+        # A bold introduction can end midway through a physical line, or
+        # continue onto the next one. Ignore decimal points inside numbers.
+        intro = re.match(r"^.+?[.!?:](?=\s|$)", target)
+        if intro:
+            return len(intro[0].split())
     if re.match(r"(?i)^(figure|fig\.?|table|chapter|box|section)\s*\d", first["text"]):
         match = re.match(r"(?i)^((?:hình|bảng|chương|hộp|mục)\s*\d[\d.\-–:]*)\s", target)
         if match:
             return len(match[1].split())
     return 0
+
+
+class _Word(NamedTuple):
+    runs: list[tuple[int, str]]
+    advance: float
+    space: float
+
+
+def _styled_words(block, target, original):
+    """Measure words as unbreakable units, even when a glyph needs a different face."""
+    prefix = _prefix_count(block, target)
+    tokens = target.split()
+    styles, words = [], []
+    for style, parts in ((block.get("prefix"), tokens[:prefix]), (block, tokens[prefix:])):
+        if not parts:
+            continue
+        selected = _select(style, " ".join(parts), original) or _select(style, "")
+        if not selected:
+            return None
+        path, face = selected
+        primary = len(styles)
+        styles.append((path, face, style["color"]))
+        glyphs = {}
+        for text in parts:
+            runs = []
+            start, group = 0, primary
+            for i, char in enumerate(text):
+                if char not in glyphs:
+                    if face.has_glyph(ord(char)):
+                        glyphs[char] = primary
+                    else:
+                        fallback = _fallback(char)
+                        if not fallback:
+                            return None
+                        item = (*fallback, style["color"])
+                        if item not in styles:
+                            styles.append(item)
+                        glyphs[char] = styles.index(item)
+                if group != glyphs[char]:
+                    if start < i:
+                        runs.append((group, text[start:i]))
+                    start, group = i, glyphs[char]
+            runs.append((group, text[start:]))
+            width = sum(styles[g][1].text_length(s, fontsize=1) for g, s in runs)
+            words.append(_Word(runs, width, styles[runs[0][0]][1].text_length(" ", fontsize=1)))
+    return words, styles
 
 
 def _wrap(words, width, limit):
@@ -396,10 +576,10 @@ def _wrap(words, width, limit):
     row = []
     used = 0
     for word in words:
-        _, _, advance, space = word
+        advance, space = word.advance, word.space
         if advance > width:
             return None
-        if row and used + space + advance > width:
+        if row and (used + space + advance > width or word.runs[0][1] == "•"):
             lines.append((row, used))
             if len(lines) == limit:
                 return None
@@ -407,29 +587,27 @@ def _wrap(words, width, limit):
         used += (space if row else 0) + advance
         row.append(word)
     lines.append((row, used))
+    # Avoid leaving a short word alone on the last line of a paragraph.
+    if len(lines) > 1 and len(row) == 1 and used < .32 * width:
+        previous, advance = lines[-2]
+        while len(previous) > 2 and used < .32 * width:
+            word = previous[-1]
+            new_width = used + word.advance + row[0].space
+            if new_width > width or new_width > advance - word.advance - word.space:
+                break
+            advance -= word.advance + word.space
+            row.insert(0, previous.pop())
+            used = new_width
+        lines[-2:] = [(previous, advance), (row, used)]
     return lines
 
 
-def _fit(block, target, area):
+def _fit(block, target, area, original=None):
     """Find the largest legible size within the paragraph, with modest condensing."""
-    selected = _select(block, target)
-    if selected is None:
+    styled = _styled_words(block, target, original)
+    if not styled:
         return None
-    path, face = selected
-    prefix = _prefix_count(block, target)
-    tokens = target.split()
-    styles = [(path, face, block["color"])]
-    if prefix:
-        special = _select(block["prefix"], " ".join(tokens[:prefix]))
-        if special:
-            styles.append((*special, block["prefix"]["color"]))
-        else:
-            prefix = 0
-    words = []
-    for i, text in enumerate(tokens):
-        group = int(i < prefix)
-        font = styles[group][1]
-        words.append((text, group, font.text_length(text, fontsize=1), font.text_length(" ", fontsize=1)))
+    words, styles = styled
 
     source = block["rows"]
     # A short diagram callout can follow a diagonal leader rather than a
@@ -443,7 +621,7 @@ def _fit(block, target, area):
             lines, size = [], block["size"]
             for row, start, end in zip(source,(0,)+breaks,breaks+(len(words),)):
                 line = words[start:end]
-                advance = sum(w[2]+w[3] for w in line)-line[0][3]
+                advance = sum(w.advance + w.space for w in line) - line[0].space
                 size = min(size, (row[2]-row[0])/max(.01,advance))
                 lines.append((line, advance))
             if not best or size > best[0]:
@@ -516,12 +694,18 @@ def _mask(shape, block, image):
     return sum(int(median(channel)) << shift for channel, shift in zip(zip(*inks), (16, 8, 0)))
 
 
+def _resource(path):
+    # Real Windows font filenames can contain spaces, Unicode, or PDF delimiters.
+    return "SNViet" + sha256(str(path).encode()).hexdigest()[:24]
+
+
 def _embed(page, path, face):
     """Keep punctuation and spaces searchable when a font shares several glyphs."""
-    name = "SNViet" + path.stem
+    name = _resource(path)
     doc = page.parent
     start = doc.xref_length()
-    xref = page.insert_font(fontname=name, fontfile=str(path))
+    options = {"fontbuffer": face.buffer} if path.stem.startswith("Embedded") else {"fontfile": str(path)}
+    xref = page.insert_font(fontname=name, **options)
     kind, key = doc.xref_get_key(xref, "ToUnicode")
     if kind != "xref" or int(key.split()[0]) < start:
         return
@@ -551,6 +735,8 @@ def _paint(shape, block, area, centered, plan, ink=None):
         leading = distance / (len(lines) - 1)
     shift = distance - leading * (len(lines) - 1)
     baseline = rows[0][4] + (shift if shift >= 0 else min(0, shift + extra)) / 2
+    if centered and len(lines) == len(rows) == 1 and size < block["size"]:
+        baseline -= .36 * (block["size"] - size)
     if block["ocr"]:
         baseline -= .1 * size
     inverse = ~fitz.Matrix(block["angle"])
@@ -563,28 +749,89 @@ def _paint(shape, block, area, centered, plan, ink=None):
                 and all(w * size * condense <= r[2]-r[0]+.01 for (_,w),r in zip(lines,rows))):
             x, y = rows[i][0], rows[i][4]
         # Coalesce each run so selection and search work naturally in exported PDFs.
-        pos = 0
-        while pos < len(line):
-            group = line[pos][1]
-            end = pos + 1
-            while end < len(line) and line[end][1] == group:
-                end += 1
-            text = " ".join(word[0] for word in line[pos:end])
+        runs = []
+        for n, word in enumerate(line):
+            for j, (group, part) in enumerate(word.runs):
+                # Include inter-word spaces in the text stream. A positional
+                # offset alone can disappear when copying across font changes.
+                if n and not j:
+                    part = " " + part
+                if runs and runs[-1][0] == group:
+                    runs[-1][1].append(part)
+                else:
+                    runs.append((group, [part]))
+        for group, parts in runs:
+            text = "".join(parts)
             path, font, color = styles[group]
             origin = fitz.Point(x, y) * inverse
             scale = (1, condense) if block["angle"] % 180 else (condense, 1)
             result = shape.insert_text(
-                origin, text, fontname="SNViet" + path.stem, fontfile=str(path), fontsize=size,
+                origin, text, fontname=_resource(path), fontsize=size,
                 color=fitz.sRGB_to_pdf(color if ink is None else ink), rotate=block["angle"],
                 morph=(origin, fitz.Matrix(*scale)) if condense != 1 else None,
             )
             if result != 1:
                 raise ValueError("Không thể ghi đủ văn bản tiếng Việt lên trang.")
-            x += font.text_length(text + " ", fontsize=size) * condense
-            pos = end
+            x += font.text_length(text, fontsize=size) * condense
 
 
-def typeset(page: fitz.Page, blocks: list[dict], translations: list[str]) -> list[int]:
+def _list_target(block, target, paths):
+    """Suppress only an echoed marker that is already on the source page."""
+    marker = block.get("marker")
+    if not marker or len(target) < 2:
+        return target
+    if marker == "vector":
+        x, _, _, _, baseline = block["rows"][0]
+        size = block["size"]
+        frame = fitz.Matrix(block["angle"])
+        for path in paths:
+            box = fitz.Rect(path["rect"]) * frame
+            if (0 <= x - box.x1 < size and .4 * size < box.width < 3 * size
+                    and .4 * size < box.height < 2.5 * size
+                    and box.y0 <= baseline <= box.y1 + .3 * size):
+                break
+        else:
+            return target
+        echoed = _TICKS + _CROSSES
+    else:
+        echoed = _TICKS if marker in _TICKS else _CROSSES
+        if marker == "X" and target.startswith("X "):
+            echoed += "X"
+    return target[1:].lstrip("\ufe0f ") if target[0] in echoed else target
+
+
+def _paragraphs(page, changed):
+    """Reflow old, split list entries without overwriting cached text or edit IDs."""
+    def key(block):
+        row = block["rows"][0]
+        return block["angle"], round(row[4], 2), round(row[2], 2)
+
+    legacy = {}
+    if any(not b.get("marker") and not b["ocr"] and
+           ("\x07" in b["text"] or (b.get("prefix") or {}).get("text") in
+            (*_TICKS, *_CROSSES, "X")) for _, b, _ in changed):
+        legacy = {key(b): b for b in extract(page) if b.get("marker")}
+    pos = 0
+    while pos < len(changed):
+        i, block, target = changed[pos]
+        pos += 1
+        updated = legacy.get(key(block)) if legacy else None
+        if updated and len(block["rows"]) == 1 and target:
+            rows = updated["rows"][1:]
+            if not rows:
+                block = updated
+            elif pos < len(changed):
+                j, following, rest = changed[pos]
+                if (j == i + 1 and following["rows"] == rows and rest
+                        and following["angle"] == updated["angle"]):
+                    space = "" if rest[0] in ".,;:!?" else " "
+                    yield (i, j), updated, target + space + rest
+                    pos += 1
+                    continue
+        yield (i,), block, target
+
+
+def typeset(page: fitz.Page, blocks: list[dict], translations: list[str], *, skipped=None) -> list[int]:
     """Modify a fresh page, returning the zero-based indices needing human review."""
     if len(blocks) != len(translations):
         raise ValueError("Số đoạn dịch không khớp với trang gốc.")
@@ -593,7 +840,10 @@ def typeset(page: fitz.Page, blocks: list[dict], translations: list[str]) -> lis
     if not changed:
         return []
     # Never accidentally apply someone else's pending redactions.
+    if skipped is None:
+        skipped = set()
     if any(page.annots(types=(fitz.PDF_ANNOT_REDACT,))):
+        skipped.update(i for i, _, _ in changed)
         return [i for i, _, _ in changed]
     warnings, ready = [], []
     rotation = page.rotation
@@ -602,21 +852,48 @@ def typeset(page: fitz.Page, blocks: list[dict], translations: list[str]) -> lis
             page.set_rotation(0)
         obstacles = page.get_bboxlog()
         obstacles.extend(("source", b["bbox"]) for b in blocks)
-        for i, b, target in changed:
+        original = SourceFonts(page)
+        vector_paths = None
+        bullet_rows = None
+        for indices, b, target in _paragraphs(page, changed):
+            if b.get("marker") == "vector" and vector_paths is None:
+                # Stroke bounding boxes in get_bboxlog include the PDF miter
+                # limit, which can be wider than a checkmark itself.
+                vector_paths = page.get_cdrawings()
+            target = _list_target(b, target, vector_paths)
+            if not b["angle"] and re.search(r"(?<!\S)f\s", target) and "f " in b["text"]:
+                if bullet_rows is None:
+                    bullet_rows = [(s["bbox"][0], s["origin"][1])
+                                   for part in page.get_text("dict", flags=_FLAGS)["blocks"]
+                                   for line in part.get("lines", []) for s in line["spans"]
+                                   if s["font"].split("+")[-1] == "Wingdings3" and s["text"].strip() == "f"]
+                count = sum(any(x0 <= x < x1 and abs(y - base) < .25 * b["size"]
+                                for x0, _, x1, _, base in b["rows"]) for x, y in bullet_rows)
+                if count and count == len(re.findall(r"(?<!\S)f\s", target)):
+                    target = re.sub(r"(?<!\S)f(?=\s)", "•", target)
             if not target or b["skew"]:
-                warnings.append(i)
+                skipped.update(indices)
+                warnings.extend(indices)
                 continue
             area, centered = _room(b, page.rect, obstacles)
-            plan = _fit(b, target, area)
+            plan = _fit(b, target, area, original)
             if not plan:
-                warnings.append(i)
+                skipped.update(indices)
+                warnings.extend(indices)
                 continue
             if b["ocr"] or plan[0] < min(b["size"], max(5.5, b["size"] * .73)):
-                warnings.append(i)
+                warnings.extend(indices)
             ready.append((b, area, centered, plan))
             obstacles.append(("translation", area * ~fitz.Matrix(b["angle"])))
         if ready:
             scan = _scan_image(page) if any(b["ocr"] for b, *_ in ready) else None
+            rules = [box for b, *_ in ready for box in b.get("comparison_lines", ())]
+            for box in rules:
+                page.add_redact_annot(fitz.Rect(box), fill=False, cross_out=False)
+            if rules:
+                page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE,
+                                      graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+                                      text=fitz.PDF_REDACT_TEXT_NONE)
             for b, *_ in ready:
                 inverse = ~fitz.Matrix(b["angle"])
                 for mark in b.get("marks", []):

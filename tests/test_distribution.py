@@ -7,6 +7,10 @@ from distribution import runtime_manifest
 
 APPROVED = {
     "server.py", "pages.py", "desktop.py", "desktop_session.py", "layout.py",
+    "source_fonts.py", "comparison_marks.py", "fonts/OFL.txt",
+    "fonts/MontserratRegular.ttf", "fonts/MontserratBold.ttf", "fonts/MontserratBlack.ttf",
+    "fonts/MontserratItalic.ttf", "fonts/MontserratBoldItalic.ttf",
+    "fonts/RobotoCondensed-OFL.txt", "fonts/RobotoCondensedRegular.ttf", "fonts/RobotoCondensedBold.ttf",
     "chart_labels.py", "README.md",
     "translator.py", "openai_luna.py", "key_vault.py", "medical_pipeline.py",
     "medical_quality.py", "sample.pdf", "SongNgu.ico",

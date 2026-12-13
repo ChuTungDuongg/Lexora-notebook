@@ -8,7 +8,10 @@ from pathlib import Path
 import pymupdf as pdf
 import layout
 import chart_labels
+import comparison_marks
 from medical_quality import check_translation
+
+LAYOUT_VERSION = 2
 
 
 def get_json(path, default=None):
@@ -93,14 +96,23 @@ def compare(text, translation):
     return ""
 
 
+def _content(page, record):
+    if record.get("layout_version") == LAYOUT_VERSION:
+        return record["blocks"], record["vi"]
+    return comparison_marks.recover(page, record["blocks"], record["vi"], record.get("edited", ()))
+
+
 def assess(folder, number, record):
-    blocks, vi = record["blocks"], record["vi"]
     with pdf.open(folder / "source.pdf") as doc:
         page = doc[number - 1]
+        blocks, vi = _content(page, record)
+        record.update(blocks=blocks, vi=vi, layout_version=LAYOUT_VERSION)
         record["crop"] = visible_area(page)
         record["boxes"] = [normalize(page, b["bbox"]) for b in blocks]
-        flags = set(layout.typeset(page, blocks, vi)) if blocks else set()
+        skipped = set()
+        flags = set(layout.typeset(page, blocks, vi, skipped=skipped)) if blocks else set()
         record["issues"] = [
+            "Không dàn được bản dịch, trang vẫn hiển thị chữ gốc" if i in skipped else
             compare(block["text"], trans) or
             ("Đối chiếu chữ nhận dạng từ hình" if block.get("ocr") else
              "Kiểm tra bố cục và cỡ chữ" if i in flags else "")
@@ -159,7 +171,7 @@ def image(folder, number, lang, width):
             if not data:
                 raise FileNotFoundError()
             if data["blocks"]:
-                layout.typeset(page, data["blocks"], data["vi"])
+                layout.typeset(page, *_content(page, data))
         w, h = page.rect.width, page.rect.height
         zoom = min(width / w, math.sqrt(16_000_000 / (w*h)), 8192/h)
         pix = page.get_pixmap(matrix=pdf.Matrix(zoom, zoom), alpha=False)
@@ -180,7 +192,7 @@ def export(folder: Path, target: Path, lang, numbers, meta):
             if lang == "both":
                 remove_obscured_text(en[num-1])
             if rec["blocks"]:
-                layout.typeset(translated, rec["blocks"], rec["vi"])
+                layout.typeset(translated, *_content(translated, rec))
             src = en[num-1]
             if src.rotation:
                 src.remove_rotation()

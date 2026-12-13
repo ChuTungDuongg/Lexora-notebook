@@ -8,27 +8,25 @@ import time
 
 
 MODEL = "gpt-6-luna"
-_FORMAT = {
-    "type": "json_schema",
-    "name": "translations",
-    "strict": True,
-    "schema": {
+
+
+def _format(ids):
+    """Bind every response slot to an input ID, including repeated table labels."""
+    slots = {
         "type": "object",
-        "properties": {
-            "translations": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {"id": {"type": "string"}, "vi": {"type": "string"}},
-                    "required": ["id", "vi"],
-                    "additionalProperties": False,
-                },
-            },
-        },
-        "required": ["translations"],
+        "properties": {key: {"type": "string"} for key in ids},
+        "required": ids,
         "additionalProperties": False,
-    },
-}
+    }
+    return {
+        "type": "json_schema", "name": "translations", "strict": True,
+        "schema": {
+            "type": "object", "properties": {"translations": slots},
+            "required": ["translations"], "additionalProperties": False,
+        },
+    }
+
+
 _MESSAGES = {
     "invalid_key": "Khóa API OpenAI không hợp lệ. Hãy kiểm tra hoặc thay khóa.",
     "access_denied": "OpenAI từ chối truy cập. Hãy kiểm tra quyền của khóa API và dự án.",
@@ -100,22 +98,15 @@ def _translations(response: dict, ids: list[str]) -> dict[str, str]:
     if len(texts) != 1:
         raise LunaError("invalid_response")
     result = _parse(texts[0])
-    if set(result) != {"translations"} or not isinstance(result["translations"], list):
+    if set(result) != {"translations"} or not isinstance(result["translations"], dict):
         raise LunaError("invalid_response")
-    expected = set(ids)
-    translated = {}
-    for record in result["translations"]:
-        if not isinstance(record, dict) or set(record) != {"id", "vi"}:
-            raise LunaError("invalid_response")
-        key, text = record["id"], record["vi"]
-        if not isinstance(key, str) or key not in expected or key in translated:
-            raise LunaError("invalid_response")
-        if not isinstance(text, str) or not text.strip():
-            raise LunaError("invalid_response")
-        translated[key] = text.strip()
-    if translated.keys() != expected:
+    translated = result["translations"]
+    if translated.keys() - set(ids) or any(
+            not isinstance(text, str) or not text.strip() for text in translated.values()):
+        raise LunaError("invalid_response")
+    if len(translated) != len(ids):
         raise LunaError("incomplete")
-    return translated
+    return {key: translated[key].strip() for key in ids}
 
 
 def _error_code(status: int, raw: bytes) -> str:
@@ -161,7 +152,7 @@ class LunaClient:
             "store": False,
             "instructions": instructions,
             "input": json.dumps(payload, ensure_ascii=False),
-            "text": {"format": _FORMAT},
+            "text": {"format": _format(ids)},
         }, ensure_ascii=False).encode("utf-8")
         # Only retry explicit transient HTTP failures, never ambiguous read timeouts.
         for attempt in range(2):
