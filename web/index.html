@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song Ngữ</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body data-screen="home">
+<main id="home" aria-label="Trang chủ">
+ <nav class="shelfNav" aria-label="Thư viện">
+  <div class="brand"><img src="/mark.svg" alt="">Song Ngữ</div>
+  <div class="shelfFilters">
+   <button data-filter="all" data-icon="library-big" aria-pressed="true">Tất cả <span>0</span></button>
+   <button data-filter="pins" data-icon="pin" aria-pressed="false">Đã ghim <span>0</span></button>
+   <button data-filter="active" data-icon="rotate-ccw" aria-pressed="false">Đang dịch <span>0</span></button>
+   <button data-filter="review" data-icon="file-text" aria-pressed="false">Cần kiểm tra <span>0</span></button>
+  </div>
+  <div class="shelfSettings">
+   <button id="homeTerms" title="Từ điển thuật ngữ" data-icon="notebook-pen"><span>Từ điển thuật ngữ</span></button>
+   <button id="homeTheme" title="Đổi nền đọc" data-icon="moon"><span>Đổi nền đọc</span></button>
+   <button id="homeApi" title="Cài đặt OpenAI" data-icon="shield-check"><span>OpenAI<small id="homeEngine">Dịch ngoại tuyến</small></span></button>
+  </div>
+ </nav>
+ <div id="shelfScroll">
+  <div class="shelfContent">
+   <div class="shelfHeading">
+    <h1>Thư viện PDF</h1>
+    <div class="shelfSearch"><i data-icon="search"></i><input id="findBook" type="search" aria-label="Tìm tài liệu theo tên" placeholder="Tìm theo tên tài liệu"></div>
+   </div>
+   <section id="importPanel">
+    <div class="importIcon"><i data-icon="file-up"></i></div>
+    <div><h2>Thêm tài liệu</h2><p id="importHint">Kéo thả PDF tiếng Anh vào đây để dịch song ngữ.</p></div>
+    <button class="primary" id="pickFile" data-icon="folder-open">Chọn PDF</button>
+   </section>
+   <div class="listHeader">
+    <h2 id="shelfTitle">Tài liệu của tôi</h2><span id="resultCount" role="status"></span>
+    <div class="grow"></div>
+    <select id="sortBooks" aria-label="Sắp xếp tài liệu">
+     <option value="recent">Mở gần đây</option><option value="name">Tên A – Z</option><option value="pages">Nhiều trang nhất</option>
+    </select>
+   </div>
+   <div id="booksList" aria-label="Danh sách tài liệu"></div>
+   <div id="shelfNote"><span>Tệp và ghi chú được lưu trên máy này.</span><button id="readDemo" data-icon="book-open">Đọc bản mẫu</button></div>
+  </div>
+ </div>
+</main>
+<div popover id="bookMenu"></div>
+<aside id="sidebar">
+ <div class="brand"><img src="/mark.svg" alt="">Song Ngữ
+  <button class="icon" title="Ẩn bảng bên" id="closeSide" data-icon="panel-left-close"></button>
+ </div>
+ <div class="tabs">
+  <button id="tocTab" data-icon="list-tree" class="active">Mục lục</button>
+  <button id="notesTab" data-icon="notebook-pen">Ghi chú <span id="noteCount"></span></button>
+ </div>
+ <div class="side-scroll" id="contents"></div>
+ <div class="bottom-side">
+  <button id="terms" data-icon="notebook-pen">Từ điển thuật ngữ</button>
+  <button id="review" hidden></button>
+  <div class="meter-line"><span id="progress">Đang mở tài liệu…</span>
+   <button id="pauseJob" class="icon" hidden></button>
+  </div>
+  <progress max="1" value="0" id="meter"></progress>
+  <button hidden id="retryJob" data-icon="rotate-ccw"></button>
+  <div class="local"><i data-icon="shield-check"></i><span id="engine">Dịch ngoại tuyến trên máy</span></div>
+  <button id="jobProblem" hidden></button>
+ </div>
+</aside>
+<div id="shade"></div>
+<main id="reader">
+ <header>
+  <button class="icon" title="Mở bảng bên" id="openSide" data-icon="panel-left-open"></button>
+  <button id="library" title="Về thư viện PDF" aria-label="Về thư viện PDF"><i data-icon="chevron-left"></i><span>Thư viện</span></button>
+  <strong id="docName">Song Ngữ</strong>
+  <span id="sampleMark" hidden>Bản mẫu</span>
+  <div class="grow"></div>
+  <button id="openai" data-icon="shield-check" title="Cài đặt OpenAI" aria-label="Cài đặt OpenAI"><span>OpenAI</span></button>
+  <button id="recompile" class="border" data-icon="rotate-ccw" title="Dịch lại (Ctrl + Enter)" aria-label="Dịch lại" aria-keyshortcuts="Control+Enter" disabled><span>Dịch lại</span></button>
+  <button id="savePdf" class="border" data-icon="download" title="Xuất PDF"><span>Xuất PDF</span></button>
+  <button id="upload" class="primary" data-icon="folder-open">Mở PDF</button>
+  <input type="file" hidden id="file" accept="application/pdf,.pdf">
+ </header>
+ <nav class="tools" aria-label="Công cụ đọc">
+  <div class="selectWrap"><i data-icon="columns-2"></i><select id="mode" aria-label="Chế độ đọc">
+   <option value="both">Song ngữ</option><option value="en">Tiếng Anh</option><option value="vi">Tiếng Việt</option></select><i data-icon="chevron-down"></i></div>
+  <button id="sync" data-icon="link-2" title="Đồng bộ cuộn hai bản" aria-pressed="true"><span>Đồng bộ</span></button>
+  <div class="group" id="scale"><button class="icon" id="zoomOut" data-icon="minus" title="Thu nhỏ"></button><button id="zoom" title="Vừa ngang (100%)">100%</button><button class="icon" id="zoomIn" data-icon="plus" title="Phóng to"></button></div>
+  <button id="highlight" data-icon="highlighter" title="Tô sáng đoạn văn" aria-pressed="false"><span>Tô sáng</span></button>
+  <button id="themes" data-icon="sliders-horizontal" title="Tùy chọn hiển thị" popovertarget="themeMenu"><span>Hiển thị</span></button>
+ </nav>
+ <div id="panes" data-mode="both">
+  <section id="en" class="pane">
+   <div class="pane-head"><b>EN</b><h2>Bản gốc tiếng Anh</h2><div class="grow"></div><span id="enPage"></span></div>
+   <div class="view" tabindex="0" aria-label="Bản gốc">
+    <div class="paper" hidden><div class="canvas"><img alt="Trang tiếng Anh" draggable="false"><div class="zones"></div></div></div>
+    <div class="await" role="status"></div>
+   </div>
+  </section>
+  <section id="vi" class="pane">
+   <div class="pane-head"><b>VI</b><h2>Bản dịch tiếng Việt</h2>
+    <div class="grow"></div><button id="editPage" data-icon="pen-line" title="Hiệu đính bản dịch"><span>Hiệu đính</span></button><span id="viPage"></span></div>
+   <div class="view" tabindex="0" aria-label="Bản dịch">
+    <div class="paper" hidden><div class="canvas"><img alt="Trang tiếng Việt" draggable="false"><div class="zones"></div></div></div>
+    <div class="await" role="status"></div>
+   </div>
+  </section>
+ </div>
+ <footer>
+  <button id="prev" data-icon="chevron-left" title="Trang trước"><span>Trang trước</span></button>
+  <form id="jump"><input aria-label="Đến trang" id="page" value="1" type="number" min="1"><span id="total">/ 1</span></form>
+  <button id="next" title="Trang sau"><span>Trang sau</span><i data-icon="chevron-right"></i></button>
+  <div class="grow"></div>
+  <button id="quality" hidden></button>
+  <button id="note" data-icon="square-pen" title="Thêm ghi chú"><span>Ghi chú</span></button>
+  <button id="bookmark" data-icon="bookmark" title="Đánh dấu trang"><span>Đánh dấu</span></button>
+ </footer>
+</main>
+<dialog id="popup"><div class="dia-head"><h2 id="diaTitle"></h2><button id="dismiss" class="icon" data-icon="x" title="Đóng"></button></div><div id="body"></div></dialog>
+<div id="themeMenu" popover aria-label="Tùy chọn hiển thị">
+ <h2>Nền đọc</h2>
+ <div class="swatches">
+  <button data-name="light" data-icon="sun">Sáng</button>
+  <button data-name="sepia" data-icon="coffee">Sepia</button>
+  <button data-name="dark" data-icon="moon">Tối</button>
+ </div>
+ <button id="crop" data-icon="crop" aria-pressed="false">Tự cắt lề trắng<span class="switch"></span></button>
+ <button id="fit" data-icon="move-horizontal">Vừa chiều ngang<small>100%</small></button>
+ <div id="offsetBox"><span>Lệch trang VI</span><div class="group">
+  <button class="icon" id="offsetMinus" title="Lùi trang tiếng Việt" data-icon="minus"></button>
+  <button id="offset" title="Đặt lại độ lệch trang">0</button><button class="icon" id="offsetPlus" data-icon="plus" title="Tiến trang tiếng Việt"></button></div></div>
+</div>
+<div id="drop" hidden><i data-icon="file-up"></i>Thả PDF để dịch sang tiếng Việt</div>
+<div id="toast" role="status" hidden></div>
+</body></html>
