@@ -7,9 +7,15 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Protocol, cast
 
-from book_library import Book, PageDraft, PageRecord, PdfBlock, Section
-from storage_json import get_json, write_json
-from translation_contracts import Glossary, StageCallback, TextBlock, TranslationContext, TranslationProvider
+from songngu.books.catalog import Book, PageDraft, PageRecord, PdfBlock, Section
+from songngu.books.storage import get_json, write_json
+from songngu.translation.contracts import (
+    Glossary,
+    StageCallback,
+    TextBlock,
+    TranslationContext,
+    TranslationProvider,
+)
 
 log = logging.getLogger("songngu")
 

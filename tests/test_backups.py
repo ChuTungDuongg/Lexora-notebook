@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import pymupdf as pdf
 import pytest
 
-import server
+from songngu import server
 from test_medical_pipeline import Synthetic, app, connect, make_pdf, setup, wait_paused
 from test_server import wait_for_book
 

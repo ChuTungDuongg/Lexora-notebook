@@ -11,9 +11,9 @@ import stat
 import zipfile
 import zlib
 
-from pages import inspect as inspect_pdf
-from storage_json import get_json, write_json
-from openai_luna import MODEL
+from songngu.pdf.pages import inspect as inspect_pdf
+from songngu.books.storage import get_json, write_json
+from songngu.translation.openai_luna import MODEL
 
 
 MAX_ARCHIVE = 16 * 1024**3

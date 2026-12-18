@@ -5,8 +5,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-import desktop
-from desktop_session import DesktopSession, LOGIN_SECONDS, instance_proof, login_token
+from songngu import desktop, desktop_session
+from songngu.desktop_session import DesktopSession, LOGIN_SECONDS, instance_proof, login_token
 
 
 PORT = 40477
@@ -63,7 +63,7 @@ def test_authentication_requires_ticket_then_cookie_and_write_token(client):
 def test_replay_expiration_and_independent_launches(client, monkeypatch):
     clock = MagicMock()
     clock.monotonic.return_value = 12345
-    monkeypatch.setattr("desktop_session.time", clock)
+    monkeypatch.setattr(desktop_session, "time", clock)
     first, second, stale = login_token(SECRET), login_token(SECRET), login_token(SECRET)
     assert first != second
     assert _login(client, login_token("b" * 64)).status_code == 401

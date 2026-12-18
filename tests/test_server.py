@@ -10,7 +10,7 @@ from PIL import Image, ImageChops, ImageStat
 import pymupdf as pdf
 import pytest
 
-import server
+from songngu import server
 
 
 ORIGIN = "http://127.0.0.1"

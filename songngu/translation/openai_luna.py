@@ -7,7 +7,7 @@ import json
 import time
 
 
-from translation_contracts import CLOUD_ENGINE as MODEL
+from songngu.translation.contracts import CLOUD_ENGINE as MODEL
 
 
 def _format(ids):

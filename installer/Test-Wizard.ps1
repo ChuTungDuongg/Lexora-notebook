@@ -1,5 +1,4 @@
-# Exercise an in-place upgrade if the previous wizard is available.
-param([switch]$FreshOnly)
+# Exercise a clean install, same-version reinstall and uninstall.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -7,23 +6,15 @@ $baseDir = Join-Path $root 'tmp\release'
 $dist = (Resolve-Path -LiteralPath (Join-Path $baseDir 'dist\SongNgu')).Path
 $python = Join-Path $root '.runtime\Scripts\python.exe'
 $setup = (Resolve-Path -LiteralPath (Join-Path $root 'output\SongNgu-Setup-1.2.0-x64.exe')).Path
-$previous = Join-Path $root 'output\SongNgu-Setup-1.1.0-x64.exe'
-$upgrade = (-not $FreshOnly) -and (Test-Path -LiteralPath $previous -PathType Leaf)
-$initial = if ($upgrade) { $previous } else { $setup }
 $sandbox = Join-Path $baseDir ('Cài thử ' + [guid]::NewGuid().ToString('N').Substring(0, 10))
 if (Test-Path -LiteralPath $sandbox) { throw 'Installation directory is not empty.' }
 $options = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOICONS /ISOLATEDTEST=1 /DIR="' + $sandbox + '"'
-$installer = Start-Process -FilePath $initial -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
+$installer = Start-Process -FilePath $setup -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
 if ($installer.ExitCode -ne 0) { throw "Installation failed ($($installer.ExitCode))." }
 
 $exe = Join-Path $sandbox 'SongNgu.exe'
-if ($upgrade) {
-    Write-Output 'PASS  Isolated 1.1.0 installation in a custom folder'
-    & $python (Join-Path $PSScriptRoot 'test_upgrade.py') $exe $setup
-    if ($LASTEXITCODE -ne 0) { throw "Upgrade test failed, inspect $sandbox" }
-} else {
-    Write-Output 'INFO  Testing a fresh 1.2.0 installation only'
-}
+& $python (Join-Path $PSScriptRoot 'test_reinstall.py') $exe $setup
+if ($LASTEXITCODE -ne 0) { throw "Reinstall test failed, inspect $sandbox" }
 $version = Get-Content -LiteralPath (Join-Path $sandbox 'SongNgu.version') -Raw
 if ($version.Trim() -ne '1.2.0') { throw 'Unexpected installed version.' }
 if (@(Get-ChildItem -LiteralPath $sandbox -Filter 'unins*.exe' -File).Count -ne 1) {

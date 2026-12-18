@@ -19,8 +19,9 @@ from typing import NamedTuple
 import pymupdf as fitz
 from PIL import Image, ImageStat
 
-import comparison_marks
-from source_fonts import SourceFonts
+from songngu.config import ROOT
+from songngu.pdf import comparison_marks
+from songngu.pdf.source_fonts import SourceFonts
 
 
 _FLAGS = fitz.TEXTFLAGS_DICT & ~(
@@ -369,12 +370,12 @@ def _select(style, text, original=None):
         weight = ("Regular", "Bold", "Italic", "BoldItalic")[idx]
         if "black" in name and not italic:
             weight = "Black"
-        path = Path(__file__).parent / "fonts" / f"Montserrat{weight}.ttf"
+        path = ROOT / "fonts" / f"Montserrat{weight}.ttf"
         if path.is_file():
             return path, _face(path)
     if not italic and ("condensed" in name or name.endswith("cond") or "narrow" in name):
         filename = "RobotoCondensedBold.ttf" if bold else "RobotoCondensedRegular.ttf"
-        path = Path(__file__).parent / "fonts" / filename
+        path = ROOT / "fonts" / filename
         if path.is_file():
             return path, _face(path)
     default = ("consol" if flags & fitz.TEXT_FONT_MONOSPACED else

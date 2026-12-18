@@ -11,7 +11,7 @@ Nguyen và cộng sự (2022), [A Vietnamese-English Neural Machine Translation 
 
 Mô hình chạy trên CPU với CTranslate2 và SentencePiece, chiếm khoảng 435 MB trên đĩa.
 Không cần tài khoản hay kết nối mạng để dịch khi đã có thư mục `models`.
-Nếu bị thiếu tệp, chạy `python fetch_model.py` từ thư mục mã nguồn với Python 3.12.
+Nếu bị thiếu tệp, chạy `python scripts/fetch_model.py` từ thư mục mã nguồn với Python 3.12.
 Trình tải kiểm tra SHA-256 của gói và từng tệp trước khi cài đặt.
 
 Bản dịch tự động có thể sai nghĩa, đặc biệt với câu thiếu ngữ cảnh, thuật ngữ,

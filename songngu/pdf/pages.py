@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import cast
 
 import pymupdf as pdf
-import layout
-import chart_labels
-import comparison_marks
-from book_library import PageDraft, PageRecord, PdfBlock, Section
-from medical_quality import check_translation
-from storage_json import get_json as get_json, write_json as write_json
+from songngu.pdf import layout
+from songngu.pdf import chart_labels
+from songngu.pdf import comparison_marks
+from songngu.books.catalog import PageDraft, PageRecord, PdfBlock, Section
+from songngu.translation.medical_quality import check_translation
+from songngu.books.storage import get_json as get_json, write_json as write_json
 
 LAYOUT_VERSION = 2
 

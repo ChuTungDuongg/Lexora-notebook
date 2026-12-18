@@ -1,6 +1,6 @@
 # Testing strategy
 
-Run the full suite from the checkout root on Windows x64 with Python 3.12. Install `requirements-dev.txt` and run `fetch_model.py` once. It verifies pinned model checksums. Use `python -m pytest` to exercise local integration and unit tests or `python -m coverage run -m pytest` for branch coverage.
+Run the full suite from the checkout root on Windows x64 with Python 3.12. Install `requirements-dev.txt` and run `scripts/fetch_model.py` once. It verifies pinned model checksums. Use `python -m pytest` to exercise local integration and unit tests or `python -m coverage run -m pytest` for branch coverage.
 
 | Workflow | Test evidence |
 | --- | --- |
@@ -13,4 +13,4 @@ Run the full suite from the checkout root on Windows x64 with Python 3.12. Insta
 | Architecture regressions | `test_architecture_regressions.py` checks independent apps, removal/import overlap, export allocation recovery and the offline adapter contract. |
 | Desktop | `test_desktop_session.py`, `test_key_vault.py`, `test_windowed_launcher.py` and `test_distribution.py` check session authentication, DPAPI, GUI launcher and the release allowlist. |
 
-The Edge scripts `python tests/ui_smoke.py` and `python tests/ui_backup.py` start isolated servers and inject synthetic cloud responses. The native executable uses the installer smoke test with a synthetic Windows profile. Inno Setup's isolated wizard test can exercise install and uninstall. Pass the shipped 1.1.0 installer from the previous release to the documented harness to also verify in-place upgrade. These manual Windows checks supplement the automated quality workflow.
+The Edge scripts `python tests/ui_smoke.py` and `python tests/ui_backup.py` start isolated servers and inject synthetic cloud responses. The native executable uses the installer smoke test with a synthetic Windows profile. The Inno Setup harness exercises fresh install, 1.2.0 reinstall, version and path guards, and uninstall in a disposable profile. These manual Windows checks supplement the automated quality workflow.

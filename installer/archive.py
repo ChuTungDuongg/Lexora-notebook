@@ -16,10 +16,10 @@ with setup.open("rb") as binary:
 
 guide = f"""SONG NGỮ NOTEBOOK 1.2.0 · Windows x64
 
-CÀI MỚI HOẶC CẬP NHẬT
+CÀI MỚI HOẶC CẬP NHẬT TỪ 1.2.0
 
-Nếu đã cài Song Ngữ, hãy dùng cùng tài khoản Windows, chờ dịch xong hoặc tạm dừng
-rồi đóng ứng dụng. Bạn có thể cập nhật tại chỗ mà không cần gỡ bản cũ.
+Nếu đã cài Song Ngữ từ 1.2.0, hãy dùng cùng tài khoản Windows, chờ dịch xong hoặc
+tạm dừng rồi đóng ứng dụng. Dùng bộ cài cùng phiên bản hoặc mới hơn để cập nhật tại chỗ.
 
 1. Giải nén ZIP và chạy {setup.name}.
 2. Để cập nhật, kiểm tra thư mục gợi ý hoặc bấm Duyệt... rồi chọn thư mục cũ

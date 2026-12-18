@@ -12,7 +12,7 @@ import socket
 import subprocess
 import time
 
-from desktop_session import DesktopSession, instance_proof, login_token
+from songngu.desktop_session import DesktopSession, instance_proof, login_token
 
 
 HOST = "127.0.0.1"
@@ -77,7 +77,7 @@ def running_instance():
 
 def serve(listener, port):
     import uvicorn
-    import server
+    from songngu import server
 
     secret = secrets.token_hex(32)
     server.app.add_middleware(DesktopSession, port=port, secret=secret)

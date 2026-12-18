@@ -1,0 +1,1 @@
+"""SongNgu Notebook desktop application."""

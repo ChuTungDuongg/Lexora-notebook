@@ -2,8 +2,7 @@
 
 from collections.abc import Callable, Sequence
 
-from medical_pipeline import translate_medical
-from translation_contracts import (
+from songngu.translation.contracts import (
     Glossary,
     IncompleteTranslation,
     OfflineModel,
@@ -12,6 +11,7 @@ from translation_contracts import (
     TextBlock,
     TranslationContext,
 )
+from songngu.translation.medical_pipeline import translate_medical
 
 
 class OfflineTranslation:

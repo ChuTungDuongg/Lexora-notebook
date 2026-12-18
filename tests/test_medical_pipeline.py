@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 import pymupdf as pdf
 import pytest
 
-from medical_pipeline import translate_medical
-import server
-from openai_luna import LunaError, MODEL
+from songngu.translation.medical_pipeline import translate_medical
+from songngu import server
+from songngu.translation.openai_luna import LunaError, MODEL
 from test_server import ORIGIN, WRITE, wait_for_book
 
 

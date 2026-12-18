@@ -2,13 +2,13 @@
 
 Giải nén **SongNgu-1.2.0-Windows-x64.zip**, chạy **SongNgu-Setup-1.2.0-x64.exe** và mở **Song Ngữ Notebook** trong menu Bắt đầu. Bộ cài dành cho Windows x64, gồm mô hình dịch và dữ liệu OCR. Gỡ ứng dụng vẫn giữ thư viện cá nhân.
 
-## Cập nhật trong thư mục cũ
+## Cài lại hoặc cập nhật từ 1.2.0
 
-1. Dùng cùng tài khoản Windows. Chờ các tác vụ hoàn tất hoặc tạm dừng dịch, sau đó đóng Song Ngữ. Bạn có thể giữ nguyên bản đang cài.
+1. Dùng cùng tài khoản Windows và bộ cài cùng phiên bản hoặc mới hơn. Chờ các tác vụ hoàn tất hoặc tạm dừng dịch, sau đó đóng Song Ngữ. Bạn có thể giữ nguyên bản đang cài.
 2. Chạy bộ cài mới. Kiểm tra đường dẫn được gợi ý hoặc nhấn **Duyệt...** để chọn đúng thư mục chứa `SongNgu.exe` của bản cài trước. Đường dẫn mặc định là `%LOCALAPPDATA%\Programs\SongNguNotebook`.
 3. Tiếp tục cài đặt. Nếu ứng dụng còn chạy ngầm, đợi khoảng 2 phút rồi thử lại. Bộ cài sẽ từ chối thư mục lạ, thư mục con của bản cài và phiên bản mới hơn.
 
-Thư viện của tài khoản Windows nằm riêng tại `%LOCALAPPDATA%\SongNgu\library`. Cập nhật từ bản 1.1.0 giữ lại sách, bản dịch và ghi chú. Để cài mới, chọn thư mục trống.
+Thư viện của tài khoản Windows nằm riêng tại `%LOCALAPPDATA%\SongNgu\library`. Cài lại hoặc cập nhật giữ sách, bản dịch và ghi chú tại thư mục đó. Để cài mới, chọn thư mục trống.
 
 ## Sao lưu và chuyển sách sang máy khác
 
@@ -61,14 +61,16 @@ Bản chạy thử nằm ở `%LOCALAPPDATA%\Programs\SongNgu`. Dữ liệu nằ
 
 ## Phát triển
 
+Mã ứng dụng nằm trong `songngu/`. Thư mục `scripts/` chứa công cụ phát triển, còn `installer/` chứa quy trình dựng bộ cài Windows.
+
 Từ thư mục gốc của kho mã, dùng PowerShell trên Windows với Python 3.12 x64 và uv. Chạy các lệnh sau để cài thư viện, tải mô hình dịch đã ghim phiên bản và chuẩn bị trình khởi chạy Windows.
 
 ```powershell
 uv venv --python 3.12 .runtime
 uv pip install --python .runtime/Scripts/python.exe -r requirements.txt
-.\.runtime\Scripts\python.exe fetch_model.py
-.\.runtime\Scripts\python.exe distribution.py --prepare-runtime .runtime
-.\.runtime\Scripts\pythonw.exe desktop.py
+.\.runtime\Scripts\python.exe scripts/fetch_model.py
+.\.runtime\Scripts\python.exe -m installer.distribution --prepare-runtime .runtime
+.\.runtime\Scripts\pythonw.exe -m songngu.desktop
 ```
 
 Tệp mô hình khoảng 435 MB được tải một lần và xác minh SHA-256. Dữ liệu OCR tiếng Anh đi kèm từ [Tesseract tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast). Đặt `SONGNGU_DATA` khi cần thư viện riêng cho phát triển. Trình khởi chạy kiểm tra loại tệp thực thi để tránh mở thêm Terminal khi mở ứng dụng.

@@ -12,13 +12,13 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 files = [
-    "app_config.py",
-    "app_runtime.py",
-    "book_library.py",
-    "storage_json.py",
-    "translation_contracts.py",
-    "translation_providers.py",
-    "translation_workflow.py",
+    "songngu/config.py",
+    "songngu/runtime.py",
+    "songngu/books/catalog.py",
+    "songngu/books/storage.py",
+    "songngu/translation/contracts.py",
+    "songngu/translation/providers.py",
+    "songngu/translation/workflow.py",
 ]
 follow_imports = "silent"
 disallow_untyped_defs = true
@@ -37,8 +37,8 @@ omit = [
     ".runtime/*",
     ".venv/*",
     "tmp/*",
-    "fetch_model.py",
-    "make_sample.py",
+    "scripts/fetch_model.py",
+    "scripts/make_sample.py",
 ]
 show_missing = true
 skip_empty = true

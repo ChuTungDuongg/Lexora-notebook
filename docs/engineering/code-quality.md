@@ -8,7 +8,7 @@ Run in PowerShell from the source root with Python 3.12 x64 and Node.js.
 uv venv --python 3.12 .runtime
 $py = '.runtime\Scripts\python.exe'
 uv pip install --python $py -r requirements-dev.txt
-& $py fetch_model.py
+& $py scripts/fetch_model.py
 & $py -m pre_commit run --all-files
 & $py -m mypy
 node --check web/app.js
@@ -39,6 +39,6 @@ Run `& $py -m pre_commit install` to enable the commit hooks locally. The Window
 | Ruff, Mypy, Node | Critical repo rules passed. The 10 scoped files passed lint and format, Mypy passed on seven source files, and Node parsed the reader script. |
 | Pre-commit | All five hooks passed, including private-key detection. |
 | Runtime dependencies | `uv pip check` accepted 38 packages. `pip-audit` reported no known vulnerabilities in those installed packages at verification time. |
-| Release sources | All 49 allowlisted source artifacts passed validation. Cython generated C for the nine checked modules. |
+| Release sources | All 53 allowlisted source artifacts passed validation. Cython and Zig compiled the package modules, and the staged executable passed the frozen-reader smoke test. |
 
 The original and revised test suites both emit Starlette's deprecation warning for the existing HTTPX test transport. The PDF layout and reader JavaScript have less static coverage than the extracted application code. The frozen executable and installer are verified separately by the commands in [the installer guide](../../installer/README.md). See the [refactoring report](refactoring-report.md) for local packaging results.

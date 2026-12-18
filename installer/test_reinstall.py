@@ -1,4 +1,4 @@
-"""Run from Test-Wizard.ps1 with its isolated 1.1.0 installation and the new setup."""
+"""Exercise a supported reinstall with an isolated installation and library."""
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 from io import BytesIO
@@ -13,10 +13,10 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from installer.test_release import exercise, isolated_env, wait_for_server
-from desktop_session import instance_proof, login_token
+from songngu.desktop_session import instance_proof, login_token
 
 
-TITLE = "Sách thử nâng cấp"
+TITLE = "Sách thử cài lại"
 EDIT = "CHƯƠNG THỨ NHẤT"
 STATE = {"notes": {"1": "Ghi chú thử"}, "bookmarks": [2], "highlights": ["1-0"]}
 
@@ -94,7 +94,8 @@ def run(exe, setup, work):
     del env["SONGNGU_DATA"]  # Exercise both releases' default per-user library location.
     library = Path(env["LOCALAPPDATA"]) / "SongNgu/library"
     stamp = exe.parent / "SongNgu.version"
-    assert not stamp.exists()
+    version = stamp.read_bytes()
+    assert version.strip() == b"1.2.0"
 
     def install(path, *, refuse=False):
         args = [str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
@@ -104,6 +105,18 @@ def run(exe, setup, work):
         # Inno returns 7 specifically when PrepareToInstall refuses the target.
         if result.returncode != (7 if refuse else 0):
             raise RuntimeError(f"Unexpected setup exit code {result.returncode}, target {path}")
+
+    try:
+        stamp.unlink()
+        install(exe.parent, refuse=True)
+        assert not stamp.exists()
+        for unsupported in (b"1.1.0", b"99.0.0"):
+            stamp.write_bytes(unsupported)
+            install(exe.parent, refuse=True)
+            assert stamp.read_bytes() == unsupported
+    finally:
+        stamp.write_bytes(version)
+    print("PASS  Refused unversioned, pre-1.2 and newer installations", flush=True)
 
     other = work / "Thư mục khác"
     other.mkdir()
@@ -124,7 +137,7 @@ def run(exe, setup, work):
                                     "version": api(base + "/page/1")["version"]})
         api("/terms", {"en": "sunlight", "vi": "ánh nắng"})
         install(exe.parent, refuse=True)
-        assert not stamp.exists()
+        assert stamp.read_bytes() == version
         check_book(api, key)
     print("PASS  Refused unrelated and nested folders and a running app without closing it", flush=True)
 
@@ -139,7 +152,7 @@ def run(exe, setup, work):
         backup = api("/backups/export", {"ids": [key]})
         with ZipFile(BytesIO(backup)) as archive:
             assert archive.testzip() is None
-    print("PASS  1.1.0 -> 1.2.0 preserved PDF, translations, edits, reading state and glossary", flush=True)
+    print("PASS  1.2.0 reinstall preserved PDF, translations, edits, reading state and glossary", flush=True)
 
     recipient = isolated_env(work / "Bạn đọc mới")
     del recipient["SONGNGU_DATA"]
@@ -147,18 +160,9 @@ def run(exe, setup, work):
         assert not api("/books")
         api("/backups/import", backup)
         check_book(api, key)
-    print("PASS  Restored the upgraded book from ZIP in a new offline profile", flush=True)
-
-    original = stamp.read_bytes()
-    try:
-        stamp.write_bytes(b"99.0.0")
-        install(exe.parent, refuse=True)
-        assert stamp.read_bytes() == b"99.0.0"
-    finally:
-        stamp.write_bytes(original)
-    print("PASS  Refused to overwrite a newer version", flush=True)
+    print("PASS  Restored the 1.2.0 book from ZIP in a new offline profile", flush=True)
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="SongNgu-upgrade-") as temp:
+    with tempfile.TemporaryDirectory(prefix="SongNgu-reinstall-") as temp:
         run(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve(strict=True), Path(temp))

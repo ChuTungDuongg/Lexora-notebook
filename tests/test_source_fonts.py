@@ -6,7 +6,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 import pymupdf as fitz
 import pytest
 
-import source_fonts
+from songngu.pdf import source_fonts
 
 
 def make_font(letters="Sample chữ Việt", permissions=0):

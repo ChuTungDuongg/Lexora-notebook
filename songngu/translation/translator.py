@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-from terminology import (
+from songngu.translation.terminology import (
     CARDIAC_TERMS as _CARDIAC_TERMS,
     EXACT_TERMS as _TERMS,
     GENERAL_MEDICAL_TERMS as _GENERAL_MEDICAL_TERMS,

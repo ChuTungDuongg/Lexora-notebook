@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import re
-from medical_quality import check_translation
-from openai_luna import LunaError
-from terminology import TERMS as TERMS
-from translation_contracts import (
+from songngu.translation.medical_quality import check_translation
+from songngu.translation.openai_luna import LunaError
+from songngu.translation.terminology import TERMS as TERMS
+from songngu.translation.contracts import (
     Glossary, StageCallback, StructuredTranslationClient, TextBlock, TranslationContext,
 )
 

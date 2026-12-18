@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from distribution import prepare_windowed_launcher
+from installer.distribution import prepare_windowed_launcher
 
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Requires CPython for Windows")

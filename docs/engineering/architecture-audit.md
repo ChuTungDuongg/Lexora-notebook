@@ -2,6 +2,8 @@
 
 ## Scope and starting point
 
+This audit records the original flat checkout. See [ADR 006](adr/006-python-package-and-installer-floor.md) for the later package layout.
+
 The Windows checkout began clean on `origin/main` at
 `44c885f21cb80499cca6fa214f92a72d91a624dc0ab48d4a337154e9dce7e2d8`.
 The audit covers the first-party Python modules, browser reader, tests, model setup and installer.

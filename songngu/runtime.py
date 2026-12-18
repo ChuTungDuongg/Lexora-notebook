@@ -13,13 +13,12 @@ from functools import partial
 from pathlib import Path
 from typing import ParamSpec, TypeVar
 
-import key_vault
-import pages
-from app_config import Settings
-from book_library import Book, BookLibrary, PageDraft, PageRecord, PdfBlock, Section
-from openai_luna import LunaError
-from storage_json import get_json
-from translation_contracts import (
+from songngu.books.catalog import Book, BookLibrary, PageDraft, PageRecord, PdfBlock, Section
+from songngu.books.storage import get_json
+from songngu.config import Settings
+from songngu.pdf import pages
+from songngu.translation import key_vault
+from songngu.translation.contracts import (
     ConnectableTranslationClient,
     Glossary,
     StageCallback,
@@ -27,8 +26,9 @@ from translation_contracts import (
     TranslationContext,
     TranslationProvider,
 )
-from translation_providers import OpenAITranslation
-from translation_workflow import CancelledPage, PageWorkflow
+from songngu.translation.openai_luna import LunaError
+from songngu.translation.providers import OpenAITranslation
+from songngu.translation.workflow import CancelledPage, PageWorkflow
 
 log = logging.getLogger("songngu")
 KEY_REQUIRED = "Kết nối lại OpenAI để tiếp tục bản GPT-6 Luna."

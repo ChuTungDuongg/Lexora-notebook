@@ -3,9 +3,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import pymupdf as pdf
 
-import pages
-import server
-from translator import Translator, _protect, _valid
+from songngu.pdf import pages
+from songngu import server
+from songngu.translation.translator import Translator, _protect, _valid
 from test_server import ORIGIN, WRITE, wait_for_book
 
 

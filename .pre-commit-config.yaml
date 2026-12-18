@@ -17,10 +17,10 @@ repos:
         entry: ruff check
         language: python
         additional_dependencies: ["ruff>=0.11,<1"]
-        files: '^(app_config|app_runtime|book_library|server|storage_json|terminology|translation_(contracts|providers|workflow)|tests/test_architecture_regressions)\.py$'
+        files: '^(songngu/(config|runtime|server|books/(catalog|storage)|translation/(contracts|providers|terminology|workflow))|tests/test_architecture_regressions)\.py$'
       - id: architecture-format
         name: Ruff architecture format
         entry: ruff format --check
         language: python
         additional_dependencies: ["ruff>=0.11,<1"]
-        files: '^(app_config|app_runtime|book_library|server|storage_json|terminology|translation_(contracts|providers|workflow)|tests/test_architecture_regressions)\.py$'
+        files: '^(songngu/(config|runtime|server|books/(catalog|storage)|translation/(contracts|providers|terminology|workflow))|tests/test_architecture_regressions)\.py$'

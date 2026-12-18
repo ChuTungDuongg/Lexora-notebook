@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from medical_quality import check_translation
-from translator import Translator, _protect, _valid
+from songngu.translation.medical_quality import check_translation
+from songngu.translation.translator import Translator, _protect, _valid
 
 
 @pytest.fixture(scope="module")

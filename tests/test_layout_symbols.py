@@ -3,8 +3,8 @@
 import pymupdf as fitz
 import pytest
 
-import layout
-import pages
+from songngu.pdf import layout
+from songngu.pdf import pages
 
 
 @pytest.mark.parametrize("font,source,target", [

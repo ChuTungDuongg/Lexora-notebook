@@ -58,9 +58,9 @@ jobs:
             models/model.bin
             models/sentencepiece.bpe.model
             models/shared_vocabulary.json
-          key: vinai-${{ hashFiles('fetch_model.py', 'models/config.json') }}
+          key: vinai-${{ hashFiles('scripts/fetch_model.py', 'models/config.json') }}
       - name: Verify pinned offline model
-        run: python fetch_model.py
+        run: python scripts/fetch_model.py
       - name: Unit and integration tests
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

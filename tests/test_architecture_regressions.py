@@ -10,13 +10,13 @@ import pytest
 from fastapi.testclient import TestClient
 from test_server import ORIGIN, WRITE, wait_for_book
 
-import app_runtime
-import server
-from book_library import Book
-from storage_json import get_json, write_json
-from translation_contracts import IncompleteTranslation
-from translation_providers import OfflineTranslation
-from translation_workflow import PageWorkflow
+from songngu import runtime as app_runtime
+from songngu import server
+from songngu.books.catalog import Book
+from songngu.books.storage import get_json, write_json
+from songngu.translation.contracts import IncompleteTranslation
+from songngu.translation.providers import OfflineTranslation
+from songngu.translation.workflow import PageWorkflow
 
 
 class SyntheticOffline:

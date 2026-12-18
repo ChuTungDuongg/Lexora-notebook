@@ -22,17 +22,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-import book_backup
-import key_vault
-import pages
-from app_config import ROOT, Settings, configure_assets
-from app_runtime import KEY_REQUIRED, CloudFactory, Runtime
-from book_library import Book, BookNotFound, BookRemoving, PageOutOfRange, PageRecord
-from openai_luna import MODEL, LunaClient, LunaError
-from storage_json import get_json, write_json
-from terminology import TERMS
-from translation_contracts import Glossary, TranslationProvider
-from translation_providers import OfflineTranslation
+from songngu.books import backup as book_backup
+from songngu.books.catalog import Book, BookNotFound, BookRemoving, PageOutOfRange, PageRecord
+from songngu.books.storage import get_json, write_json
+from songngu.config import ROOT, Settings, configure_assets
+from songngu.pdf import pages
+from songngu.runtime import KEY_REQUIRED, CloudFactory, Runtime
+from songngu.translation import key_vault
+from songngu.translation.contracts import Glossary, TranslationProvider
+from songngu.translation.openai_luna import MODEL, LunaClient, LunaError
+from songngu.translation.providers import OfflineTranslation
+from songngu.translation.terminology import TERMS
 
 log = logging.getLogger("songngu")
 router = APIRouter()
@@ -574,7 +574,7 @@ def create_app(
     assets = configure_assets()
 
     def load_offline():
-        from translator import Translator
+        from songngu.translation.translator import Translator
 
         return Translator(assets / "models")
 
@@ -604,7 +604,7 @@ def create_app(
         return JSONResponse({"detail": "Tệp đang được sử dụng. Hãy thử lại."}, status_code=409)
 
     if getattr(sys, "frozen", False):
-        from reader_assets import ASSETS
+        from songngu.reader_assets import ASSETS
 
         @app.get("/{filename:path}")
         async def bundled_reader(filename: str):

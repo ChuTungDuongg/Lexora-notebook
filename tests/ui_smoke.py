@@ -7,9 +7,9 @@ import uvicorn
 
 base = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(base),str(base/'tests')]
-from desktop_session import DesktopSession, login_token
+from songngu.desktop_session import DesktopSession, login_token
 from test_medical_pipeline import Synthetic, make_pdf
-import server
+from songngu import server
 
 with tempfile.TemporaryDirectory() as temp:
     settings = server.Settings(Path(temp) / 'private')

@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
-from storage_json import get_json, write_json
-from translation_contracts import CLOUD_ENGINE, OFFLINE_ENGINE, TextBlock
+from songngu.books.storage import get_json, write_json
+from songngu.translation.contracts import CLOUD_ENGINE, OFFLINE_ENGINE, TextBlock
 
 log = logging.getLogger("songngu")
 BOOK_ID = re.compile(r"[a-f0-9]{64}")

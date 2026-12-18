@@ -4,7 +4,7 @@ import secrets
 
 import pytest
 
-from key_vault import VaultError, clear_key, load_key, save_key
+from songngu.translation.key_vault import VaultError, clear_key, load_key, save_key
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI")
