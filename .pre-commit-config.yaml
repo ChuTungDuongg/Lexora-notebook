@@ -1,0 +1,26 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-merge-conflict
+  - repo: local
+    hooks:
+      - id: python-critical
+        name: Ruff critical Python checks
+        entry: ruff check --select E9,F63,F7,F82
+        language: python
+        additional_dependencies: ["ruff>=0.11,<1"]
+        types: [python]
+      - id: architecture-lint
+        name: Ruff architecture lint
+        entry: ruff check
+        language: python
+        additional_dependencies: ["ruff>=0.11,<1"]
+        files: '^(app_config|app_runtime|book_library|server|storage_json|terminology|translation_(contracts|providers|workflow)|tests/test_architecture_regressions)\.py$'
+      - id: architecture-format
+        name: Ruff architecture format
+        entry: ruff format --check
+        language: python
+        additional_dependencies: ["ruff>=0.11,<1"]
+        files: '^(app_config|app_runtime|book_library|server|storage_json|terminology|translation_(contracts|providers|workflow)|tests/test_architecture_regressions)\.py$'

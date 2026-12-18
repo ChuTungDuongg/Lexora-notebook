@@ -1,0 +1,61 @@
+name: Engineering quality
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Static validation
+        run: |
+          python -m pre_commit run --all-files
+          python -m mypy
+          node --check web/app.js
+          python -m pip check
+      - uses: actions/cache@v4
+        with:
+          path: |
+            models/model.bin
+            models/sentencepiece.bpe.model
+            models/shared_vocabulary.json
+          key: vinai-${{ hashFiles('fetch_model.py', 'models/config.json') }}
+      - name: Verify pinned offline model
+        run: python fetch_model.py
+      - name: Unit and integration tests
+        run: |
+          python -m coverage run -m pytest
+          python -m coverage report
+          python -m coverage xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-coverage
+          path: coverage.xml
+          if-no-files-found: ignore
+      - name: Dependency advisory scan
+        if: always()
+        run: python -m pip_audit --local

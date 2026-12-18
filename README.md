@@ -88,3 +88,5 @@ uv pip install --python .runtime/Scripts/python.exe playwright
 Xem [mô hình](docs/model.md), [dàn trang](docs/layout.md) và [sách mẫu](docs/sample.md). Biểu tượng Lucide, dữ liệu Tesseract và mô hình dịch có giấy phép riêng trong các thư mục `web`, `tessdata` và `models`.
 
 Xem [cách tạo và kiểm tra bộ cài Windows](installer/README.md) và [giấy phép các thành phần](installer/THIRD-PARTY.md). Quy trình dựng dùng danh sách tệp cho phép. Khóa, tệp phiên, PDF riêng, bộ nhớ dịch, từ điển cá nhân, ghi chú và dữ liệu thử đều nằm ngoài bộ cài.
+
+Xem [kiến trúc](docs/engineering/architecture-overview.md), [kiểm tra chất lượng](docs/engineering/code-quality.md) và [báo cáo refactor](docs/engineering/refactoring-report.md) để phát triển và kiểm chứng thay đổi.
