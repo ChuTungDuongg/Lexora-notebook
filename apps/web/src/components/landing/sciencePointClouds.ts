@@ -104,9 +104,9 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "spacecraft",
     shortLabel: "Hàng không",
-    label: "Tàu vũ trụ",
+    label: "Vệ tinh Sputnik & Quỹ đạo",
     field: "Hàng không vũ trụ",
-    samplePair: "Delta-v budget ↔ Quỹ vận tốc đẩy",
+    samplePair: "Orbital apogee ↔ Điểm viễn địa quỹ đạo",
   },
   {
     id: "botany",
@@ -927,45 +927,80 @@ function sampleChemistry(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 12. ORBITAL SPACECRAFT — Banking rocket hull + dynamic roaring exhaust plume!
-   part=0: Multi-stage hull, nosecone, porthole, panel bands, delta fins, engine bell
-   part=1: Streaming stippled exhaust plume blasting aft
+/* 12. AEROSPACE — Iconic Sputnik-1 Satellite on Orbital Arc with Pulsing Radio Telemetry!
+   part=0: Spherical 3D Sputnik-1 pressurized hull (equatorial weld seam, latitudes & 4 swept whip antennas)
+   part=1: Concentric telemetry radio wave arcs ("beep... beep...") pulsing outward from the sphere!
+   part=2: Sweeping planetary horizon & elliptical orbital trajectory below
 */
 function sampleSpacecraft(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  pushQuad(pts, 0, -0.82, -0.25, -0.4, -0.22, 0.28, 130, 0.015, rng, 0.85, 0);
-  pushQuad(pts, 0, -0.82, 0.25, -0.4, 0.22, 0.28, 130, 0.015, rng, 0.85, 0);
-  // Stage ring bands & vertical spine highlight
-  pushSegment(pts, -0.17, -0.42, 0.17, -0.42, 38, 0.012, rng, 0.7, 0);
-  pushSegment(pts, -0.21, 0.08, 0.21, 0.08, 42, 0.012, rng, 0.65, 0);
-  pushSegment(pts, 0, -0.78, 0, 0.26, 66, 0.014, rng, 0.52, 0);
-  // Porthole viewport (outer bezel + inner glass)
-  pushArc(pts, 0, -0.18, 0.11, 0.11, 0, Math.PI * 2, 62, 0.012, rng, 0.96, 0, 0);
-  pushArc(pts, 0, -0.18, 0.068, 0.068, 0, Math.PI * 2, 34, 0.01, rng, 0.82, 0, 0);
-  // Swept delta fins
-  for (const dir of [-1, 1]) {
-    pushSegment(pts, dir * 0.22, 0.0, dir * 0.5, 0.42, 54, 0.014, rng, 0.78, 0);
-    pushSegment(pts, dir * 0.5, 0.42, dir * 0.19, 0.34, 38, 0.014, rng, 0.68, 0);
-    pushSegment(pts, dir * 0.35, 0.2, dir * 0.21, 0.28, 22, 0.011, rng, 0.55, 0);
-  }
-  // Aft engine bell
-  pushSegment(pts, -0.16, 0.28, 0.16, 0.28, 34, 0.013, rng, 0.74, 0);
-  pushSegment(pts, -0.13, 0.28, -0.2, 0.45, 22, 0.013, rng, 0.76, 0);
-  pushSegment(pts, 0.13, 0.28, 0.2, 0.45, 22, 0.013, rng, 0.76, 0);
-  pushSegment(pts, -0.2, 0.45, 0.2, 0.45, 30, 0.013, rng, 0.82, 0);
+  const sx = -0.22;
+  const sy = -0.18;
+  const sr = 0.25;
 
-  // part=1: Roaring stippled exhaust plume streaming downward in rocket local frame
-  for (let i = 0; i < 250; i += 1) {
-    const t = rng();
-    const spread = 0.075 + t * 0.26;
+  // part=0: 3D spherical Sputnik-1 core (latitude/longitude wire stipple + equatorial seam)
+  for (let i = 0; i < 280; i += 1) {
+    const u = rng() * 2 - 1;
+    const phi = rng() * Math.PI * 2;
+    const rHoriz = Math.sqrt(Math.max(0, 1 - u * u));
     pts.push({
-      x: (rng() - 0.5) * spread * 2,
-      y: 0.46 + t * 0.46,
-      z: (rng() - 0.5) * 0.24,
-      accent: 0.98 - t * 0.45,
-      part: 1,
-      param: t,
+      x: sx + Math.cos(phi) * rHoriz * sr,
+      y: sy + u * sr,
+      z: Math.sin(phi) * rHoriz * sr,
+      accent: u < 0 ? 0.92 : 0.68,
+      part: 0,
+      param: phi,
     });
+  }
+  // Crisp outer shell silhouette + equatorial bolt flange ring
+  pushArc(pts, sx, sy, sr, sr, 0, Math.PI * 2, 110, 0.012, rng, 0.96, 0, 0);
+  pushArc(pts, sx, sy, sr, sr * 0.28, 0, Math.PI * 2, 74, 0.01, rng, 0.9, -0.42, 0);
+  // 4 iconic long swept-back whip antennas radiating cleanly toward lower-right!
+  const antennas: [number, number, number, number][] = [
+    [sx + 0.17, sy - 0.15, 0.84, -0.34],
+    [sx + 0.22, sy - 0.02, 0.88, 0.06],
+    [sx + 0.16, sy + 0.14, 0.8, 0.46],
+    [sx + 0.03, sy + 0.22, 0.54, 0.72],
+  ];
+  for (const [ax0, ay0, ax1, ay1] of antennas) {
+    pushSegment(pts, ax0, ay0, ax1, ay1, 82, 0.011, rng, 0.92, 0);
+    // Mounting collar at sphere hull
+    pushArc(pts, ax0, ay0, 0.03, 0.03, 0, Math.PI * 2, 14, 0.006, rng, 1, 0, 0);
+  }
+
+  // part=1: Pulsing radio telemetry waves radiating forward/upward from Sputnik-1
+  const radii = [0.38, 0.52, 0.66];
+  radii.forEach((rad, idx) => {
+    pushArc(
+      pts,
+      sx,
+      sy,
+      rad,
+      rad,
+      Math.PI * 0.68,
+      Math.PI * 1.62,
+      62 + idx * 14,
+      0.012,
+      rng,
+      0.95 - idx * 0.16,
+      0,
+      1,
+    );
+  });
+
+  // part=2: Curved planetary limb & orbital track beneath the satellite
+  pushQuad(pts, -0.88, 0.62, -0.1, 0.34, 0.78, 0.78, 120, 0.014, rng, 0.5, 2);
+  pushQuad(pts, -0.84, 0.74, -0.06, 0.5, 0.72, 0.84, 76, 0.014, rng, 0.32, 2);
+  // Distant stars
+  const stars: [number, number][] = [
+    [-0.72, -0.68],
+    [0.34, -0.72],
+    [0.72, -0.6],
+    [-0.78, 0.18],
+  ];
+  for (const [stx, sty] of stars) {
+    pushSegment(pts, stx - 0.04, sty, stx + 0.04, sty, 8, 0.007, rng, 0.95, 2);
+    pushSegment(pts, stx, sty - 0.04, stx, sty + 0.04, 8, 0.007, rng, 0.95, 2);
   }
   return pts;
 }

@@ -108,9 +108,9 @@ const FORM_EN_COPY: Record<
   },
   spacecraft: {
     shortLabel: "Aerospace",
-    label: "Orbital Spacecraft",
+    label: "Sputnik-1 Orbital Satellite",
     field: "Aerospace Engineering",
-    samplePair: "Delta-v budget ↔ Quỹ vận tốc đẩy",
+    samplePair: "Orbital apogee ↔ Điểm viễn địa quỹ đạo",
   },
   botany: {
     shortLabel: "Botany",
@@ -443,6 +443,7 @@ export function HeroInkCanvas() {
         "psychology",
         "journalism",
         "music",
+        "spacecraft",
       ]);
       const yaw = articulatedSet.has(formId)
         ? Math.sin(frameTime * 0.58) * 0.36
@@ -586,17 +587,26 @@ export function HeroInkCanvas() {
               kineticSpark = 0.45;
             }
           } else if (formId === "spacecraft") {
-            // Banking rocket trajectory + roaring dynamic exhaust plume!
-            const bank = 0.58 + Math.sin(frameTime * 1.4) * 0.09;
-            if (target.part === 1) {
-              const blast = (frameTime * 1.4 + target.param) % 1;
-              ny = 0.45 + blast * 0.48;
-              nx += Math.sin(frameTime * 14 + p.phase) * 0.03;
-              kineticSpark = (1 - blast) * 0.85;
-            } else {
-              ny += Math.sin(frameTime * 2.6) * 0.024;
+            // Sputnik-1 gliding gently along orbit + rhythmic radio telemetry "beep" waves!
+            const bob = Math.sin(frameTime * 1.4) * 0.035;
+            if (target.part === 0) {
+              ny += bob;
+              const roll = Math.sin(frameTime * 0.9) * 0.07;
+              [nx, ny] = rotateAround(nx, ny, -0.22, -0.18 + bob, roll);
+            } else if (target.part === 1) {
+              // Expanding pulsing radio beacon rings radiating from (-0.22, -0.18)
+              const dist = Math.hypot(nx + 0.22, ny + 0.18);
+              const beep = Math.sin(dist * 14 - frameTime * 4.6);
+              ny += bob;
+              if (beep > 0.25) {
+                const boost = (beep - 0.25) * 1.35;
+                kineticSpark = boost;
+                nx += (nx + 0.22) * boost * 0.04;
+                ny += (ny + 0.18) * boost * 0.04;
+              }
+            } else if (target.part === 2) {
+              kineticSpark = 0.25 + Math.sin(frameTime * 3.5 + p.phase) * 0.35;
             }
-            [nx, ny] = rotateAround(nx, ny, 0, 0, bank);
           } else if (formId === "binary") {
             // Forward-propagation signal wave sweeping Input -> Hidden 1 -> Hidden 2 -> Output!
             const wavePos = (frameTime * 0.58) % 1.4 - 0.2;
@@ -712,8 +722,6 @@ export function HeroInkCanvas() {
           ny = rx * sD + ny * cD;
         } else if (formId === "chemistry") {
           [nx, ny] = rotateAround(nx, ny, 0, 0.2, 0.36);
-        } else if (formId === "spacecraft") {
-          [nx, ny] = rotateAround(nx, ny, 0, 0, 0.58);
         }
 
         const driftX = reducedMotion
