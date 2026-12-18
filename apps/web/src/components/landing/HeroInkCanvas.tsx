@@ -674,11 +674,25 @@ export function HeroInkCanvas() {
               kineticSpark = lockPulse * 0.85;
             }
           } else if (formId === "criminology") {
-            // Forensic magnifying glass smoothly gliding & inspecting the fingerprint whorl!
+            // Magnifying glass glides in a smooth inspection sweep; ridges inside the lens glow & magnify!
+            const scanDx = Math.cos(frameTime * 1.1) * 0.18 - 0.12;
+            const scanDy = Math.sin(frameTime * 1.65) * 0.14;
+            const lensX = 0.16 + scanDx;
+            const lensY = 0.0 + scanDy;
             if (target.part === 1) {
-              nx += Math.cos(frameTime * 1.15) * 0.14 - 0.08;
-              ny += Math.sin(frameTime * 1.55) * 0.11 - 0.05;
-              kineticSpark = 0.45;
+              nx += scanDx;
+              ny += scanDy;
+              nz += 0.16;
+              kineticSpark = 0.42;
+            } else {
+              const distLens = Math.hypot(nx - lensX, ny - lensY);
+              if (distLens < 0.275) {
+                const factor = 1 - distLens / 0.275;
+                // Subtle optical magnification push + bright forensic scan glow inside lens!
+                nx += (nx - lensX) * factor * 0.16;
+                ny += (ny - lensY) * factor * 0.16;
+                kineticSpark = 0.55 + factor * 0.85;
+              }
             }
           } else if (formId === "psychology") {
             // Neural synaptic thought pulses firing & traveling across both brain hemispheres!

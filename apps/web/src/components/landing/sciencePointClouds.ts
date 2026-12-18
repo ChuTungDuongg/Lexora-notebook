@@ -1307,55 +1307,76 @@ function sampleMilitary(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 18. CRIMINOLOGY & FORENSICS — Detailed fingerprint whorl + gliding forensic magnifying lens!
-   part=0: Concentric biometric fingerprint arch & whorl ridges
-   part=1: Magnifying glass lens & handle gliding slowly across the print inspecting details!
+/* 18. CRIMINOLOGY & FORENSICS — Razor-Sharp Biometric Fingerprint + Scanning Magnifying Glass!
+   part=0: High-contrast vertical biometric fingerprint ridges (6 crisp concentric arch/whorl loops)
+   part=1: Bold double-ring forensic magnifying glass + collar + beveled handle gliding across print!
 */
 function sampleCriminology(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  // Biometric fingerprint elliptical ridges (7 nested concentric partial arches)
-  for (let ring = 1; ring <= 7; ring += 1) {
-    const rx = 0.08 + ring * 0.078;
-    const ry = 0.11 + ring * 0.092;
-    const gap = (ring % 2 === 0 ? 0.35 : -0.45);
+  const fcx = -0.18;
+  const fcy = -0.04;
+
+  // part=0: 6 boldly spaced concentric elliptical fingerprint ridge loops (vertical oval)
+  const ridges: [number, number, number, number][] = [
+    [0.11, 0.16, -Math.PI * 0.92, Math.PI * 0.85],
+    [0.19, 0.27, -Math.PI * 0.86, Math.PI * 0.96],
+    [0.27, 0.38, -Math.PI * 0.98, Math.PI * 0.78],
+    [0.35, 0.49, -Math.PI * 0.78, Math.PI * 0.88],
+    [0.43, 0.6, -Math.PI * 0.88, Math.PI * 0.68],
+    [0.51, 0.7, -Math.PI * 0.72, Math.PI * 0.52],
+  ];
+  ridges.forEach(([rx, ry, a0, a1], idx) => {
     pushArc(
       pts,
-      -0.06,
-      -0.04,
+      fcx,
+      fcy,
       rx,
       ry,
-      Math.PI * 0.68 + gap * 0.25,
-      Math.PI * 2.25 + gap * 0.2,
-      46 + ring * 18,
-      0.012,
+      a0,
+      a1,
+      62 + idx * 20,
+      0.005,
       rng,
-      0.62 + (ring % 2) * 0.2,
+      0.66 + (idx % 2) * 0.16,
       0,
       0,
     );
+  });
+  // Crisp inner whorl loop at fingerprint core
+  pushArc(pts, fcx, fcy + 0.02, 0.048, 0.082, -Math.PI * 0.75, Math.PI * 1.05, 36, 0.004, rng, 0.92, 0, 0);
+  // Subtle lower delta ridge curves beneath the whorl
+  pushQuad(pts, fcx - 0.46, 0.5, fcx - 0.12, 0.56, fcx + 0.24, 0.58, 54, 0.005, rng, 0.6, 0);
+  pushQuad(pts, fcx - 0.36, 0.62, fcx - 0.04, 0.68, fcx + 0.28, 0.66, 46, 0.005, rng, 0.52, 0);
+
+  // part=1: Bold architectural forensic magnifying glass centered at (0.16, 0.0)
+  const lcx = 0.16;
+  const lcy = 0.0;
+  const rOut = 0.34;
+  const rIn = 0.285;
+  // Double-beveled circular lens frame (razor sharp!)
+  pushArc(pts, lcx, lcy, rOut, rOut, 0, Math.PI * 2, 165, 0.005, rng, 0.98, 0, 1);
+  pushArc(pts, lcx, lcy, rIn, rIn, 0, Math.PI * 2, 130, 0.005, rng, 0.86, 0, 1);
+  // Crisp specular glass glint curve inside top-left of lens
+  pushArc(pts, lcx, lcy, 0.21, 0.21, -Math.PI * 0.86, -Math.PI * 0.52, 34, 0.004, rng, 1, 0, 1);
+  // Collar connector + bold parallel beveled handle extending down-right at 45 deg
+  const hDir = Math.SQRT1_2;
+  const pX = -hDir;
+  const pY = hDir;
+  const hx0 = lcx + rOut * hDir;
+  const hy0 = lcy + rOut * hDir;
+  const hx1 = hx0 + 0.44 * hDir;
+  const hy1 = hy0 + 0.44 * hDir;
+  const hw = 0.045;
+  pushSegment(pts, hx0 + pX * hw, hy0 + pY * hw, hx1 + pX * hw, hy1 + pY * hw, 64, 0.005, rng, 0.96, 1);
+  pushSegment(pts, hx0 - pX * hw, hy0 - pY * hw, hx1 - pX * hw, hy1 - pY * hw, 64, 0.005, rng, 0.96, 1);
+  pushSegment(pts, hx0 + pX * hw, hy0 + pY * hw, hx0 - pX * hw, hy0 - pY * hw, 16, 0.004, rng, 0.92, 1);
+  pushArc(pts, hx1, hy1, hw, hw, -Math.PI * 0.25, Math.PI * 0.75, 24, 0.004, rng, 0.96, 0, 1);
+  // Decorative grip bands on handle
+  for (const frac of [0.16, 0.82]) {
+    const gx = hx0 + (hx1 - hx0) * frac;
+    const gy = hy0 + (hy1 - hy0) * frac;
+    pushSegment(pts, gx + pX * hw, gy + pY * hw, gx - pX * hw, gy - pY * hw, 14, 0.004, rng, 0.85, 1);
   }
-  // Core fingerprint whorl spiral
-  for (let i = 0; i < 64; i += 1) {
-    const t = i / 63;
-    const a = t * Math.PI * 3.5;
-    const rad = 0.02 + t * 0.11;
-    pts.push({
-      x: -0.06 + Math.cos(a) * rad,
-      y: -0.04 + Math.sin(a) * rad * 1.25,
-      z: (rng() - 0.5) * 0.15,
-      accent: 0.9,
-      part: 0,
-      param: t,
-    });
-  }
-  // part=1: Forensic magnifying glass scanning across the fingerprint
-  pushArc(pts, 0.24, 0.14, 0.26, 0.26, 0, Math.PI * 2, 130, 0.015, rng, 0.96, 0, 1);
-  pushArc(pts, 0.24, 0.14, 0.21, 0.21, 0, Math.PI * 2, 74, 0.012, rng, 0.72, 0, 1);
-  // Lens glare highlight arc
-  pushArc(pts, 0.24, 0.14, 0.15, 0.15, -Math.PI * 0.85, -Math.PI * 0.45, 24, 0.009, rng, 1, 0, 1);
-  // Magnifier handle extending diagonally bottom-right
-  pushSegment(pts, 0.43, 0.33, 0.74, 0.64, 72, 0.022, rng, 0.92, 1);
-  pushSegment(pts, 0.46, 0.3, 0.77, 0.61, 46, 0.016, rng, 0.78, 1);
   return pts;
 }
 
