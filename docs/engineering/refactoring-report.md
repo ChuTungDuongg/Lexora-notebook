@@ -26,7 +26,7 @@ The refactor implements Strategy, Adapter and Facade and retains the existing pr
 | Edge browser | Both the reader smoke test and ZIP backup UI test passed. |
 | Static and dependency quality | Scoped Ruff and Mypy, all five pre-commit hooks, JavaScript syntax, dependency consistency and the installed-runtime advisory scan passed. |
 | Native packaging | Cython, Zig and PyInstaller completed. The frozen GUI executable passed loopback/session, offline translation, scanned-page OCR, EN/VI preview and export tests. PyInstaller emitted a missing optional `tzdata` hidden-import warning. |
-| Installer | Inno Setup built the 1.2.0 installer. The fresh-install harness compared 243 file hashes, ran the executable smoke checks and removed the isolated installation. |
+| Installer | Inno Setup built the 1.2.0 installer. The fresh-install harness compared 243 file hashes, ran the executable smoke checks and removed the isolated installation. The distribution ZIP passed its content and installer SHA-256 checks. |
 
 The test profile used the pinned model and bundled OCR data. Cloud tests used synthetic responses. The complete command list and quality scope are in [code quality](code-quality.md) and [testing strategy](testing-strategy.md).
 

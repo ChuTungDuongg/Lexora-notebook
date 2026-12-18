@@ -19,7 +19,7 @@ uv pip check --python $py
 & $py -m pip_audit --path .runtime/Lib/site-packages
 ```
 
-Run `& $py -m pre_commit install` to enable the commit hooks locally. The Windows GitHub Actions workflow checks formatting, lint, types, JavaScript syntax, dependency consistency, unit and integration tests, and known package advisories. It uploads XML coverage. The workflow fetches and verifies the pinned offline model. It passes no OpenAI key.
+Run `& $py -m pre_commit install` to enable the commit hooks locally. The Windows GitHub Actions workflow checks formatting, lint, types, JavaScript syntax, dependency consistency, unit and integration tests, and known package advisories. It uploads XML coverage and checks out the exact PR head for pull requests. The workflow fetches and verifies the pinned offline model. It passes no OpenAI key.
 
 ## Configuration and migration
 

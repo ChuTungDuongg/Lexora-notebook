@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -29,9 +31,11 @@ jobs:
         with:
           node-version: "22"
       - name: Install Python dependencies
+        id: dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Static validation
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pre_commit run --all-files
           python -m mypy
           node --check web/app.js
@@ -47,6 +51,7 @@ jobs:
         run: python fetch_model.py
       - name: Unit and integration tests
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m coverage run -m pytest
           python -m coverage report
           python -m coverage xml
@@ -57,5 +62,5 @@ jobs:
           path: coverage.xml
           if-no-files-found: ignore
       - name: Dependency advisory scan
-        if: always()
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -m pip_audit --local
