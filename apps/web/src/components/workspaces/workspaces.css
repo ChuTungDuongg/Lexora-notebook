@@ -13,3 +13,5 @@
 .lx-quota::-moz-progress-bar{background:var(--color-primary);border-radius:999px}
 .lx-release-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media(max-width:720px){.lx-grants-grid,.lx-release-grid{grid-template-columns:1fr}}
+
+.lx-table-wrap .lx-button{min-width:152px}

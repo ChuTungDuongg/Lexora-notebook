@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Menu, X } from "lucide-react";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
+import { ThemeToggle } from "@/lib/theme";
 
 function LexoraBrandMark() {
   return (
@@ -92,30 +93,31 @@ export function LandingNav() {
               <a
                 key={item.href}
                 href={item.href}
-                className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm text-ink-secondary transition-colors hover:bg-canvas hover:text-ink"
+                className="w-[122px] whitespace-nowrap rounded-full px-2 py-1.5 text-center text-sm text-ink-secondary transition-colors hover:bg-canvas hover:text-ink"
               >
                 {item.label}
               </a>
             ))}
             <Link
               href="/login"
-              className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-canvas hover:text-ink"
+              className="w-[100px] whitespace-nowrap rounded-full px-2 py-1.5 text-center text-sm font-medium text-ink-secondary transition-colors hover:bg-canvas hover:text-ink"
             >
               {t.signIn}
             </Link>
           </nav>
         </div>
 
-        {/* Right: VI/EN toggle + deep-emerald CTA pill with circular chartreuse arrow */}
-        <div className="flex items-center gap-2">
+        {/* Right: Theme + VI/EN toggle + fixed-width CTA pill so controls never shift */}
+        <div className="flex shrink-0 items-center gap-2">
+          <ThemeToggle />
           <LanguageToggle />
 
           <Link
             href="/login"
-            className="hidden items-center gap-3 whitespace-nowrap rounded-full bg-primary py-1.5 pl-5 pr-1.5 text-sm font-medium text-on-primary shadow-sm transition-colors hover:bg-primary-hover sm:inline-flex"
+            className="hidden w-[188px] shrink-0 items-center justify-between whitespace-nowrap rounded-full bg-primary py-1.5 pl-5 pr-1.5 text-sm font-medium text-on-primary shadow-sm transition-colors hover:bg-primary-hover sm:inline-flex"
           >
-            <span>{t.cta}</span>
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-accent text-on-accent">
+            <span className="flex-1 text-center">{t.cta}</span>
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
               <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
             </span>
           </Link>

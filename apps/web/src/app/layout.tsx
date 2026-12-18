@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Lexend } from "next/font/google";
 import { LocaleProvider } from "@/lib/i18n";
+import { ThemeProvider } from "@/lib/theme";
 import "./globals.css";
 
 const lexend = Lexend({
@@ -34,7 +35,9 @@ export default function RootLayout({
       className={`${lexend.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-screen bg-canvas text-ink antialiased selection:bg-primary-soft selection:text-ink">
-        <LocaleProvider>{children}</LocaleProvider>
+        <LocaleProvider>
+          <ThemeProvider>{children}</ThemeProvider>
+        </LocaleProvider>
       </body>
     </html>
   );

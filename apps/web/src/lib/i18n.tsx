@@ -74,7 +74,7 @@ export function LanguageToggle({ compact = false }: { compact?: boolean }) {
     <div
       role="group"
       aria-label={locale === "vi" ? "Chuyển ngôn ngữ giao diện" : "Switch interface language"}
-      className={`inline-flex items-center rounded-full border border-border-strong bg-surface/90 p-0.5 text-xs font-medium ${
+      className={`inline-flex shrink-0 items-center rounded-full border border-border-strong bg-surface/90 p-0.5 text-xs font-medium ${
         compact ? "gap-0.5" : "gap-0.5 shadow-xs"
       }`}
     >
@@ -82,9 +82,9 @@ export function LanguageToggle({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={() => setLocale("vi")}
         aria-pressed={locale === "vi"}
-        className={`rounded-full px-2.5 py-1 transition ${
+        className={`w-9 shrink-0 rounded-full py-1 text-center transition-colors ${
           locale === "vi"
-            ? "bg-primary text-on-primary shadow-xs"
+            ? "bg-primary text-on-primary"
             : "text-ink-secondary hover:text-ink"
         }`}
       >
@@ -94,9 +94,9 @@ export function LanguageToggle({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={() => setLocale("en")}
         aria-pressed={locale === "en"}
-        className={`rounded-full px-2.5 py-1 transition ${
+        className={`w-9 shrink-0 rounded-full py-1 text-center transition-colors ${
           locale === "en"
-            ? "bg-primary text-on-primary shadow-xs"
+            ? "bg-primary text-on-primary"
             : "text-ink-secondary hover:text-ink"
         }`}
       >

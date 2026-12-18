@@ -3,7 +3,7 @@
 ## 1. Scope & Architecture
 Day 02 delivers the web authentication layer, server-side RBAC, three role-based workspaces, the read-only Desktop Release Lookup API (`U02`), and the Dantora-inspired editorial landing page — while preserving 100% of the Day 01 Desktop codebase (`songngu/`, `web/`, `installer/` and all 246 existing Desktop tests).
 
-- **Frontend (`apps/web/`)**: Next.js 16.5.3 (App Router, Turbopack), React 19, TypeScript 5, Tailwind CSS 4, `lucide-react`, **Lexend** + **JetBrains Mono** (`vietnamese` + `latin`), built-in **`VI / EN` switcher** (`LocaleProvider`), and design tokens synthesized via global **UI UX Pro Max** (`apps/web/src/styles/tokens.css`).
+- **Frontend (`apps/web/`)**: Next.js 16.5.3 (App Router, Turbopack), React 19, TypeScript 5, Tailwind CSS 4, `lucide-react`, **Lexend** + **JetBrains Mono** (`vietnamese` + `latin`), built-in **`VI / EN` switcher** (`LocaleProvider`), **Dark / Light Mode** (`ThemeProvider` with WCAG-tuned emerald-obsidian dark tokens & bioluminescent Hero canvas), zero-layout-shift fixed-width navigation controls, and design tokens synthesized via global **UI UX Pro Max** (`apps/web/src/styles/tokens.css`).
   - Proxies `/api/*` and `/v1/*` to the FastAPI backend (`LEXORA_API_ORIGIN`, default `http://127.0.0.1:8000`).
   - Routes: `/` (Landing Page with 1,550-dot articulated ink-particle morphing across 20 academic disciplines), `/login`, `/forbidden`, `/app` (User), `/admin` (Admin), `/staff` (Staff).
 - **Backend (`lexora_web/`)**: FastAPI (`create_web_app()`) + SQLite (`lexora_web/database.py`), completely decoupled from the Desktop local server (`songngu/server.py`).

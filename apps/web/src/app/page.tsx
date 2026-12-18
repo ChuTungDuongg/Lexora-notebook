@@ -229,22 +229,22 @@ export default function LandingPage() {
           <div className="mx-auto max-w-7xl">
             <div className="relative grid min-h-[450px] grid-cols-1 items-center gap-6 lg:min-h-[500px] lg:grid-cols-12">
               {/* Left Editorial Copy (Lexend tight geometric display matching user typography) */}
-              <div className="relative z-10 max-w-xl lg:col-span-6">
+              <div className="relative z-10 max-w-xl lg:col-span-5">
                 <p className="text-xs font-medium tracking-[0.18em] text-primary uppercase">
                   {t.eyebrow}
                 </p>
-                <h1 className="mt-3 text-5xl font-normal tracking-[-0.03em] text-ink sm:text-6xl lg:text-[4.25rem] lg:leading-[1.04]">
+                <h1 className="mt-3 text-5xl font-normal tracking-[-0.03em] text-ink sm:text-6xl lg:text-[4.1rem] lg:leading-[1.04]">
                   {t.headlineLine1}
                   <br />
                   {t.headlineLine2}
                 </h1>
-                <p className="mt-5 max-w-lg text-base leading-relaxed text-ink-secondary sm:text-lg">
+                <p className="mt-5 max-w-lg text-base leading-relaxed text-ink-secondary sm:text-lg lg:min-h-[112px]">
                   {t.heroSub}
                 </p>
               </div>
 
-              {/* Right Organic Ink-Particle Cloud Morphing Across 16 Multidisciplinary Symbols */}
-              <div className="relative h-[420px] w-full sm:h-[450px] lg:col-span-6 lg:h-[500px]">
+              {/* Right Organic Ink-Particle Cloud Morphing Across 20 Multidisciplinary Symbols */}
+              <div className="relative h-[430px] w-full sm:h-[460px] lg:col-span-7 lg:h-[505px]">
                 <HeroInkCanvas />
               </div>
             </div>
@@ -259,14 +259,14 @@ export default function LandingPage() {
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <Link
                     href="/login"
-                    className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-medium text-on-primary shadow-xs transition-colors hover:bg-primary-hover"
+                    className="inline-flex min-w-[180px] items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-medium text-on-primary shadow-xs transition-colors hover:bg-primary-hover"
                   >
                     <span>{t.primaryCta}</span>
-                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                    <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                   </Link>
                   <a
                     href="#preview"
-                    className="inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
+                    className="inline-flex min-w-[164px] items-center justify-center gap-2 rounded-full bg-accent px-6 py-3 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
                   >
                     <span>{t.secondaryCta}</span>
                   </a>
@@ -418,14 +418,14 @@ export default function LandingPage() {
             <div className="mt-8 flex flex-wrap items-center gap-3 lg:mt-0">
               <Link
                 href="/login"
-                className="inline-flex items-center gap-2.5 rounded-full bg-accent px-6 py-3.5 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
+                className="inline-flex min-w-[206px] items-center justify-center gap-2.5 rounded-full bg-accent px-6 py-3.5 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
               >
                 <span>{t.finalPrimary}</span>
-                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
               <a
                 href="#features"
-                className="inline-flex items-center gap-2 rounded-full border border-white/25 px-5 py-3.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
+                className="inline-flex min-w-[168px] items-center justify-center gap-2 rounded-full border border-white/25 px-5 py-3.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
               >
                 <span>{t.finalSecondary}</span>
               </a>

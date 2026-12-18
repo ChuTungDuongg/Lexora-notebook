@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { useLocale } from "@/lib/i18n";
+import { useTheme } from "@/lib/theme";
 import {
   buildAllScienceClouds,
   SCIENCE_FORMS,
@@ -161,7 +162,21 @@ const FORM_EN_COPY: Record<
   },
 };
 
-function inkColorFor(shade: number, accent: number, highlight: number): string {
+function inkColorFor(
+  shade: number,
+  accent: number,
+  highlight: number,
+  isDark: boolean,
+): string {
+  if (isDark) {
+    if (highlight > 0.34 || accent > 0.9) {
+      return highlight > 0.5 ? "#E5F38C" : "#6EE7B7";
+    }
+    if (shade < 0.28) return "#10B981";
+    if (shade < 0.62) return "#34D399";
+    if (shade < 0.85) return "#2DD4BF";
+    return "#5EEAD4";
+  }
   if (highlight > 0.34 || accent > 0.9) {
     return highlight > 0.5 ? "#84CC16" : "#10B981";
   }
@@ -187,6 +202,11 @@ function rotateAround(
 
 export function HeroInkCanvas() {
   const { locale } = useLocale();
+  const { theme } = useTheme();
+  const isDarkRef = useRef(theme === "dark");
+  useEffect(() => {
+    isDarkRef.current = theme === "dark";
+  }, [theme]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -341,6 +361,7 @@ export function HeroInkCanvas() {
       const formId = activeForm.id;
 
       // Subtle atmospheric ink-in-water watercolor halo behind the stippled sculpture.
+      const isDark = isDarkRef.current;
       const halo = ctx.createRadialGradient(
         cx,
         cy,
@@ -349,10 +370,17 @@ export function HeroInkCanvas() {
         cy,
         radiusScale * 1.18,
       );
-      halo.addColorStop(0, "rgba(16, 185, 129, 0.13)");
-      halo.addColorStop(0.45, "rgba(13, 148, 136, 0.06)");
-      halo.addColorStop(0.8, "rgba(132, 204, 22, 0.03)");
-      halo.addColorStop(1, "rgba(248, 250, 249, 0)");
+      if (isDark) {
+        halo.addColorStop(0, "rgba(45, 212, 191, 0.16)");
+        halo.addColorStop(0.45, "rgba(16, 185, 129, 0.08)");
+        halo.addColorStop(0.8, "rgba(229, 243, 140, 0.03)");
+        halo.addColorStop(1, "rgba(9, 19, 17, 0)");
+      } else {
+        halo.addColorStop(0, "rgba(16, 185, 129, 0.13)");
+        halo.addColorStop(0.45, "rgba(13, 148, 136, 0.06)");
+        halo.addColorStop(0.8, "rgba(132, 204, 22, 0.03)");
+        halo.addColorStop(1, "rgba(248, 250, 249, 0)");
+      }
       ctx.fillStyle = halo;
       ctx.fillRect(0, 0, width, height);
 
@@ -384,7 +412,9 @@ export function HeroInkCanvas() {
           continue;
         }
         ctx.save();
-        ctx.strokeStyle = `rgba(4, 120, 87, ${wave.alpha.toFixed(3)})`;
+        ctx.strokeStyle = isDark
+          ? `rgba(52, 211, 153, ${wave.alpha.toFixed(3)})`
+          : `rgba(4, 120, 87, ${wave.alpha.toFixed(3)})`;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
@@ -722,7 +752,7 @@ export function HeroInkCanvas() {
           );
 
           ctx.globalAlpha = alpha;
-          ctx.fillStyle = inkColorFor(p.shade, p.accent, combinedHighlight);
+          ctx.fillStyle = inkColorFor(p.shade, p.accent, combinedHighlight, isDark);
           ctx.beginPath();
           ctx.arc(p.x, p.y, drawRadius, 0, Math.PI * 2);
           ctx.fill();
@@ -731,7 +761,7 @@ export function HeroInkCanvas() {
 
         const depthFactor = 0.78 + (p.z + 1) * 0.18;
         ctx.globalAlpha = Math.min(0.92, p.baseAlpha * depthFactor);
-        ctx.fillStyle = inkColorFor(p.shade, p.accent, 0);
+        ctx.fillStyle = inkColorFor(p.shade, p.accent, 0, isDark);
         ctx.beginPath();
         ctx.arc(p.x, p.y, Math.max(0.82, p.size * depthFactor), 0, Math.PI * 2);
         ctx.fill();
@@ -784,20 +814,25 @@ export function HeroInkCanvas() {
       />
 
       {/* Active Discipline Caption & Interactive Morph Switcher */}
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col gap-2 sm:inset-x-4 sm:bottom-4">
+      <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-2 sm:inset-x-3 sm:bottom-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="pointer-events-auto max-w-[300px] rounded-2xl border border-primary/20 bg-surface/92 px-3.5 py-2.5 shadow-sm backdrop-blur-md">
+          <div className="pointer-events-auto h-[78px] w-full max-w-[330px] rounded-2xl border border-primary/20 bg-surface/92 px-3.5 py-2.5 shadow-sm backdrop-blur-md">
             <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-primary" />
-              <span className="text-[10px] font-medium tracking-[0.14em] text-primary uppercase">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+              <span className="truncate text-[10px] font-medium tracking-[0.14em] text-primary uppercase">
                 {activeCopy.field}
               </span>
-              <span className="ml-auto font-mono text-[10px] text-ink-muted">
+              <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
                 {String(activeIndex + 1).padStart(2, "0")}/{SCIENCE_FORMS.length}
               </span>
             </div>
-            <p className="mt-1 text-xs font-medium text-ink">{activeCopy.label}</p>
-            <p className="mt-0.5 font-mono text-[11px] text-ink-secondary">
+            <p className="mt-1 truncate text-xs font-medium text-ink">
+              {activeCopy.label}
+            </p>
+            <p
+              title={activeCopy.samplePair}
+              className="mt-0.5 truncate font-mono text-[11px] text-ink-secondary"
+            >
               {activeCopy.samplePair}
             </p>
           </div>
@@ -805,7 +840,7 @@ export function HeroInkCanvas() {
           <button
             type="button"
             onClick={() => setPaused((v) => !v)}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface/92 px-3 py-1.5 text-[11px] font-medium text-ink-secondary shadow-xs backdrop-blur-md transition hover:border-primary/40 hover:text-ink"
+            className="pointer-events-auto inline-flex w-[98px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface/92 px-3 py-1.5 text-[11px] font-medium text-ink-secondary shadow-xs backdrop-blur-md transition-colors hover:border-primary/40 hover:text-ink"
             aria-label={
               paused
                 ? locale === "vi"
@@ -816,7 +851,7 @@ export function HeroInkCanvas() {
                   : "Pause symbol morphing"
             }
           >
-            {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+            {paused ? <Play className="h-3 w-3 shrink-0" /> : <Pause className="h-3 w-3 shrink-0" />}
             <span>
               {paused
                 ? locale === "vi"
@@ -831,7 +866,7 @@ export function HeroInkCanvas() {
 
         {/* Interactive 20-Discipline Bar: EXACTLY 2 equal rows x 10 equal columns on desktop */}
         <div
-          className="pointer-events-auto grid grid-cols-4 gap-1 rounded-2xl border border-border/80 bg-surface/90 p-1.5 backdrop-blur-md sm:grid-cols-5 lg:grid-cols-10"
+          className="pointer-events-auto grid grid-cols-4 gap-0.5 rounded-2xl border border-border/80 bg-surface/90 p-1.5 backdrop-blur-md sm:grid-cols-5 lg:grid-cols-10"
           role="tablist"
           aria-label={
             locale === "vi"
@@ -852,9 +887,9 @@ export function HeroInkCanvas() {
                 onMouseEnter={() => selectForm(idx, false)}
                 onFocus={() => selectForm(idx, false)}
                 onClick={() => selectForm(idx, true)}
-                className={`truncate rounded-full px-1 py-1 text-center text-[9.5px] font-medium transition xl:text-[10px] ${
+                className={`truncate rounded-full px-1 py-1 text-center text-[10px] font-medium tracking-[-0.015em] transition-colors ${
                   isActive
-                    ? "bg-primary text-on-primary shadow-xs"
+                    ? "bg-primary text-on-primary"
                     : "text-ink-secondary hover:bg-primary-soft hover:text-primary"
                 }`}
               >

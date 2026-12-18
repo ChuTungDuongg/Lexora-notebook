@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, LogOut, ShieldAlert } from "lucide-react";
 import { AuthMeResponse, fetchMe, logoutSession } from "@/lib/api";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
+import { ThemeToggle } from "@/lib/theme";
 
 export default function ForbiddenPage() {
   const { locale } = useLocale();
@@ -31,7 +32,8 @@ export default function ForbiddenPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas px-4 py-12 text-ink">
       <div className="w-full max-w-lg rounded-[28px] border border-border bg-surface p-8 text-center shadow-md sm:p-10">
-        <div className="mb-4 flex justify-end">
+        <div className="mb-4 flex items-center justify-end gap-2">
+          <ThemeToggle />
           <LanguageToggle compact />
         </div>
         <div className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-danger-bg text-danger">

@@ -19,6 +19,7 @@ import {
   fetchAuthProviders,
 } from "@/lib/api";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
+import { ThemeToggle } from "@/lib/theme";
 
 const ERROR_MESSAGES: Record<string, { title: string; body: string; tone: "danger" | "warning" | "info" }> = {
   auth_failed: {
@@ -127,10 +128,11 @@ function LoginContent() {
               {locale === "vi" ? "Quay về trang giới thiệu" : "Back to landing page"}
             </span>
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <span className="hidden font-mono text-xs text-ink-muted sm:inline">
               OIDC · Authorization Code + PKCE
             </span>
+            <ThemeToggle />
             <LanguageToggle compact />
           </div>
         </div>

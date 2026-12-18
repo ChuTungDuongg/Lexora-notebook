@@ -132,7 +132,7 @@ const SHOWCASE_COPY = {
 const VARIANT_CLASSES: Record<FeatureCardItem["variant"], string> = {
   accent: "bg-accent text-on-accent border-transparent",
   primary: "bg-primary text-on-primary border-transparent",
-  dark: "bg-surface-dark text-white border-transparent",
+  dark: "bg-surface-dark text-white border-border/60",
   surface: "bg-surface text-ink border-border",
   tint: "bg-canvas-subtle text-ink border-border",
 };

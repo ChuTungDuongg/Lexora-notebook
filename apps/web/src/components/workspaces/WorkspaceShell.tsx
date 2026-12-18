@@ -17,6 +17,7 @@ import {
 import { Avatar, Button, Header, Sidebar } from "@/components/ui";
 import { AuthMeResponse } from "@/lib/api";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
+import { ThemeToggle } from "@/lib/theme";
 import "./workspaces.css";
 
 const ICON_BY_ITEM: Record<string, LucideIcon> = {
@@ -70,10 +71,15 @@ export function WorkspaceShell({
       </Sidebar>
       <main className="lx-main">
         <Header title={title}>
+          <ThemeToggle />
           <LanguageToggle compact />
           <Avatar name={session.user.display_name} />
           <span>{session.user.display_name}</span>
-          <Button variant="secondary" onClick={() => void logout()}>
+          <Button
+            variant="secondary"
+            style={{ minWidth: 126 }}
+            onClick={() => void logout()}
+          >
             <LogOut size={16} aria-hidden="true" />
             {locale === "vi" ? "Đăng xuất" : "Sign out"}
           </Button>

@@ -254,7 +254,7 @@ export function ProductPreviewSection() {
                     <span>{active.citationTag[locale]}</span>
                     <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                   </button>
-                  <span className="text-[11px] text-ink-muted">
+                  <span className="min-w-[138px] text-right text-[11px] text-ink-muted">
                     {highlighted ? ui.hlOn : ui.hlOff}
                   </span>
                 </div>
