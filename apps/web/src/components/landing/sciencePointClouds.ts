@@ -134,7 +134,7 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "criminology",
     shortLabel: "Tội phạm",
-    label: "Vân tay & Kính lúp pháp y",
+    label: "Dấu vân tay sinh trắc học",
     field: "Tội phạm học & Pháp y",
     samplePair: "Forensic trace ↔ Dấu vết pháp y",
   },
@@ -1323,76 +1323,94 @@ function sampleMilitary(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 18. CRIMINOLOGY & FORENSICS — Razor-Sharp Biometric Fingerprint + Scanning Magnifying Glass!
-   part=0: High-contrast vertical biometric fingerprint ridges (6 crisp concentric arch/whorl loops)
-   part=1: Bold double-ring forensic magnifying glass + collar + beveled handle gliding across print!
+/* 18. CRIMINOLOGY & FORENSICS — Authentic Ulnar-Loop Biometric Fingerprint with Minutiae Breaks!
+   Matches the classic swept thumbprint silhouette: rounded dome ridges, diagonal lower-left flow,
+   crisp thumb-oval clipping, and authentic biometric ridge gaps illuminated by a live scan wave.
 */
 function sampleCriminology(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  const fcx = -0.18;
-  const fcy = -0.04;
+  const coreX = 0.02;
+  const coreY = -0.04;
+  const ovalRx = 0.57;
+  const ovalRy = 0.78;
 
-  // part=0: 6 boldly spaced concentric elliptical fingerprint ridge loops (vertical oval)
-  const ridges: [number, number, number, number][] = [
-    [0.11, 0.16, -Math.PI * 0.92, Math.PI * 0.85],
-    [0.19, 0.27, -Math.PI * 0.86, Math.PI * 0.96],
-    [0.27, 0.38, -Math.PI * 0.98, Math.PI * 0.78],
-    [0.35, 0.49, -Math.PI * 0.78, Math.PI * 0.88],
-    [0.43, 0.6, -Math.PI * 0.88, Math.PI * 0.68],
-    [0.51, 0.7, -Math.PI * 0.72, Math.PI * 0.52],
-  ];
-  ridges.forEach(([rx, ry, a0, a1], idx) => {
-    pushArc(
-      pts,
-      fcx,
-      fcy,
-      rx,
-      ry,
-      a0,
-      a1,
-      62 + idx * 20,
-      0.005,
-      rng,
-      0.66 + (idx % 2) * 0.16,
-      0,
-      0,
-    );
-  });
-  // Crisp inner whorl loop at fingerprint core
-  pushArc(pts, fcx, fcy + 0.02, 0.048, 0.082, -Math.PI * 0.75, Math.PI * 1.05, 36, 0.004, rng, 0.92, 0, 0);
-  // Subtle lower delta ridge curves beneath the whorl
-  pushQuad(pts, fcx - 0.46, 0.5, fcx - 0.12, 0.56, fcx + 0.24, 0.58, 54, 0.005, rng, 0.6, 0);
-  pushQuad(pts, fcx - 0.36, 0.62, fcx - 0.04, 0.68, fcx + 0.28, 0.66, 46, 0.005, rng, 0.52, 0);
+  const insideThumbOval = (x: number, y: number): boolean =>
+    (x / ovalRx) ** 2 + (y / ovalRy) ** 2 <= 1.0;
 
-  // part=1: Bold architectural forensic magnifying glass centered at (0.16, 0.0)
-  const lcx = 0.16;
-  const lcy = 0.0;
-  const rOut = 0.34;
-  const rIn = 0.285;
-  // Double-beveled circular lens frame (razor sharp!)
-  pushArc(pts, lcx, lcy, rOut, rOut, 0, Math.PI * 2, 165, 0.005, rng, 0.98, 0, 1);
-  pushArc(pts, lcx, lcy, rIn, rIn, 0, Math.PI * 2, 130, 0.005, rng, 0.86, 0, 1);
-  // Crisp specular glass glint curve inside top-left of lens
-  pushArc(pts, lcx, lcy, 0.21, 0.21, -Math.PI * 0.86, -Math.PI * 0.52, 34, 0.004, rng, 1, 0, 1);
-  // Collar connector + bold parallel beveled handle extending down-right at 45 deg
-  const hDir = Math.SQRT1_2;
-  const pX = -hDir;
-  const pY = hDir;
-  const hx0 = lcx + rOut * hDir;
-  const hy0 = lcy + rOut * hDir;
-  const hx1 = hx0 + 0.44 * hDir;
-  const hy1 = hy0 + 0.44 * hDir;
-  const hw = 0.045;
-  pushSegment(pts, hx0 + pX * hw, hy0 + pY * hw, hx1 + pX * hw, hy1 + pY * hw, 64, 0.005, rng, 0.96, 1);
-  pushSegment(pts, hx0 - pX * hw, hy0 - pY * hw, hx1 - pX * hw, hy1 - pY * hw, 64, 0.005, rng, 0.96, 1);
-  pushSegment(pts, hx0 + pX * hw, hy0 + pY * hw, hx0 - pX * hw, hy0 - pY * hw, 16, 0.004, rng, 0.92, 1);
-  pushArc(pts, hx1, hy1, hw, hw, -Math.PI * 0.25, Math.PI * 0.75, 24, 0.004, rng, 0.96, 0, 1);
-  // Decorative grip bands on handle
-  for (const frac of [0.16, 0.82]) {
-    const gx = hx0 + (hx1 - hx0) * frac;
-    const gy = hy0 + (hy1 - hy0) * frac;
-    pushSegment(pts, gx + pX * hw, gy + pY * hw, gx - pX * hw, gy - pY * hw, 14, 0.004, rng, 0.85, 1);
+  // Deterministic minutiae gap helper (creates authentic short breaks along each ridge)
+  const inGap = (ringIdx: number, u: number): boolean => {
+    const g1 = 0.22 + ((ringIdx * 37) % 100) / 180;
+    const g2 = 0.62 + ((ringIdx * 53) % 100) / 260;
+    return Math.abs(u - g1) < 0.032 || (ringIdx >= 2 && Math.abs(u - g2) < 0.028);
+  };
+
+  // Sample a single sweeping ridge point inside the thumbprint oval
+  const pushRidgePoint = (x: number, y: number, ringIdx: number, u: number) => {
+    if (!insideThumbOval(x, y) || inGap(ringIdx, u)) return;
+    pts.push({
+      x: x + (rng() - 0.5) * 0.005,
+      y: y + (rng() - 0.5) * 0.005,
+      z: (1 - ((x / ovalRx) ** 2 + (y / ovalRy) ** 2)) * 0.16,
+      accent: 0.72 + (ringIdx % 2) * 0.18,
+      part: 0,
+      param: y,
+    });
+  };
+
+  // Central inner hook / core spine curving down-left
+  for (let i = 0; i < 60; i += 1) {
+    const t = i / 59;
+    const y = coreY + t * 0.66;
+    const x = coreX - Math.pow(t, 1.35) * 0.28;
+    pushRidgePoint(x, y, 0, t);
   }
+
+  // 10 concentric Ulnar-Loop ridges arching over core and sweeping gracefully down-left
+  const spacing = 0.068;
+  for (let ring = 1; ring <= 10; ring += 1) {
+    const r = ring * spacing;
+    const totalSteps = 135 + ring * 26;
+    for (let i = 0; i <= totalSteps; i += 1) {
+      const u = i / totalSteps;
+      let x = 0;
+      let y = 0;
+
+      if (u < 0.34) {
+        // Left descending leg sweeping smoothly down-left from (coreX - r, coreY)
+        const s = 1 - u / 0.34; // 0 at dome start -> 1 at bottom-left exit
+        const dy = s * 0.92;
+        y = coreY + dy;
+        x = coreX - r - Math.pow(dy, 1.32) * (0.34 + ring * 0.022);
+      } else if (u <= 0.66) {
+        // Smooth rounded upper dome arching from left (pi) over top (pi/2) to right (0)
+        const domeT = (u - 0.34) / 0.32;
+        const ang = Math.PI - domeT * Math.PI;
+        x = coreX + Math.cos(ang) * r;
+        y = coreY - Math.sin(ang) * (r * 1.12);
+      } else {
+        // Right descending leg curving gracefully downward and sweeping inward toward bottom-left!
+        const s = (u - 0.66) / 0.34; // 0 at dome right -> 1 at bottom-left sweep
+        const dy = s * 1.02;
+        y = coreY + dy;
+        const sweepIn = Math.pow(dy, 1.48) * (0.48 + ring * 0.015);
+        x = coreX + r - sweepIn;
+      }
+
+      pushRidgePoint(x, y, ring, u);
+    }
+  }
+
+  // Lower-right diagonal flow ridges filling the bottom-right curve seamlessly (just like the reference!)
+  for (let k = 1; k <= 4; k += 1) {
+    const offset = k * 0.088;
+    for (let i = 0; i <= 75; i += 1) {
+      const u = i / 75;
+      const y = 0.18 + offset + u * 0.56;
+      const x = 0.52 + offset * 0.35 - Math.pow(u, 1.15) * 0.68;
+      pushRidgePoint(x, y, 10 + k, u);
+    }
+  }
+
   return pts;
 }
 
