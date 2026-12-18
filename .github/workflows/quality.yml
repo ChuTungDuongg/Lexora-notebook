@@ -14,12 +14,24 @@ jobs:
     timeout-minutes: 35
     env:
       PYTHONUTF8: "1"
+      EXPECTED_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
+      - name: Configure Git object format
+        run: |
+          if ($env:EXPECTED_REVISION -match '^[a-f0-9]{64}$') {
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value 'GIT_DEFAULT_HASH=sha256'
+          }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}
+      - name: Verify checked-out revision
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:EXPECTED_REVISION) {
+            throw "Git checkout differs from the expected revision."
+          }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
