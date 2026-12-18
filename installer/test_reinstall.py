@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,13 +99,24 @@ def run(exe, setup, work):
     assert version.strip() == b"1.2.0"
 
     def install(path, *, refuse=False):
+        log = work / "setup.log"
         args = [str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
-                "/NOICONS", "/ISOLATEDTEST=1", f"/DIR={path}"]
-        result = subprocess.run(args, cwd=work, env=env, timeout=600,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
-        # Inno returns 7 specifically when PrepareToInstall refuses the target.
-        if result.returncode != (7 if refuse else 0):
-            raise RuntimeError(f"Unexpected setup exit code {result.returncode}, target {path}")
+                "/NOICONS", "/ISOLATEDTEST=1", f"/DIR={path}", f"/LOG={log}"]
+        # The prior executable can remain locked briefly after the test process exits.
+        deadline = time.monotonic() + 60
+        while True:
+            log.unlink(missing_ok=True)
+            result = subprocess.run(args, cwd=work, env=env, timeout=600,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            # Inno returns 7 when PrepareToInstall refuses the target.
+            if result.returncode == (7 if refuse else 0):
+                return
+            details = log.read_text(encoding="utf-8-sig", errors="replace") if log.is_file() else ""
+            locked = result.returncode == 7 and "tệp ứng dụng đang bị khóa" in details
+            if refuse or not locked or time.monotonic() >= deadline:
+                tail = "\n".join(details.splitlines()[-12:])
+                raise RuntimeError(f"Unexpected setup exit code {result.returncode}, target {path}\n{tail}")
+            time.sleep(2)
 
     try:
         stamp.unlink()
