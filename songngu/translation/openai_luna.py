@@ -30,16 +30,16 @@ def _format(ids):
 _MESSAGES = {
     "invalid_key": "Khóa API OpenAI không hợp lệ. Hãy kiểm tra hoặc thay khóa.",
     "access_denied": "OpenAI từ chối truy cập. Hãy kiểm tra quyền của khóa API và dự án.",
-    "model_unavailable": "Dự án OpenAI chưa có quyền dùng GPT-6 Luna hoặc mô hình không khả dụng.",
+    "model_unavailable": "Dự án OpenAI chưa có quyền dùng Lexora AI hoặc mô hình không khả dụng.",
     "quota": "Đã hết hạn mức API. Hãy kiểm tra số dư và giới hạn chi tiêu của dự án OpenAI.",
     "rate_limit": "OpenAI đang giới hạn số yêu cầu. Vui lòng thử lại sau.",
     "timeout": "Quá thời gian chờ OpenAI phản hồi. Vui lòng thử lại.",
     "network": "Không kết nối được với OpenAI. Hãy kiểm tra kết nối mạng.",
     "server": "Dịch vụ OpenAI tạm thời không khả dụng. Vui lòng thử lại sau.",
     "bad_request": "OpenAI không chấp nhận yêu cầu dịch.",
-    "refused": "GPT-6 Luna từ chối dịch nội dung này.",
-    "incomplete": "GPT-6 Luna chưa dịch đủ các đoạn trong yêu cầu.",
-    "invalid_response": "Bản dịch từ GPT-6 Luna có định dạng không hợp lệ.",
+    "refused": "Lexora AI từ chối dịch nội dung này.",
+    "incomplete": "Lexora AI chưa dịch đủ các đoạn trong yêu cầu.",
+    "invalid_response": "Bản dịch từ Lexora AI có định dạng không hợp lệ.",
 }
 
 
@@ -48,7 +48,7 @@ class LunaError(Exception):
 
     def __init__(self, code: str, message: str | None = None):
         self.code = code
-        super().__init__(message or _MESSAGES.get(code, "Không thể dịch bằng GPT-6 Luna."))
+        super().__init__(message or _MESSAGES.get(code, "Không thể dịch bằng Lexora AI."))
 
 
 def _unique_object(pairs: list[tuple]) -> dict:

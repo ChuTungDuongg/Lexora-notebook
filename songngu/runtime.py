@@ -31,7 +31,7 @@ from songngu.translation.providers import OpenAITranslation
 from songngu.translation.workflow import CancelledPage, PageWorkflow
 
 log = logging.getLogger("songngu")
-KEY_REQUIRED = "Kết nối lại OpenAI để tiếp tục bản GPT-6 Luna."
+KEY_REQUIRED = "Kết nối lại OpenAI để tiếp tục bản Lexora AI."
 CloudFactory = Callable[[str], ConnectableTranslationClient]
 P = ParamSpec("P")
 T = TypeVar("T")

@@ -42,12 +42,14 @@ with tempfile.TemporaryDirectory() as temp:
                 view.set_default_timeout(20000)
                 view.goto(f"http://127.0.0.1:{port}/#session={login_token(secret)}")
                 view.wait_for_selector('.shelfEmpty')
+                assert view.title() == 'Thư viện PDF — Lexora'
                 view.locator('#readDemo').click()
                 view.wait_for_selector('#vi .paper:visible',timeout=30000)
                 until("lastStatus.done===3")
                 assert not Synthetic.calls
                 view.locator('#openai').click()
                 view.wait_for_selector('#apiKey')
+                assert view.locator('.apiBanner strong').inner_text() == 'Lexora AI'
                 for w,h in [(1280,720),(1024,768),(390,844)]:
                     view.set_viewport_size({'width':w,'height':h})
                     view.wait_for_timeout(300)
@@ -135,6 +137,13 @@ with tempfile.TemporaryDirectory() as temp:
                 view.get_by_text('Xóa khỏi thư viện',exact=True).click()
                 view.get_by_text('Xóa tài liệu',exact=True).click()
                 until("books.length===2")
+                # The second demo document must still use offline translation after disconnecting.
+                view.set_viewport_size({'width':1440,'height':900})
+                view.locator('#file').set_input_files(base/'docs/samples/market-days.pdf')
+                until("doc?.title==='market-days' && doc.engine==='offline' && lastStatus?.done===1")
+                view.wait_for_selector('#vi .paper:visible')
+                until("record?.vi.some(text=>text.includes('25%'))")
+                assert view.title() == 'market-days — Lexora'
                 assert len(Synthetic.calls)==7
                 print("PASS: offline, reader, recompile, API mock, reload, book management. Errors:",failures)
                 assert not failures

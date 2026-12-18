@@ -10,7 +10,7 @@ App ưu tiên phông TrueType hoặc OpenType nhúng trong tài liệu nếu đ�
 
 Mỗi từ có thể dùng nhiều phông. Ký tự đặc biệt được đo và vẽ bằng phông có ký tự đó, giữ nguyên khoảng trắng khi sao chép. Với danh sách có dấu riêng, app giữ hình gốc, gom câu dẫn in đậm với phần giải thích và dàn lại cả mục. Các đoạn đã dịch ở phiên bản trước được ghép theo tọa độ lúc hiển thị, giữ chỉ số hiệu đính. Lỗi không thể ghi chữ có cảnh báo riêng. Với dấu so sánh có gạch vẽ rời, app chỉ khôi phục dấu nếu vị trí, độ rộng, màu và số đi kèm đủ rõ để đối chiếu.
 
-Các kỹ thuật tham khảo gồm [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate), [ánh xạ phông trong BabelDOC](https://github.com/funstory-ai/BabelDOC/blob/main/babeldoc/format/pdf/document_il/utils/fontmap.py) và [pdf-layout-translate](https://github.com/joanmarcriera/pdf-layout-translate). Song Ngữ tự triển khai các bước này trong bộ dàn trang cục bộ.
+Các kỹ thuật tham khảo gồm [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate), [ánh xạ phông trong BabelDOC](https://github.com/funstory-ai/BabelDOC/blob/main/babeldoc/format/pdf/document_il/utils/fontmap.py) và [pdf-layout-translate](https://github.com/joanmarcriera/pdf-layout-translate). Lexora tự triển khai các bước này trong bộ dàn trang cục bộ.
 
 Mô-đun chọn phông Windows theo họ, độ đậm và độ nghiêng, rồi kiểm tra từng ký tự trong bản dịch. Các họ được nhận diện gồm Arial, Times New Roman, Segoe UI, Calibri, Cambria, Consolas và một số phông thông dụng khác. Nếu thiếu phông gốc hoặc phông thiếu dấu tiếng Việt, mô-đun chọn phông thay thế có đủ ký tự. Phông nhúng trong sách có thể chỉ chứa một phần bảng chữ cái.
 

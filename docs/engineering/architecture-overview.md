@@ -1,6 +1,6 @@
 # Architecture overview
 
-SongNgu Notebook is a Windows desktop application with a loopback FastAPI reader. Application code lives under the `songngu` package. The Windows release compiles the allowlisted modules and preserves the same package hierarchy. The JavaScript reader uses the existing HTTP and storage contracts.
+Lexora Desktop is a Windows desktop application with a loopback FastAPI reader. Lexora is the display name. The SongNgu identifiers preserve existing library paths, backups, session headers and installer upgrades. See [the migration baseline](../progress.md#u01). Application code lives under the `songngu` package. The Windows release compiles the allowlisted modules and preserves the same package hierarchy. The JavaScript reader uses the existing HTTP and storage contracts.
 
 ```text
 songngu/

@@ -131,6 +131,6 @@ def prepare_windowed_launcher(runtime: Path) -> Path:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Chuẩn bị trình khởi chạy Song Ngữ cho Windows.")
+    parser = argparse.ArgumentParser(description="Chuẩn bị trình khởi chạy Lexora cho Windows.")
     parser.add_argument("--prepare-runtime", required=True, type=Path)
     print(prepare_windowed_launcher(parser.parse_args().prepare_runtime))

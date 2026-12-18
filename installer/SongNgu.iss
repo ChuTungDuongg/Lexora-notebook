@@ -2,7 +2,7 @@
 #ifndef PayloadDir
   #define PayloadDir "..\tmp\release\dist\SongNgu"
 #endif
-#define AppTitle "Song Ngữ Notebook"
+#define AppTitle "Lexora"
 #define ReleaseVersion "1.2.0"
 #define MinimumInstalledVersion "1.2.0"
 
@@ -45,9 +45,9 @@ Name: "vi"; MessagesFile: "compiler:Default.isl,..\tmp\wizard-tools\Vietnamese.i
 
 [Messages]
 WelcomeLabel1=Cài đặt hoặc cập nhật {#AppTitle}
-WelcomeLabel2=Với Song Ngữ từ 1.2.0, dùng bộ cài cùng phiên bản hoặc mới hơn để cập nhật ngay trong thư mục cũ. Thư viện, bản dịch và ghi chú của tài khoản Windows này sẽ được giữ lại.%n%nTrước khi cập nhật, hãy chờ các tác vụ hoàn tất rồi đóng Song Ngữ.%n%nTrên máy mới, bạn có thể khôi phục sách từ tệp ZIP trong Thư viện.
+WelcomeLabel2=Nếu đã cài Song Ngữ hoặc Lexora từ phiên bản 1.2.0, hãy dùng bộ cài cùng phiên bản hoặc mới hơn để cập nhật ngay trong thư mục cũ. Thư viện, bản dịch và ghi chú của tài khoản Windows này sẽ được giữ lại.%n%nTrước khi cập nhật, hãy chờ các tác vụ hoàn tất rồi đóng Lexora.%n%nTrên máy mới, bạn có thể khôi phục sách từ tệp ZIP trong Thư viện.
 WizardSelectDir=Chọn thư mục cài đặt
-SelectDirDesc=Bạn muốn cài đặt hoặc cập nhật Song Ngữ ở đâu?
+SelectDirDesc=Bạn muốn cài đặt hoặc cập nhật Lexora ở đâu?
 SelectDirLabel3=Để cập nhật, nhấn “Duyệt...” và chọn thư mục cũ chứa SongNgu.exe.
 SelectDirBrowseLabel=Để cài mới, chọn thư mục trống hoặc tạo thư mục mới. Không chọn thư mục chứa sách.
 WizardSelectTasks=Tạo lối tắt
@@ -141,7 +141,7 @@ begin
   Root := AddBackslash(Dir);
   Exe := Root + 'SongNgu.exe';
   Stamp := Root + 'SongNgu.version';
-  Result := 'Thư mục này đã có dữ liệu và không nhận diện được bản cài Song Ngữ. Hãy chọn thư mục có SongNgu.exe hoặc thư mục trống.';
+  Result := 'Thư mục này đã có dữ liệu và không nhận diện được bản cài Lexora. Hãy chọn thư mục có SongNgu.exe hoặc thư mục trống.';
   if not (FileExists(Exe) and FileExists(Root + '_internal\SongNgu.ico') and
     FileExists(Root + 'unins000.dat')) then Exit;
   if not ((FileExists(Root + '_internal\songngu\desktop_session.pyd') and
@@ -149,11 +149,11 @@ begin
     (FileExists(Root + '_internal\desktop_session.pyd') and
     FileExists(Root + '_internal\reader_assets.pyd'))) then Exit;
 
-  UnsupportedVersion := 'Bộ cài chỉ cập nhật Song Ngữ từ phiên bản 1.2.0. Hãy chọn thư mục trống để cài mới.';
+  UnsupportedVersion := 'Bộ cài chỉ cập nhật Lexora từ phiên bản 1.2.0. Hãy chọn thư mục trống để cài mới.';
   Result := UnsupportedVersion;
   if not FileExists(Stamp) then Exit;
 
-  Result := 'Không đọc được phiên bản Song Ngữ trong thư mục đã chọn.';
+  Result := 'Không đọc được phiên bản Lexora trong thư mục đã chọn.';
   if not LoadStringFromFile(Stamp, Saved) then Exit;
   if not StrToVersion(Trim(String(Saved)), Installed) then Exit;
   if not StrToVersion('{#MinimumInstalledVersion}', MinimumInstalled) then Exit;
@@ -163,11 +163,11 @@ begin
     Exit;
   end;
   if ComparePackedVersion(Installed, Incoming) > 0 then begin
-    Result := 'Thư mục này đã có bản Song Ngữ mới hơn. Hãy dùng bộ cài cùng phiên bản hoặc mới hơn.';
+    Result := 'Thư mục này đã có bản Lexora mới hơn. Hãy dùng bộ cài cùng phiên bản hoặc mới hơn.';
     Exit;
   end;
   if not CanReplace(Exe) then begin
-    Result := 'Song Ngữ đang chạy hoặc tệp ứng dụng đang bị khóa. Hãy chờ các tác vụ hoàn tất rồi đóng ứng dụng. Nếu vừa đóng, hãy đợi khoảng 2 phút rồi thử lại.';
+    Result := 'Lexora đang chạy hoặc tệp ứng dụng đang bị khóa. Hãy chờ các tác vụ hoàn tất rồi đóng ứng dụng. Nếu vừa đóng, hãy đợi khoảng 2 phút rồi thử lại.';
     Exit;
   end;
   Result := '';
@@ -195,5 +195,5 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
     if not SaveStringToFile(ExpandConstant('{app}\SongNgu.version'), '{#ReleaseVersion}', False) then
-      RaiseException('Không lưu được phiên bản Song Ngữ.');
+      RaiseException('Không lưu được phiên bản Lexora.');
 end;

@@ -18,6 +18,6 @@ if __name__ == "__main__":
             Path(os.environ["TEMP"], "launcher-error.txt").write_text(traceback.format_exc(), encoding="utf8")
         else:
             ctypes.windll.user32.MessageBoxW(
-                None, f"Không thể mở trình đọc.\n\n{type(exc).__name__} · {exc}", "Song Ngữ", 0x10
+                None, f"Không thể mở trình đọc.\n\n{type(exc).__name__} · {exc}", "Lexora", 0x10
             )
         sys.exit(1)

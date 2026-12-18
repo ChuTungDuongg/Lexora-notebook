@@ -30,7 +30,7 @@ def login_token(secret: str) -> str:
 
 def _denied():
     return JSONResponse(
-        {"detail": "Phiên đọc không hợp lệ. Hãy mở lại ứng dụng Song Ngữ từ Windows."},
+        {"detail": "Phiên đọc không hợp lệ. Hãy mở lại ứng dụng Lexora từ Windows."},
         status_code=401, headers={"Cache-Control": "no-store"},
     )
 

@@ -1,4 +1,6 @@
-# Dựng Song Ngữ Notebook 1.2.0 cho Windows x64
+# Dựng Lexora 1.2.0 cho Windows x64
+
+Tên hiển thị mới là **Lexora**. Bộ cài 1.2.0 dùng để đối chiếu ngày 18/12 vẫn mang tên Song Ngữ Notebook. Giữ nguyên AppId, tên tệp và thư mục dữ liệu khi dựng lại. Xem [biên bản U01](../docs/progress.md#u01).
 
 Dùng PowerShell ở thư mục gốc của kho trên Windows x64, Python 3.12 x64 có thư mục Include và libs, uv và Node.js có npm. Bản dựng đã kiểm tra sử dụng Python 3.12.16. Các thư mục tmp và output chỉ dành cho bản dựng cục bộ.
 

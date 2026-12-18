@@ -206,7 +206,7 @@ def export(folder: Path, target: Path, lang, numbers, meta):
                 prev = toc[-1][0] if toc else 0
                 toc.append([min(max(level, 1), prev+1), localized.get(title, title), num])
             result.set_toc(toc)
-        result.set_metadata({"title": meta["title"], "creator": "Song Ngữ"})
+        result.set_metadata({"title": meta["title"], "creator": "Lexora"})
         try:
             result.subset_fonts()
         except Exception:
