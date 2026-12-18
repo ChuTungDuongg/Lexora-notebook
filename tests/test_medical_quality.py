@@ -2,7 +2,7 @@
 
 import pytest
 
-from medical_quality import check_translation
+from songngu.translation.medical_quality import check_translation
 
 
 @pytest.mark.parametrize("source,target", [

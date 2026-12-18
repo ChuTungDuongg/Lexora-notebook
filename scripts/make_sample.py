@@ -8,7 +8,7 @@ import os
 import pymupdf as pdf
 
 
-DEST = Path(__file__).with_name("sample.pdf")
+DEST = Path(__file__).resolve().parents[1] / "sample.pdf"
 FONTS = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
 FACES = {"Header": "segoeuib.ttf", "Label": "segoeui.ttf", "Body": "times.ttf"}
 INK, RUST, GREY = "1C2330", "A13C1A", "475667"

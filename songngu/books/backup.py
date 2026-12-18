@@ -11,8 +11,9 @@ import stat
 import zipfile
 import zlib
 
-import pages
-from openai_luna import MODEL
+from songngu.pdf.pages import inspect as inspect_pdf
+from songngu.books.storage import get_json, write_json
+from songngu.translation.openai_luna import MODEL
 
 
 MAX_ARCHIVE = 16 * 1024**3
@@ -92,7 +93,7 @@ def write_archive(path, folders):
                 _require(0 < size <= limit and len(files) < MAX_FILES and total <= MAX_ARCHIVE)
                 if name == "book.json":
                     # Strip transient status messages and unknown settings from older versions.
-                    meta = {k: v for k, v in pages.get_json(source).items() if k in BOOK_FIELDS}
+                    meta = {k: v for k, v in get_json(source).items() if k in BOOK_FIELDS}
                     if "state" in meta:
                         meta["state"] = {k: v for k, v in meta["state"].items() if k in STATE_FIELDS}
                     payload = _encode(meta)
@@ -186,7 +187,7 @@ def _check_meta(meta, count):
 
 def _validate_book(folder, source_digest):
     meta = _json((folder / "book.json").read_bytes())
-    count = pages.inspect(folder / "source.pdf")["pages"]
+    count = inspect_pdf(folder / "source.pdf")["pages"]
     _check_meta(meta, count)
     expected = sha256(("luna:" + source_digest).encode()).hexdigest() if meta.get("engine") == MODEL else source_digest
     _require(folder.name == expected)
@@ -205,7 +206,7 @@ def _validate_book(folder, source_digest):
     completed.difference_update(meta.get("rebuild", {}))
     # No restored PDF may start translation or consume credits without a click.
     meta["paused"] = len(completed) != count
-    pages.write_json(folder / "book.json", meta)
+    write_json(folder / "book.json", meta)
     return meta
 
 

@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 import pymupdf as pdf
 import pytest
 
-from medical_pipeline import translate_medical
-import server
-from openai_luna import LunaError, MODEL
+from songngu.translation.medical_pipeline import translate_medical
+from songngu import server
+from songngu.translation.openai_luna import LunaError, MODEL
 from test_server import ORIGIN, WRITE, wait_for_book
 
 
@@ -58,9 +58,7 @@ class Synthetic:
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "DATA", tmp_path)
-    monkeypatch.setattr(server, "library", {})
-    monkeypatch.setattr(server, "LunaClient", Synthetic)
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(tmp_path), cloud_factory=Synthetic))
     monkeypatch.setattr(Synthetic, "calls", [])
     monkeypatch.setattr(Synthetic, "error", None)
     return tmp_path
@@ -182,7 +180,7 @@ def test_credential_privacy_and_restart(setup):
         assert http.get("/api/openai").json()["connected"]
         assert not Synthetic.calls
         http.post("/api/openai",json={"action":"forget"}).raise_for_status()
-        assert not server.key_path().exists()
+        assert not (setup / ".openai.dpapi").exists()
     with app() as http:
         assert not http.get("/api/openai").json()["connected"]
 

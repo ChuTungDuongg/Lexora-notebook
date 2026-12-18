@@ -3,8 +3,8 @@ from pathlib import Path
 import pymupdf as pdf
 from PIL import Image, ImageChops
 
-import chart_labels
-import layout
+from songngu.pdf import chart_labels
+from songngu.pdf import layout
 
 
 def test_no_extra_labels_on_native_text_and_art(monkeypatch):

@@ -4,14 +4,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from openai_luna import LunaClient, LunaError
+from songngu.translation import openai_luna
+from songngu.translation.openai_luna import LunaClient, LunaError
 
 
 @pytest.fixture(autouse=True)
 def transport(monkeypatch):
     factory = Mock()
-    monkeypatch.setattr("openai_luna.http.client.HTTPSConnection", factory)
-    monkeypatch.setattr("openai_luna.time.sleep", Mock())
+    monkeypatch.setattr(http.client, "HTTPSConnection", factory)
+    monkeypatch.setattr(openai_luna, "time", Mock())
     return factory
 
 
@@ -69,7 +70,7 @@ def test_check_uses_only_synthetic_text(transport):
 
 
 def test_dense_table_preserves_each_slot_even_with_identical_cells(transport):
-    from medical_pipeline import translate_medical
+    from songngu.translation.medical_pipeline import translate_medical
 
     conn = transport.return_value
     batches = []

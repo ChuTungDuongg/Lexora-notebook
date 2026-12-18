@@ -1,7 +1,7 @@
 """Recompile synthetic PDFs in an isolated library with no external requests."""
 import pytest
 
-from openai_luna import MODEL
+from songngu.translation.openai_luna import MODEL
 from test_medical_pipeline import Synthetic, app, connect, make_pdf, setup, wait_paused
 from test_server import wait_for_book
 

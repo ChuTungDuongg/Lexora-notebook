@@ -13,7 +13,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from distribution import runtime_manifest, _check_gui
+from installer.distribution import runtime_manifest, _check_gui
 
 BUILD = ROOT / "tmp/release"
 NATIVE = BUILD / "native"
@@ -24,7 +24,8 @@ BASE = Path(sys.base_prefix)
 ESBUILD = ROOT / "tmp/build-tools/node_modules/@esbuild/win32-x64/esbuild.exe"
 ZIG = Path(sys.prefix) / "Lib/site-packages/ziglang/zig.exe"
 FILES = runtime_manifest(ROOT)
-MODULES = [f.stem for f in FILES if f.suffix == ".py"] + ["reader_assets"]
+READER_ASSETS = Path("songngu/reader_assets.py")
+SOURCES = [file for file in FILES if file.suffix == ".py"] + [READER_ASSETS]
 WEB = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript",
        "icons.svg": "image/svg+xml", "mark.svg": "image/svg+xml"}
 
@@ -42,26 +43,28 @@ def assets():
     return (data + "}\n").encode()
 
 
-def compile_module(name):
-    data = assets() if name == "reader_assets" else (ROOT / (name + ".py")).read_bytes()
-    src = NATIVE / (name + ".py")
-    out = NATIVE / (name + ".pyd")
+def compile_module(relative: Path):
+    parts = relative.with_suffix("").parts
+    name = ".".join(parts[:-1] if relative.stem == "__init__" else parts)
+    data = assets() if relative == READER_ASSETS else (ROOT / relative).read_bytes()
+    src = NATIVE / relative
+    out = src.with_suffix(".pyd")
     if src.exists() and src.read_bytes() == data and out.exists() and out.stat().st_mtime_ns > src.stat().st_mtime_ns:
         return
     print("Compiling", name, flush=True)
+    src.parent.mkdir(parents=True, exist_ok=True)
     src.write_bytes(data)
-    subprocess.run([PY, "-m", "cython", "-3", "-X", "annotation_typing=False",
+    subprocess.run([PY, "-m", "cython", "-3", "--module-name", name, "-X", "annotation_typing=False",
                     "-X", "binding=True", "-X", "emit_code_comments=False", src.name],
-                   cwd=NATIVE, check=True)
+                   cwd=src.parent, check=True)
     subprocess.run([ZIG, "cc", "-target", "x86_64-windows-gnu", "-O1", "-g0", "-s", "-shared",
-                    "-I" + str(BASE / "Include"), name + ".c", BASE / "libs/python312.lib",
-                    "-o", out.name], cwd=NATIVE, check=True)
+                    "-I" + str(BASE / "Include"), src.with_suffix(".c").name, BASE / "libs/python312.lib",
+                    "-o", out.name], cwd=src.parent, check=True)
 
 
 def native():
-    NATIVE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(compile_module, MODULES))
+        list(pool.map(compile_module, SOURCES))
 
 
 def freeze():
@@ -75,7 +78,7 @@ def freeze():
         for node in ast.walk(ast.parse((ROOT / f).read_text(encoding="utf8"))):
             if isinstance(node, ast.Import):
                 imports.update(n.name for n in node.names)
-            if isinstance(node, ast.ImportFrom):
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 imports.add(node.module)
     stage = BUILD / "loader"
     stage.mkdir(parents=True, exist_ok=True)
@@ -83,9 +86,10 @@ def freeze():
     cmd = [PY, "-m", "PyInstaller", "--noconfirm", "--windowed", "--onedir", "--noupx",
            "--name", "SongNgu", "--icon", ROOT / "SongNgu.ico", "--log-level", "WARN",
            "--distpath", BUILD / "dist", "--workpath", BUILD / "work", "--specpath", stage]
-    for name in sorted(imports - set(MODULES) - {"__future__"}):
+    external_imports = {name for name in imports if name.split(".")[0] not in {"songngu", "__future__"}}
+    for name in sorted(external_imports):
         cmd.extend(["--hidden-import", name])
-    for name in MODULES + ["pytest", "playwright", "Cython", "ziglang", "tkinter",
+    for name in ["songngu", "pytest", "playwright", "Cython", "ziglang", "tkinter",
                            "pymupdf.layout", "pymupdf4llm", "onnxruntime", "ctranslate2.converters"]:
         cmd.extend(["--exclude-module", name])
     for name in ("ctranslate2", "sentencepiece", "pymupdf"):
@@ -130,8 +134,9 @@ def stage():
                 shutil.rmtree(item)
             else:
                 item.unlink()
-    for name in MODULES:
-        copy(NATIVE / (name + ".pyd"), INTERNAL / (name + ".pyd"))
+    for source in SOURCES:
+        binary = source.with_suffix(".pyd")
+        copy(NATIVE / binary, INTERNAL / binary)
     for f in FILES:
         if f.suffix == ".py" or f.name in WEB or f in [Path("README.md"), Path("requirements.txt")]:
             continue

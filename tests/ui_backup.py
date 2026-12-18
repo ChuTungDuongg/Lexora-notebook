@@ -16,9 +16,9 @@ import uvicorn
 
 base = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(base), str(base / "tests")]
-from desktop_session import DesktopSession, login_token
+from songngu.desktop_session import DesktopSession, login_token
 from test_medical_pipeline import Synthetic, make_pdf
-import server
+from songngu import server
 
 
 def exercise(view, archive):
@@ -88,13 +88,12 @@ def exercise(view, archive):
 
 def main():
     with tempfile.TemporaryDirectory() as temp, closing(socket.socket()) as sock:
-        server.DATA = Path(temp) / "private"
-        server.LunaClient = Synthetic
+        reader = server.create_app(server.Settings(Path(temp) / "private"), cloud_factory=Synthetic)
         secret = secrets.token_hex(32)
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        server.app.add_middleware(DesktopSession, port=port, secret=secret)
-        instance = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port,
+        reader.add_middleware(DesktopSession, port=port, secret=secret)
+        instance = uvicorn.Server(uvicorn.Config(reader, host="127.0.0.1", port=port,
                                                 log_level="error", access_log=False))
         worker = threading.Thread(target=instance.run, kwargs={"sockets": [sock]}, daemon=True)
         worker.start()

@@ -11,7 +11,7 @@
 Để tạo lại tài liệu, mở PowerShell trong thư mục `SongNgu` và chạy lệnh dưới đây. Lệnh ghi đè `sample.pdf` trong chính thư mục này.
 
 ```powershell
-.\.runtime\Scripts\python.exe .\make_sample.py
+.\.runtime\Scripts\python.exe scripts/make_sample.py
 ```
 
 Trình tạo sử dụng PyMuPDF và các phông Segoe UI, Segoe UI Bold, Times New Roman có trên Windows. Tất cả hình vẽ đều là đồ họa vector. Mục lục PDF có ba mục liên kết đến từng trang. Văn bản có thể chọn và sao chép, nên mẫu này không kiểm tra nhận dạng chữ trên bản quét.

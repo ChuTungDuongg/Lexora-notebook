@@ -18,8 +18,8 @@ import time
 import pymupdf as pdf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from desktop_session import instance_proof, login_token
-from distribution import _check_gui
+from songngu.desktop_session import instance_proof, login_token
+from installer.distribution import _check_gui
 
 
 def isolated_env(profile):

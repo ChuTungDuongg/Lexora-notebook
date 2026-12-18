@@ -3,7 +3,7 @@ from copy import deepcopy
 import pymupdf as fitz
 import pytest
 
-from comparison_marks import recover
+from songngu.pdf.comparison_marks import recover
 
 
 @pytest.fixture

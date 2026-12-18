@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import pymupdf as pdf
 import pytest
 
-import server
+from songngu import server
 from test_medical_pipeline import Synthetic, app, connect, make_pdf, setup, wait_paused
 from test_server import wait_for_book
 
@@ -65,13 +65,13 @@ def test_move_selected_cloud_and_offline_copies_with_reader_state(setup, destina
         before = http.post(base + "/open").json()
         memory = json.loads((setup / cloud / "memory.json").read_bytes())
         # Sentinels must never enter an export, even under selected folders.
-        server.key_path().write_bytes(b"private-test-credential")
+        (setup / ".openai.dpapi").write_bytes(b"private-test-credential")
         (setup / "terms.json").write_text('{"private-unselected-term":"private-term"}')
         (setup / offline / "unused.log").write_text("private-test-log")
         (setup / cloud / "private.part").write_text("private-work-in-progress")
-        server.library[cloud].meta["problem"] = "private-session-error"
-        server.library[cloud].meta["state"]["unknownSetting"] = "private-unknown-value"
-        server.library[cloud].save()
+        http.app.state.runtime.library.books[cloud].meta["problem"] = "private-session-error"
+        http.app.state.runtime.library.books[cloud].meta["state"]["unknownSetting"] = "private-unknown-value"
+        http.app.state.runtime.library.books[cloud].save()
         Synthetic.calls.clear()
         archive = backup(http, offline, cloud)
         with ZipFile(BytesIO(archive)) as saved:
@@ -91,7 +91,7 @@ def test_move_selected_cloud_and_offline_copies_with_reader_state(setup, destina
                 (".dpapi", "terms.json", ".log", ".part")) for name in names)
             assert all(b"private-" not in saved.read(name) for name in names)
 
-    monkeypatch.setattr(server, "DATA", destination)
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(destination), cloud_factory=Synthetic))
     with app() as http:
         assert http.get("/api/books").json() == []
         result = restore(http, archive)
@@ -99,7 +99,7 @@ def test_move_selected_cloud_and_offline_copies_with_reader_state(setup, destina
         assert result.json() == {"imported": 2, "skipped": 0, "paused": 0}
         assert {item["id"] for item in http.get("/api/books").json()} == {offline, cloud}
         assert not http.get("/api/openai").json()["connected"]
-        assert not server.key_path().exists() and not (destination / "terms.json").exists()
+        assert not (destination / ".openai.dpapi").exists() and not (destination / "terms.json").exists()
         assert http.get(base + "/page/1").json()["vi"] == corrected["vi"]
         assert http.get(base + "/page/1").json()["edited"] == [0]
         assert json.loads((destination / cloud / "memory.json").read_bytes()) == memory
@@ -133,7 +133,7 @@ def test_pdf_without_outline_preserves_inferred_headings(setup, destination, mon
         meta = json.loads((setup / key / "book.json").read_bytes())
         assert meta["toc"] == [] and meta["sections"] == {"1": [[1, "Chức năng thận"]]}
         archive = backup(http, key)
-    monkeypatch.setattr(server, "DATA", destination)
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(destination), cloud_factory=Synthetic))
     with app() as http:
         restore(http, archive).raise_for_status()
         assert http.post(f"/api/books/{key}/open").json()["toc"] == [[1, "Chức năng thận", 1]]
@@ -151,7 +151,7 @@ def test_paused_refresh_stays_paused_on_connected_machine(setup, destination, mo
         archive = backup(http, key)
     Synthetic.error = None
     Synthetic.calls.clear()
-    monkeypatch.setattr(server, "DATA", destination)
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(destination), cloud_factory=Synthetic))
     with app() as http:
         connect(http)
         restored = restore(http, archive)
@@ -173,7 +173,7 @@ def test_export_checks_selection_and_busy_books(setup, monkeypatch):
         for ids in ([], ["missing"], [key, key], [key, "a" * 64]):
             response = http.post("/api/backups/export", json={"ids": ids})
             assert response.status_code in (400, 404, 422)
-        monkeypatch.setattr(server, "working", (key, 1))
+        monkeypatch.setattr(http.app.state.runtime, "working", (key, 1))
         assert http.post("/api/backups/export", json={"ids": [key]}).status_code == 409
 
 
@@ -201,7 +201,7 @@ def test_malformed_or_changed_archive_cannot_partially_restore_books(setup, dest
     page = f"books/{two}/2.json"
     modified = json.loads(entries[page])
     modified["vi"][0] = "Changed after export"
-    monkeypatch.setattr(server, "DATA", destination)
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(destination), cloud_factory=Synthetic))
     with app() as http:
         connect(http)
         third = add(http, data + b"\n\n", "Preserved")

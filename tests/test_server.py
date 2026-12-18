@@ -10,7 +10,7 @@ from PIL import Image, ImageChops, ImageStat
 import pymupdf as pdf
 import pytest
 
-import server
+from songngu import server
 
 
 ORIGIN = "http://127.0.0.1"
@@ -19,8 +19,7 @@ WRITE = {"X-SongNgu": "1"}
 
 @pytest.fixture(autouse=True)
 def isolated_library(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "DATA", tmp_path)
-    monkeypatch.setattr(server, "library", {})
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(tmp_path)))
 
 
 def test_local_requests_only():
@@ -49,7 +48,7 @@ def test_reject_invalid_pdf_and_clean_up(tmp_path, monkeypatch):
             response = client.post("/api/import", content=data)
             assert response.status_code == 400
             assert response.json()["detail"]
-        monkeypatch.setattr(server, "MAX_SIZE", 5)
+        monkeypatch.setattr(client.app.state.runtime, "settings", server.Settings(tmp_path, max_pdf_bytes=5))
         assert client.post("/api/import", content=b"%PDF-1.7").status_code == 413
         assert client.get("/api/books").json() == []
         assert not list(tmp_path.iterdir())

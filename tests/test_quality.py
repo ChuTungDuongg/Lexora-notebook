@@ -3,9 +3,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import pymupdf as pdf
 
-import pages
-import server
-from translator import Translator, _protect, _valid
+from songngu.pdf import pages
+from songngu import server
+from songngu.translation.translator import Translator, _protect, _valid
 from test_server import ORIGIN, WRITE, wait_for_book
 
 
@@ -36,8 +36,7 @@ def test_untranslated_clause():
 
 
 def test_custom_glossary_and_memory_survive_refresh(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "DATA", tmp_path)
-    monkeypatch.setattr(server, "library", {})
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(tmp_path)))
     with pdf.open() as doc:
         pg=doc.new_page()
         pg.insert_text((50,50),"Stroke volume")

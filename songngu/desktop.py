@@ -12,7 +12,7 @@ import socket
 import subprocess
 import time
 
-from desktop_session import DesktopSession, instance_proof, login_token
+from songngu.desktop_session import DesktopSession, instance_proof, login_token
 
 
 HOST = "127.0.0.1"
@@ -77,7 +77,7 @@ def running_instance():
 
 def serve(listener, port):
     import uvicorn
-    import server
+    from songngu import server
 
     secret = secrets.token_hex(32)
     server.app.add_middleware(DesktopSession, port=port, secret=secret)
@@ -86,13 +86,14 @@ def serve(listener, port):
     async def check_idle():
         # Uvicorn calls this from its main loop, only after ASGI startup and listen().
         nonlocal launched
+        runtime = server.app.state.runtime
         if not launched:
-            server.last_seen = time.monotonic()
+            runtime.last_seen = time.monotonic()
             MARKER.write_text(f"{port} {secret}", encoding="ascii")
             open_reader(port, secret)
             launched = True
-        elif time.monotonic() - server.last_seen > IDLE_SECONDS:
-            if not service.server_state.tasks and not server.busy():
+        elif time.monotonic() - runtime.last_seen > IDLE_SECONDS:
+            if not service.server_state.tasks and not runtime.busy():
                 service.should_exit = True
 
     config = uvicorn.Config(

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from translator import Translator, _month_names, _sentences, _valid
+from songngu.translation.translator import Translator, _month_names, _sentences, _valid
 
 
 @pytest.fixture(scope="module")

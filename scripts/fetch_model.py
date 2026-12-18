@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "models"
 NAME = "vinai-translate-en2vi-ct2-int8"
 REV = "523d4253d487a16959a0eeccc956abc5f6713259"

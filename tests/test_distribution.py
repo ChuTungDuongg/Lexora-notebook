@@ -2,18 +2,30 @@ from pathlib import Path
 
 import pytest
 
-from distribution import runtime_manifest
+from installer.distribution import runtime_manifest
 
 
 APPROVED = {
-    "server.py", "book_backup.py", "pages.py", "desktop.py", "desktop_session.py", "layout.py",
-    "source_fonts.py", "comparison_marks.py", "fonts/OFL.txt",
+    "songngu/__init__.py",
+    "songngu/books/__init__.py",
+    "songngu/pdf/__init__.py",
+    "songngu/translation/__init__.py",
+    "songngu/config.py",
+    "songngu/runtime.py",
+    "songngu/books/catalog.py",
+    "songngu/books/storage.py",
+    "songngu/translation/terminology.py",
+    "songngu/translation/contracts.py",
+    "songngu/translation/providers.py",
+    "songngu/translation/workflow.py",
+    "songngu/server.py", "songngu/books/backup.py", "songngu/pdf/pages.py", "songngu/desktop.py", "songngu/desktop_session.py", "songngu/pdf/layout.py",
+    "songngu/pdf/source_fonts.py", "songngu/pdf/comparison_marks.py", "fonts/OFL.txt",
     "fonts/MontserratRegular.ttf", "fonts/MontserratBold.ttf", "fonts/MontserratBlack.ttf",
     "fonts/MontserratItalic.ttf", "fonts/MontserratBoldItalic.ttf",
     "fonts/RobotoCondensed-OFL.txt", "fonts/RobotoCondensedRegular.ttf", "fonts/RobotoCondensedBold.ttf",
-    "chart_labels.py", "README.md",
-    "translator.py", "openai_luna.py", "key_vault.py", "medical_pipeline.py",
-    "medical_quality.py", "sample.pdf", "SongNgu.ico",
+    "songngu/pdf/chart_labels.py", "README.md",
+    "songngu/translation/translator.py", "songngu/translation/openai_luna.py", "songngu/translation/key_vault.py", "songngu/translation/medical_pipeline.py",
+    "songngu/translation/medical_quality.py", "sample.pdf", "SongNgu.ico",
     "models/config.json", "models/LICENSE.txt", "models/README.md",
     "models/model.bin", "models/sentencepiece.bpe.model", "models/shared_vocabulary.json",
     "requirements.txt", "web/index.html", "web/style.css", "web/app.js",
@@ -39,7 +51,8 @@ def test_manifest_contains_only_approved_runtime_files(source):
         "tmp/book.pdf", "output/translated.pdf", "models/data.bin",
         ".venv/Scripts/python.exe", ".runtime/Scripts/python.exe",
         "logs/server.log", "data/keys.dpapi", "web/key.js", "web/.env",
-        "web/nested/secrets.json", "tessdata/user.pdf", "desktop.py.bak",
+        "web/nested/secrets.json", "tessdata/user.pdf", "songngu/desktop.py.bak",
+        "songngu/local_settings.py", "scripts/fetch_model.py", "installer/distribution.py",
     ):
         path = source / name
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -11,7 +11,7 @@ from statistics import median
 
 import pymupdf as pdf
 
-import layout
+from songngu.pdf import layout
 
 
 def _ink(line, glyphs):
