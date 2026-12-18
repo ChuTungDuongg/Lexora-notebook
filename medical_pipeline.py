@@ -1,12 +1,14 @@
 """Contextual EN-VI translation and independent editing for extracted PDF blocks."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 import re
 from medical_quality import check_translation
 from openai_luna import LunaError
-from translator import _TERMS, _CARDIAC_TERMS, _GENERAL_MEDICAL_TERMS
-
-TERMS = {**_TERMS, **_CARDIAC_TERMS, **_GENERAL_MEDICAL_TERMS}
+from terminology import TERMS as TERMS
+from translation_contracts import (
+    Glossary, StageCallback, StructuredTranslationClient, TextBlock, TranslationContext,
+)
 
 _RULES = """Bạn là biên tập viên giáo trình y khoa tiếng Việt. Dịch Anh → Việt đúng chuyên ngành
 của từng đoạn, theo văn phong giáo trình y khoa Việt Nam. Đọc toàn bộ ngữ cảnh trước khi dịch.
@@ -69,7 +71,10 @@ def _hits(terms, text):
     return matched
 
 
-def translate_medical(client, blocks, terms, *, context=None, on_stage=lambda stage: None):
+def translate_medical(
+    client: StructuredTranslationClient, blocks: Sequence[TextBlock], terms: Glossary, *,
+    context: TranslationContext | None = None, on_stage: StageCallback = lambda stage: None,
+) -> list[str]:
     """Return a nonempty translation per original block, in order, or fail the page."""
     items, refs = [], []
     for n, block in enumerate(blocks):

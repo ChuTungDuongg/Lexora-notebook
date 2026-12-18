@@ -88,13 +88,12 @@ def exercise(view, archive):
 
 def main():
     with tempfile.TemporaryDirectory() as temp, closing(socket.socket()) as sock:
-        server.DATA = Path(temp) / "private"
-        server.LunaClient = Synthetic
+        reader = server.create_app(server.Settings(Path(temp) / "private"), cloud_factory=Synthetic)
         secret = secrets.token_hex(32)
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        server.app.add_middleware(DesktopSession, port=port, secret=secret)
-        instance = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port,
+        reader.add_middleware(DesktopSession, port=port, secret=secret)
+        instance = uvicorn.Server(uvicorn.Config(reader, host="127.0.0.1", port=port,
                                                 log_level="error", access_log=False))
         worker = threading.Thread(target=instance.run, kwargs={"sockets": [sock]}, daemon=True)
         worker.start()

@@ -58,9 +58,7 @@ class Synthetic:
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "DATA", tmp_path)
-    monkeypatch.setattr(server, "library", {})
-    monkeypatch.setattr(server, "LunaClient", Synthetic)
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(tmp_path), cloud_factory=Synthetic))
     monkeypatch.setattr(Synthetic, "calls", [])
     monkeypatch.setattr(Synthetic, "error", None)
     return tmp_path
@@ -182,7 +180,7 @@ def test_credential_privacy_and_restart(setup):
         assert http.get("/api/openai").json()["connected"]
         assert not Synthetic.calls
         http.post("/api/openai",json={"action":"forget"}).raise_for_status()
-        assert not server.key_path().exists()
+        assert not (setup / ".openai.dpapi").exists()
     with app() as http:
         assert not http.get("/api/openai").json()["connected"]
 

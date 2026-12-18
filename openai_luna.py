@@ -7,7 +7,7 @@ import json
 import time
 
 
-MODEL = "gpt-6-luna"
+from translation_contracts import CLOUD_ENGINE as MODEL
 
 
 def _format(ids):
@@ -144,7 +144,7 @@ class LunaClient:
             ["check"],
         )
 
-    def request(self, instructions: str, payload: dict, ids: list[str]) -> dict[str, str]:
+    def request(self, instructions: str, payload: dict[str, object], ids: list[str]) -> dict[str, str]:
         if not ids or not all(isinstance(i, str) and i.strip() for i in ids) or len(set(ids)) != len(ids):
             raise LunaError("bad_request")
         body = json.dumps({

@@ -1,29 +1,19 @@
 """The PDF executor is single-threaded. Never share a MuPDF object with another thread."""
 from __future__ import annotations
-import json
 import math
 import re
 from pathlib import Path
+from typing import cast
 
 import pymupdf as pdf
 import layout
 import chart_labels
 import comparison_marks
+from book_library import PageDraft, PageRecord, PdfBlock, Section
 from medical_quality import check_translation
+from storage_json import get_json as get_json, write_json as write_json
 
 LAYOUT_VERSION = 2
-
-
-def get_json(path, default=None):
-    if not path.is_file():
-        return default
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def write_json(path, value):
-    temp = path.with_suffix(".part")
-    temp.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    temp.replace(path)
 
 
 def inspect(path):
@@ -44,11 +34,11 @@ def inspect(path):
         return dict(pages=len(doc), toc=toc)
 
 
-def extract(folder, number):
+def extract(folder: Path, number: int) -> list[PdfBlock]:
     with pdf.open(folder / "source.pdf") as doc:
         page = doc[number-1]
         blocks = layout.extract(page)
-        return blocks + chart_labels.supplement(page, blocks)
+        return cast(list[PdfBlock], blocks + chart_labels.supplement(page, blocks))
 
 
 def visible_area(page):
@@ -102,7 +92,8 @@ def _content(page, record):
     return comparison_marks.recover(page, record["blocks"], record["vi"], record.get("edited", ()))
 
 
-def assess(folder, number, record):
+def assess(folder: Path, number: int, draft: PageDraft) -> PageRecord:
+    record = cast(PageRecord, draft)
     with pdf.open(folder / "source.pdf") as doc:
         page = doc[number - 1]
         blocks, vi = _content(page, record)
@@ -122,7 +113,7 @@ def assess(folder, number, record):
         return record
 
 
-def inferred_headings(blocks, values):
+def inferred_headings(blocks: list[PdfBlock], values: list[str]) -> list[Section]:
     """Offer navigable headings for books without a PDF outline."""
     from statistics import median
     sizes = [b["size"] for b in blocks if len(b["text"]) > 75]
@@ -132,11 +123,11 @@ def inferred_headings(blocks, values):
     headings = []
     for b, title in zip(blocks, values):
         ratio = b["size"]/normal
-        if (b["angle"] or b["ocr"] or not 4 <= len(b["text"]) <= 115
+        if (b["angle"] or b.get("ocr") or not 4 <= len(b["text"]) <= 115
                 or b["text"].endswith((".", ":", ",")) or b["text"] == "OUTLINE"):
             continue
         if ratio >= 1.45 or (ratio >= 1.045 and (b["flags"] & 16)):
-            headings.append([1 if ratio >= 1.25 else 2, title])
+            headings.append((1 if ratio >= 1.25 else 2, title))
     return headings
 
 

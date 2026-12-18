@@ -36,8 +36,7 @@ def test_untranslated_clause():
 
 
 def test_custom_glossary_and_memory_survive_refresh(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "DATA", tmp_path)
-    monkeypatch.setattr(server, "library", {})
+    monkeypatch.setattr(server, "app", server.create_app(server.Settings(tmp_path)))
     with pdf.open() as doc:
         pg=doc.new_page()
         pg.insert_text((50,50),"Stroke volume")

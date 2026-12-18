@@ -8,6 +8,14 @@ import tempfile
 
 
 _FILES = (
+    "app_config.py",
+    "app_runtime.py",
+    "book_library.py",
+    "storage_json.py",
+    "terminology.py",
+    "translation_contracts.py",
+    "translation_providers.py",
+    "translation_workflow.py",
     "server.py",
     "book_backup.py",
     "pages.py",

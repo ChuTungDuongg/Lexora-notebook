@@ -12,17 +12,16 @@ from test_medical_pipeline import Synthetic, make_pdf
 import server
 
 with tempfile.TemporaryDirectory() as temp:
-    server.DATA = Path(temp) / 'private'
-    server.LunaClient = Synthetic
+    settings = server.Settings(Path(temp) / 'private')
+    reader = server.create_app(settings, cloud_factory=Synthetic)
     data = make_pdf()
     key = secrets.token_hex(32)
     secret = secrets.token_hex(32)
-    server.last_seen = time.monotonic()
     with closing(socket.socket()) as s:
         s.bind(('127.0.0.1',0))
         port = s.getsockname()[1]
-        server.app.add_middleware(DesktopSession,port=port,secret=secret)
-        app = uvicorn.Server(uvicorn.Config(server.app,host='127.0.0.1',port=port,log_level='error',access_log=False))
+        reader.add_middleware(DesktopSession,port=port,secret=secret)
+        app = uvicorn.Server(uvicorn.Config(reader,host='127.0.0.1',port=port,log_level='error',access_log=False))
         worker = threading.Thread(target=app.run,kwargs={'sockets':[s]},daemon=True)
         worker.start()
         for _ in range(60):
@@ -96,7 +95,7 @@ with tempfile.TemporaryDirectory() as temp:
                 view.locator("#rememberKey").uncheck()
                 view.locator('.apiSettings .primary').click()
                 view.wait_for_selector('#translateLuna')
-                assert not server.key_path().exists()
+                assert not settings.key_path.exists()
                 view.locator('#translateLuna').click()
                 until("isCloud(doc) && lastStatus.done===2")
                 view.locator('#next').click()
