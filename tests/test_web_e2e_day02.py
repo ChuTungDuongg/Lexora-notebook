@@ -68,7 +68,7 @@ def test_UI_01_landing(page: Page) -> None:
     expect(page.locator("canvas")).to_be_visible()
     assert page.locator("canvas").evaluate("c => c.width > 0 && c.height > 0")
     emblems = page.get_by_role("tablist", name="Chọn biểu tượng khoa học để biến hình hạt mực")
-    expect(emblems.get_by_role("tab")).to_have_count(20)
+    expect(emblems.get_by_role("tab")).to_have_count(22)
     emblems.get_by_role("tab", name="Vật lý", exact=True).click()
     expect(emblems.get_by_role("tab", name="Vật lý", exact=True)).to_have_attribute(
         "aria-selected", "true"

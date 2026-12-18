@@ -24,40 +24,13 @@ export interface ScienceForm {
 }
 
 export const SCIENCE_FORMS: ScienceForm[] = [
+  // Row 1 — Khoa học Tự nhiên & Công nghệ lõi (11 ngành)
   {
     id: "dna",
     shortLabel: "Sinh học",
     label: "Xoắn kép DNA",
     field: "Sinh học phân tử",
     samplePair: "Base pair ↔ Cặp bazơ nitơ",
-  },
-  {
-    id: "binary",
-    shortLabel: "Tin học",
-    label: "Mạng nơ-ron đa tầng",
-    field: "Khoa học máy tính & AI",
-    samplePair: "Attention weight ↔ Trọng số chú ý",
-  },
-  {
-    id: "gear",
-    shortLabel: "Cơ khí",
-    label: "Hệ bánh răng cơ khí",
-    field: "Kỹ thuật cơ khí",
-    samplePair: "Torque load ↔ Tải mô-men xoắn",
-  },
-  {
-    id: "book",
-    shortLabel: "Nhân văn",
-    label: "Sách mở & Bút lông ngỗng",
-    field: "Khoa học xã hội & Nhân văn",
-    samplePair: "Primary source ↔ Tư liệu gốc",
-  },
-  {
-    id: "telescope",
-    shortLabel: "Thiên văn",
-    label: "Kính thiên văn",
-    field: "Thiên văn học",
-    samplePair: "Redshift ↔ Dịch chuyển đỏ",
   },
   {
     id: "microscope",
@@ -67,32 +40,11 @@ export const SCIENCE_FORMS: ScienceForm[] = [
     samplePair: "Biopsy margin ↔ Bờ diện sinh thiết",
   },
   {
-    id: "microchip",
-    shortLabel: "Điện tử",
-    label: "Vi mạch điện tử",
-    field: "Điện tử & Bán dẫn",
-    samplePair: "Gate leakage ↔ Dòng rò cổng",
-  },
-  {
-    id: "architecture",
-    shortLabel: "Xây dựng",
-    label: "Cầu dây văng & Công trình",
-    field: "Kỹ thuật xây dựng",
-    samplePair: "Tensile truss ↔ Giàn chịu kéo",
-  },
-  {
-    id: "automotive",
-    shortLabel: "Ô tô",
-    label: "Khí động học ô tô",
-    field: "Kỹ thuật ô tô",
-    samplePair: "Drag coefficient ↔ Hệ số cản khí động",
-  },
-  {
-    id: "atom",
-    shortLabel: "Vật lý",
-    label: "Mô hình nguyên tử",
-    field: "Vật lý lượng tử",
-    samplePair: "Wavelength ↔ Bước sóng (nm)",
+    id: "botany",
+    shortLabel: "Thực vật",
+    label: "Cành lá thực vật",
+    field: "Thực vật học & Sinh thái",
+    samplePair: "Chlorophyll ↔ Diệp lục tố",
   },
   {
     id: "chemistry",
@@ -102,6 +54,27 @@ export const SCIENCE_FORMS: ScienceForm[] = [
     samplePair: "Aromatic ring ↔ Vòng thơm cộng hưởng",
   },
   {
+    id: "math",
+    shortLabel: "Toán học",
+    label: "Tích phân & Đường cong hàm số",
+    field: "Toán học & Giải tích",
+    samplePair: "Eigenvalue ↔ Giá trị riêng",
+  },
+  {
+    id: "atom",
+    shortLabel: "Vật lý",
+    label: "Mô hình nguyên tử",
+    field: "Vật lý lượng tử",
+    samplePair: "Wavelength ↔ Bước sóng (nm)",
+  },
+  {
+    id: "telescope",
+    shortLabel: "Thiên văn",
+    label: "Kính thiên văn",
+    field: "Thiên văn học",
+    samplePair: "Redshift ↔ Dịch chuyển đỏ",
+  },
+  {
     id: "spacecraft",
     shortLabel: "Hàng không",
     label: "Vệ tinh quỹ đạo & Pin mặt trời",
@@ -109,18 +82,40 @@ export const SCIENCE_FORMS: ScienceForm[] = [
     samplePair: "Orbital apogee ↔ Điểm viễn địa quỹ đạo",
   },
   {
-    id: "botany",
-    shortLabel: "Thực vật",
-    label: "Cành lá thực vật",
-    field: "Thực vật học & Sinh thái",
-    samplePair: "Chlorophyll ↔ Diệp lục tố",
+    id: "binary",
+    shortLabel: "Tin học",
+    label: "Mạng nơ-ron đa tầng",
+    field: "Khoa học máy tính & AI",
+    samplePair: "Attention weight ↔ Trọng số chú ý",
   },
   {
-    id: "law",
-    shortLabel: "Luật học",
-    label: "Cán cân công lý",
-    field: "Luật học & Pháp lý",
-    samplePair: "Due process ↔ Thủ tục tố tụng hợp pháp",
+    id: "microchip",
+    shortLabel: "Điện tử",
+    label: "Vi mạch điện tử",
+    field: "Điện tử & Bán dẫn",
+    samplePair: "Gate leakage ↔ Dòng rò cổng",
+  },
+  {
+    id: "gear",
+    shortLabel: "Cơ khí",
+    label: "Hệ bánh răng cơ khí",
+    field: "Kỹ thuật cơ khí",
+    samplePair: "Torque load ↔ Tải mô-men xoắn",
+  },
+  // Row 2 — Kỹ thuật ứng dụng, Kinh tế, Pháp lý, Xã hội & Nhân văn (11 ngành)
+  {
+    id: "automotive",
+    shortLabel: "Ô tô",
+    label: "Khí động học ô tô",
+    field: "Kỹ thuật ô tô",
+    samplePair: "Drag coefficient ↔ Hệ số cản khí động",
+  },
+  {
+    id: "architecture",
+    shortLabel: "Xây dựng",
+    label: "Cầu dây văng & Công trình",
+    field: "Kỹ thuật xây dựng",
+    samplePair: "Tensile truss ↔ Giàn chịu kéo",
   },
   {
     id: "economics",
@@ -130,18 +125,11 @@ export const SCIENCE_FORMS: ScienceForm[] = [
     samplePair: "Capital flow ↔ Dòng luân chuyển vốn",
   },
   {
-    id: "music",
-    shortLabel: "Nghệ thuật",
-    label: "Đàn Violin & Vĩ cầm",
-    field: "Âm nhạc & Nghệ thuật",
-    samplePair: "Harmonic overtone ↔ Bội âm hài",
-  },
-  {
-    id: "military",
-    shortLabel: "Quân sự",
-    label: "Bản đồ tác chiến đột phá",
-    field: "Khoa học quân sự",
-    samplePair: "Deep envelopment ↔ Đột phá vu hồi chiến dịch",
+    id: "law",
+    shortLabel: "Luật học",
+    label: "Cán cân công lý",
+    field: "Luật học & Pháp lý",
+    samplePair: "Due process ↔ Thủ tục tố tụng hợp pháp",
   },
   {
     id: "criminology",
@@ -149,6 +137,13 @@ export const SCIENCE_FORMS: ScienceForm[] = [
     label: "Vân tay & Kính lúp pháp y",
     field: "Tội phạm học & Pháp y",
     samplePair: "Forensic trace ↔ Dấu vết pháp y",
+  },
+  {
+    id: "military",
+    shortLabel: "Quân sự",
+    label: "Bản đồ tác chiến đột phá",
+    field: "Khoa học quân sự",
+    samplePair: "Deep envelopment ↔ Đột phá vu hồi chiến dịch",
   },
   {
     id: "psychology",
@@ -163,6 +158,27 @@ export const SCIENCE_FORMS: ScienceForm[] = [
     label: "Tháp phát sóng & Truyền thông",
     field: "Báo chí & Truyền thông",
     samplePair: "Fact-check ↔ Kiểm chứng sự kiện",
+  },
+  {
+    id: "history",
+    shortLabel: "Lịch sử",
+    label: "Đồng hồ cát & Dòng thời gian",
+    field: "Lịch sử & Khảo cổ học",
+    samplePair: "Chronicle ↔ Biên niên sử",
+  },
+  {
+    id: "book",
+    shortLabel: "Nhân văn",
+    label: "Sách mở & Bút lông ngỗng",
+    field: "Khoa học xã hội & Nhân văn",
+    samplePair: "Primary source ↔ Tư liệu gốc",
+  },
+  {
+    id: "music",
+    shortLabel: "Nghệ thuật",
+    label: "Đàn Violin & Vĩ cầm",
+    field: "Âm nhạc & Nghệ thuật",
+    samplePair: "Harmonic overtone ↔ Bội âm hài",
   },
 ];
 
@@ -1488,6 +1504,130 @@ function sampleJournalism(rng: () => number): CloudPoint[] {
   return pts;
 }
 
+/* 21. MATHEMATICS — Crisp Cartesian Axes + Bold Integral (∫) & Pi (π) + Live Harmonic Wave!
+   part=0: Cartesian coordinate axes, tick marks, crisp Sigma/Pi crest & geometric frame
+   part=1: Bold central Integral symbol (∫) & Pi (π) mathematical typography
+   part=2: Live oscillating harmonic sine wave f(x)=sin(x) & Riemann vertical area slices!
+*/
+function sampleMath(rng: () => number): CloudPoint[] {
+  const pts: CloudPoint[] = [];
+
+  // part=0: Crisp Cartesian axes with arrowheads & graduation ticks
+  pushSegment(pts, -0.84, 0.12, 0.84, 0.12, 130, 0.006, rng, 0.62, 0); // X-axis
+  pushSegment(pts, 0.84, 0.12, 0.76, 0.07, 14, 0.005, rng, 0.75, 0);
+  pushSegment(pts, 0.84, 0.12, 0.76, 0.17, 14, 0.005, rng, 0.75, 0);
+  pushSegment(pts, -0.32, -0.74, -0.32, 0.76, 120, 0.006, rng, 0.62, 0); // Y-axis
+  pushSegment(pts, -0.32, -0.74, -0.37, -0.66, 14, 0.005, rng, 0.75, 0);
+  pushSegment(pts, -0.32, -0.74, -0.27, -0.66, 14, 0.005, rng, 0.75, 0);
+
+  // part=1: Iconic bold Pi (π) on upper-left quadrant + tall graceful Integral (∫) on right!
+  // Crisp Pi (π) around (-0.58, -0.36)
+  pushQuad(pts, -0.78, -0.56, -0.58, -0.62, -0.38, -0.56, 52, 0.007, rng, 0.96, 1); // Top bar
+  pushSegment(pts, -0.67, -0.56, -0.7, -0.18, 48, 0.007, rng, 0.94, 1); // Left leg
+  pushQuad(pts, -0.5, -0.56, -0.5, -0.24, -0.42, -0.18, 50, 0.007, rng, 0.94, 1); // Right curved leg
+
+  // Graceful tall Integral (∫) centered around (0.62, -0.34)
+  pushQuad(pts, 0.74, -0.68, 0.63, -0.74, 0.61, -0.5, 44, 0.006, rng, 0.98, 1); // Upper hook
+  pushSegment(pts, 0.61, -0.5, 0.57, -0.14, 52, 0.007, rng, 0.98, 1); // Spine
+  pushQuad(pts, 0.57, -0.14, 0.55, 0.06, 0.44, 0.0, 44, 0.006, rng, 0.98, 1); // Lower hook
+
+  // part=2: Live harmonic sine curve f(x) = A*sin(kx) + Riemann integration vertical bars!
+  for (let i = 0; i < 260; i += 1) {
+    const t = i / 259;
+    const x = -0.8 + t * 1.6;
+    const y = 0.12 - Math.sin((x + 0.32) * 3.4) * 0.42;
+    pts.push({
+      x,
+      y,
+      z: Math.cos((x + 0.32) * 3.4) * 0.18,
+      accent: 0.95,
+      part: 2,
+      param: x,
+    });
+  }
+  // Vertical Riemann sum bars under the wave
+  for (let b = 0; b < 9; b += 1) {
+    const bx = -0.68 + b * 0.17;
+    const by = 0.12 - Math.sin((bx + 0.32) * 3.4) * 0.42;
+    pushSegment(pts, bx, 0.12, bx, by, 18, 0.005, rng, 0.58, 2);
+  }
+  return pts;
+}
+
+/* 22. HISTORY & ARCHAEOLOGY — Razor-Sharp Classical Hourglass with Flowing Sand Grains!
+   part=0: Ornate top & bottom wooden frames, twin side pillars & sculpted double glass bulbs
+   part=1: Upper sand cone & lower accumulating sand mound
+   part=2: Continuous falling stream of glowing ink sand grains pouring through the waist!
+*/
+function sampleHistory(rng: () => number): CloudPoint[] {
+  const pts: CloudPoint[] = [];
+
+  // part=0: Top & bottom ornate pedestal caps + 2 thin vertical side columns
+  for (const sy of [-0.74, 0.74]) {
+    const inner = sy < 0 ? sy + 0.08 : sy - 0.08;
+    pushSegment(pts, -0.5, sy, 0.5, sy, 86, 0.006, rng, 0.95, 0);
+    pushSegment(pts, -0.46, inner, 0.46, inner, 76, 0.006, rng, 0.85, 0);
+    pushSegment(pts, -0.5, sy, -0.46, inner, 12, 0.005, rng, 0.85, 0);
+    pushSegment(pts, 0.5, sy, 0.46, inner, 12, 0.005, rng, 0.85, 0);
+  }
+  // Vertical structural frame rods flanking the glass bulbs
+  pushSegment(pts, -0.42, -0.66, -0.42, 0.66, 94, 0.006, rng, 0.65, 0);
+  pushSegment(pts, 0.42, -0.66, 0.42, 0.66, 94, 0.006, rng, 0.65, 0);
+
+  // Sculpted hourglass glass bulbs converging gracefully to narrow waist at (0, 0)
+  for (const dir of [-1, 1]) {
+    // Upper bulb curve (-0.66 -> 0)
+    pushQuad(pts, dir * 0.34, -0.66, dir * 0.34, -0.22, dir * 0.045, 0, 96, 0.006, rng, 0.92, 0);
+    // Lower bulb curve (0 -> 0.66)
+    pushQuad(pts, dir * 0.045, 0, dir * 0.34, 0.22, dir * 0.34, 0.66, 96, 0.006, rng, 0.92, 0);
+  }
+
+  // part=1: Upper remaining sand inverted cone & lower growing sand pyramid
+  pushSegment(pts, -0.24, -0.36, 0.24, -0.36, 42, 0.006, rng, 0.9, 1);
+  for (let i = 0; i < 120; i += 1) {
+    const f = rng();
+    const y = -0.35 + f * 0.32;
+    const halfW = (1 - f) * 0.23;
+    pts.push({
+      x: (rng() - 0.5) * halfW * 2,
+      y,
+      z: (rng() - 0.5) * 0.12,
+      accent: 0.78,
+      part: 1,
+      param: f,
+    });
+  }
+  // Lower mound cone
+  pushQuad(pts, -0.3, 0.65, 0, 0.28, 0.3, 0.65, 58, 0.006, rng, 0.94, 1);
+  for (let i = 0; i < 150; i += 1) {
+    const f = rng();
+    const y = 0.36 + f * 0.28;
+    const halfW = f * 0.29;
+    pts.push({
+      x: (rng() - 0.5) * halfW * 2,
+      y,
+      z: (rng() - 0.5) * 0.12,
+      accent: 0.85,
+      part: 1,
+      param: f,
+    });
+  }
+
+  // part=2: Continuous falling stream of luminous sand grains from waist (0, 0) to mound (0, 0.44)
+  for (let i = 0; i < 64; i += 1) {
+    const t = i / 63;
+    pts.push({
+      x: (rng() - 0.5) * 0.028,
+      y: t * 0.44,
+      z: (rng() - 0.5) * 0.06,
+      accent: 1,
+      part: 2,
+      param: t,
+    });
+  }
+  return pts;
+}
+
 const SAMPLERS: Record<string, (rng: () => number) => CloudPoint[]> = {
   dna: sampleDna,
   binary: sampleBinary,
@@ -1509,6 +1649,8 @@ const SAMPLERS: Record<string, (rng: () => number) => CloudPoint[]> = {
   criminology: sampleCriminology,
   psychology: samplePsychology,
   journalism: sampleJournalism,
+  math: sampleMath,
+  history: sampleHistory,
 };
 
 export function buildAllScienceClouds(particleCount: number): Record<string, CloudPoint[]> {

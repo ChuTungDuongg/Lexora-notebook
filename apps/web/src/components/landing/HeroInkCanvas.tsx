@@ -160,6 +160,18 @@ const FORM_EN_COPY: Record<
     field: "Journalism & Media",
     samplePair: "Fact-check ↔ Kiểm chứng sự kiện",
   },
+  math: {
+    shortLabel: "Math",
+    label: "Calculus & Harmonic Wave",
+    field: "Mathematics & Analysis",
+    samplePair: "Eigenvalue ↔ Giá trị riêng",
+  },
+  history: {
+    shortLabel: "History",
+    label: "Hourglass & Timeline",
+    field: "History & Archaeology",
+    samplePair: "Chronicle ↔ Biên niên sử",
+  },
 };
 
 function inkColorFor(
@@ -442,6 +454,8 @@ export function HeroInkCanvas() {
         "journalism",
         "music",
         "spacecraft",
+        "math",
+        "history",
       ]);
       const yaw = articulatedSet.has(formId)
         ? Math.sin(frameTime * 0.58) * 0.36
@@ -709,6 +723,27 @@ export function HeroInkCanvas() {
               const wave = Math.sin(dist * 15 - frameTime * 5.2);
               kineticSpark = wave > 0.2 ? (wave - 0.2) * 1.35 : 0.18;
             }
+          } else if (formId === "math") {
+            // Live oscillating harmonic sine wave f(x, t) flowing smoothly along the X-axis!
+            if (target.part === 2) {
+              const phase = (target.param + 0.32) * 3.4 - frameTime * 2.2;
+              const liveY = 0.12 - Math.sin(phase) * 0.42;
+              const origY = 0.12 - Math.sin((target.param + 0.32) * 3.4) * 0.42;
+              ny += (liveY - origY) * 0.65;
+              const crest = Math.cos(phase);
+              kineticSpark = crest > 0.35 ? (crest - 0.35) * 1.35 : 0.25;
+            } else if (target.part === 1) {
+              kineticSpark = 0.55;
+            }
+          } else if (formId === "history") {
+            // Continuous stream of luminous sand grains falling through the hourglass waist!
+            if (target.part === 2) {
+              const fall = (target.param + frameTime * 0.95) % 1;
+              ny = fall * 0.44;
+              kineticSpark = 0.95;
+            } else if (target.part === 1) {
+              kineticSpark = 0.3 + Math.sin(frameTime * 2.4 + target.param * 5) * 0.25;
+            }
           }
 
           // Smooth 3D turntable camera projection.
@@ -901,9 +936,9 @@ export function HeroInkCanvas() {
           </button>
         </div>
 
-        {/* Interactive 20-Discipline Bar: EXACTLY 2 equal rows x 10 equal columns on desktop */}
+        {/* Interactive 22-Discipline Bar: EXACTLY 2 equal rows x 11 equal columns on desktop */}
         <div
-          className="pointer-events-auto grid grid-cols-4 gap-0.5 rounded-2xl border border-border/80 bg-surface/90 p-1.5 backdrop-blur-md sm:grid-cols-5 lg:grid-cols-10"
+          className="pointer-events-auto grid grid-cols-4 gap-0.5 rounded-2xl border border-border/80 bg-surface/90 p-1.5 backdrop-blur-md sm:grid-cols-6 lg:grid-cols-11"
           role="tablist"
           aria-label={
             locale === "vi"
