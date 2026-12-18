@@ -48,9 +48,9 @@ const FORM_EN_COPY: Record<
   },
   binary: {
     shortLabel: "Comp Sci",
-    label: "Binary Stream 01010101",
-    field: "Computer Science",
-    samplePair: "Recall@5 ↔ Độ bao phủ truy xuất",
+    label: "Multi-Layer Neural Network",
+    field: "Computer Science & AI",
+    samplePair: "Attention weight ↔ Trọng số chú ý",
   },
   gear: {
     shortLabel: "Mechanical",
@@ -60,7 +60,7 @@ const FORM_EN_COPY: Record<
   },
   book: {
     shortLabel: "Humanities",
-    label: "Turning Book Pages",
+    label: "Open Book & Quill Pen",
     field: "Humanities & Social Sciences",
     samplePair: "Primary source ↔ Tư liệu gốc",
   },
@@ -132,7 +132,7 @@ const FORM_EN_COPY: Record<
   },
   music: {
     shortLabel: "Arts",
-    label: "Musical Notes & Harmonics",
+    label: "Classical Violin & Bow",
     field: "Music & Performing Arts",
     samplePair: "Harmonic overtone ↔ Bội âm hài",
   },
@@ -442,6 +442,7 @@ export function HeroInkCanvas() {
         "criminology",
         "psychology",
         "journalism",
+        "music",
       ]);
       const yaw = articulatedSet.has(formId)
         ? Math.sin(frameTime * 0.58) * 0.36
@@ -508,7 +509,7 @@ export function HeroInkCanvas() {
               [nx, ny] = rotateAround(nx, ny, 0.5, 0.42, -gearAngleMain * (14 / 7));
             }
           } else if (formId === "book") {
-            // Page turning smoothly 180 deg across the central spine!
+            // Page turning smoothly 180 deg across the central spine + writing quill pen!
             if (target.part === 1) {
               const r = nx; // distance from spine (x=0)
               nx = r * cosPage;
@@ -519,6 +520,15 @@ export function HeroInkCanvas() {
               const lift = (frameTime * 0.26 + target.param) % 1;
               ny -= lift * 0.18;
               kineticSpark = 0.6;
+            } else if (target.part === 3) {
+              // Calligraphic quill gently writing rhythmic strokes over the right page!
+              const writeX = Math.sin(frameTime * 2.6) * 0.07;
+              const writeY = Math.sin(frameTime * 5.2) * 0.025;
+              const tilt = Math.sin(frameTime * 2.6) * 0.08;
+              [nx, ny] = rotateAround(nx, ny, 0.34, -0.02, tilt);
+              nx += writeX;
+              ny += writeY;
+              kineticSpark = 0.45;
             }
           } else if (formId === "telescope") {
             // Optical barrel pivots & scans sky on fixed equatorial tripod!
@@ -588,9 +598,20 @@ export function HeroInkCanvas() {
             }
             [nx, ny] = rotateAround(nx, ny, 0, 0, bank);
           } else if (formId === "binary") {
-            // Flowing vertical matrix pulse wave across the 01010101 bits.
-            const wave = Math.sin(ny * 5.2 - frameTime * 4 + nx * 2.2);
-            kineticSpark = wave > 0.58 ? (wave - 0.58) * 1.6 : 0;
+            // Forward-propagation signal wave sweeping Input -> Hidden 1 -> Hidden 2 -> Output!
+            const wavePos = (frameTime * 0.58) % 1.4 - 0.2;
+            const dist = Math.abs(target.param - wavePos);
+            if (dist < 0.22) {
+              const intensity = 1 - dist / 0.22;
+              kineticSpark = target.part === 0 ? intensity * 1.35 : intensity * 0.95;
+              if (target.part === 0) {
+                const swell = 1 + intensity * 0.03;
+                nx *= swell;
+                ny *= swell;
+              }
+            } else if (target.part === 0) {
+              kineticSpark = 0.25;
+            }
           } else if (formId === "microchip") {
             // Radial clock pulses zipping from silicon core out through all 36 pins!
             const distCore = Math.hypot(nx, ny);
@@ -629,14 +650,17 @@ export function HeroInkCanvas() {
               kineticSpark = sweep > 0.45 ? (sweep - 0.45) * 1.5 : 0.25;
             }
           } else if (formId === "music") {
-            // Harmonic soundwaves pulsing outward + gentle musical bounce!
+            // Violin bow smoothly gliding back & forth across strings + resonating soundwaves!
             if (target.part === 1) {
-              const beat = 1 + Math.sin(frameTime * 4.2 - Math.abs(nx) * 3) * 0.09;
+              const stroke = Math.sin(frameTime * 2.2) * 0.24;
+              nx += stroke * 0.94;
+              ny += stroke * 0.26;
+              kineticSpark = 0.65;
+            } else if (target.part === 2) {
+              const beat = 1 + Math.sin(frameTime * 4.4 - Math.abs(nx) * 3) * 0.09;
               nx *= beat;
               ny *= beat;
-              kineticSpark = 0.6;
-            } else {
-              ny += Math.sin(frameTime * 2.4 + nx * 2) * 0.025;
+              kineticSpark = 0.72;
             }
           } else if (formId === "military") {
             // Blitzkrieg breakthrough spearhead & pincer arrows surging dynamically forward!

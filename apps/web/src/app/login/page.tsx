@@ -188,7 +188,7 @@ function LoginContent() {
                     ? "border-danger/30 bg-danger-bg text-danger"
                     : banner.tone === "warning"
                       ? "border-warning/30 bg-warning-bg text-warning"
-                      : "border-primary/25 bg-info-bg text-primary"
+                      : "border-info/30 bg-info-bg text-info"
                 }`}
               >
                 {banner.tone === "info" ? (

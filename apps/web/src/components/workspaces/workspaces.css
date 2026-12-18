@@ -15,3 +15,11 @@
 @media(max-width:720px){.lx-grants-grid,.lx-release-grid{grid-template-columns:1fr}}
 
 .lx-table-wrap .lx-button{min-width:152px}
+
+.lx-avatar{color:var(--color-on-accent)}
+.lx-hero .lx-badge{background:rgba(255,255,255,.18);color:#ffffff}
+[data-theme="dark"] .lx-badge,[data-theme="dark"] .lx-secondary,[data-theme="dark"] .lx-sidebar nav button[aria-current=page],[data-theme="dark"] .lx-mark,[data-theme="dark"] .lx-document-icon{color:#5eead4}
+[data-theme="dark"] .lx-badge-warning{color:var(--color-warning)}
+[data-theme="dark"] .lx-badge-danger{color:var(--color-danger)}
+[data-theme="dark"] .lx-badge-muted{color:var(--color-ink-secondary)}
+[data-theme="dark"] .lx-hero .lx-badge{background:rgba(255,255,255,.18);color:#ffffff}

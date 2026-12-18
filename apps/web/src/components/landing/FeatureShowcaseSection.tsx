@@ -204,6 +204,7 @@ export function FeatureShowcaseSection() {
           const Icon = card.icon;
           const isDarkSurface =
             card.variant === "dark" || card.variant === "primary";
+          const isAccentSurface = card.variant === "accent";
           return (
             <article
               key={card.number}
@@ -213,7 +214,11 @@ export function FeatureShowcaseSection() {
                 <div className="flex items-center justify-between">
                   <span
                     className={`font-mono text-xs font-medium ${
-                      isDarkSurface ? "text-white/70" : "text-ink-muted"
+                      isDarkSurface
+                        ? "text-white/75"
+                        : isAccentSurface
+                          ? "text-on-accent/70"
+                          : "text-ink-muted"
                     }`}
                   >
                     {card.number}
@@ -222,7 +227,9 @@ export function FeatureShowcaseSection() {
                     className={`inline-flex h-9 w-9 items-center justify-center rounded-full ${
                       isDarkSurface
                         ? "bg-white/12 text-white"
-                        : "bg-ink/6 text-primary"
+                        : isAccentSurface
+                          ? "bg-on-accent/10 text-on-accent"
+                          : "bg-primary-soft text-primary"
                     }`}
                   >
                     <Icon className="h-4 w-4" aria-hidden="true" />
@@ -233,7 +240,11 @@ export function FeatureShowcaseSection() {
                 </h3>
                 <p
                   className={`mt-3 text-sm leading-relaxed ${
-                    isDarkSurface ? "text-white/80" : "text-ink-secondary"
+                    isDarkSurface
+                      ? "text-white/85"
+                      : isAccentSurface
+                        ? "text-on-accent/80"
+                        : "text-ink-secondary"
                   }`}
                 >
                   {card.summary[locale]}
@@ -245,7 +256,9 @@ export function FeatureShowcaseSection() {
                   className={`divide-y text-xs ${
                     isDarkSurface
                       ? "divide-white/15 text-white/85"
-                      : "divide-ink/10 text-ink-secondary"
+                      : isAccentSurface
+                        ? "divide-on-accent/15 text-on-accent/85"
+                        : "divide-border text-ink-secondary"
                   }`}
                 >
                   {card.bullets[locale].map((bullet) => (
@@ -255,7 +268,7 @@ export function FeatureShowcaseSection() {
                     >
                       <span>{bullet}</span>
                       <ArrowUpRight
-                        className="h-3.5 w-3.5 shrink-0 opacity-65"
+                        className="h-3.5 w-3.5 shrink-0 opacity-70"
                         aria-hidden="true"
                       />
                     </li>
@@ -275,7 +288,9 @@ export function FeatureShowcaseSection() {
                     className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
                       isDarkSurface
                         ? "border-white/30 text-white hover:bg-white/15"
-                        : "border-ink/20 text-ink hover:bg-ink/8"
+                        : isAccentSurface
+                          ? "border-on-accent/30 text-on-accent hover:bg-on-accent/10"
+                          : "border-border-strong text-ink hover:bg-canvas"
                     }`}
                   >
                     <ArrowUpRight className="h-4 w-4" aria-hidden="true" />

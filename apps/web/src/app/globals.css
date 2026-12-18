@@ -84,3 +84,8 @@ body {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Ensure high WCAG contrast for accent text/icons in Dark Mode */
+[data-theme="dark"] .text-primary {
+  color: #5eead4;
+}

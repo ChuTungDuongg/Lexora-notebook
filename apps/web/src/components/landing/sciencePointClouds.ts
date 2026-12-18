@@ -34,9 +34,9 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "binary",
     shortLabel: "Tin học",
-    label: "Mã nhị phân 01010101",
-    field: "Khoa học máy tính",
-    samplePair: "Recall@5 ↔ Độ bao phủ truy xuất",
+    label: "Mạng nơ-ron đa tầng",
+    field: "Khoa học máy tính & AI",
+    samplePair: "Attention weight ↔ Trọng số chú ý",
   },
   {
     id: "gear",
@@ -48,7 +48,7 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "book",
     shortLabel: "Nhân văn",
-    label: "Trang sách đang lật",
+    label: "Sách mở & Bút lông ngỗng",
     field: "Khoa học xã hội & Nhân văn",
     samplePair: "Primary source ↔ Tư liệu gốc",
   },
@@ -132,7 +132,7 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "music",
     shortLabel: "Nghệ thuật",
-    label: "Khóa Sol & Sóng âm",
+    label: "Đàn Violin & Vĩ cầm",
     field: "Âm nhạc & Nghệ thuật",
     samplePair: "Harmonic overtone ↔ Bội âm hài",
   },
@@ -348,58 +348,87 @@ function sampleDna(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 2. BINARY 01010101 — High-density dual-row binary digits + circuit frame */
-function pushDigitZero(
-  pts: CloudPoint[],
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
-  rng: () => number,
-): void {
-  pushArc(pts, cx, cy, w * 0.48, h * 0.48, 0, Math.PI * 2, 110, 0.016, rng, 0.65, 0, 0);
-  pushArc(pts, cx, cy, w * 0.32, h * 0.35, 0, Math.PI * 2, 65, 0.015, rng, 0.82, 0, 0);
-  // Subtle diagonal slash inside 0 (programmer zero!)
-  pushSegment(pts, cx - w * 0.16, cy + h * 0.18, cx + w * 0.16, cy - h * 0.18, 22, 0.012, rng, 0.9, 1);
-}
-
-function pushDigitOne(
-  pts: CloudPoint[],
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
-  rng: () => number,
-): void {
-  pushSegment(pts, cx + 0.02, cy - h * 0.47, cx + 0.02, cy + h * 0.47, 88, 0.02, rng, 0.85, 0);
-  pushSegment(pts, cx - 0.03, cy - h * 0.44, cx - 0.03, cy + h * 0.47, 52, 0.016, rng, 0.6, 0);
-  pushSegment(pts, cx - w * 0.3, cy - h * 0.24, cx + 0.02, cy - h * 0.47, 30, 0.018, rng, 0.72, 0);
-  pushSegment(pts, cx - w * 0.32, cy + h * 0.47, cx + w * 0.35, cy + h * 0.47, 36, 0.018, rng, 0.65, 0);
-}
-
+/* 2. MULTI-LAYER NEURAL NETWORK GRAPH (Computer Science & AI) —
+   part=0: 4-layer volumetric neuron nodes (Input 3 -> Hidden 5 -> Hidden 5 -> Output 3)
+   part=1: Weighted synaptic edges connecting layers with live forward-propagation pulses!
+*/
 function sampleBinary(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  const rows = [
-    { bits: [0, 1, 0, 1], y: -0.35 },
-    { bits: [0, 1, 0, 1], y: 0.35 },
+  const layers: { x: number; ys: number[] }[] = [
+    { x: -0.74, ys: [-0.44, 0, 0.44] },
+    { x: -0.25, ys: [-0.64, -0.32, 0, 0.32, 0.64] },
+    { x: 0.25, ys: [-0.64, -0.32, 0, 0.32, 0.64] },
+    { x: 0.74, ys: [-0.44, 0, 0.44] },
   ];
-  const xs = [-0.63, -0.21, 0.21, 0.63];
-  for (const row of rows) {
-    row.bits.forEach((bit, idx) => {
-      if (bit === 0) {
-        pushDigitZero(pts, xs[idx], row.y, 0.31, 0.48, rng);
-      } else {
-        pushDigitOne(pts, xs[idx], row.y, 0.26, 0.48, rng);
+
+  // Build 3D neuron coordinates with gentle cylindrical depth curvature
+  const nodes: { x: number; y: number; z: number; layer: number }[][] = layers.map(
+    (layer, lIdx) =>
+      layer.ys.map((y, nIdx) => ({
+        x: layer.x,
+        y,
+        z: Math.sin((nIdx + lIdx * 1.3) * 1.4) * 0.24,
+        layer: lIdx,
+      })),
+  );
+
+  // part=1: Dense synaptic edges between adjacent layers (forward-propagation pathways)
+  for (let l = 0; l < nodes.length - 1; l += 1) {
+    const srcLayer = nodes[l];
+    const dstLayer = nodes[l + 1];
+    for (const a of srcLayer) {
+      for (const b of dstLayer) {
+        const edgeDots = 12;
+        for (let k = 1; k < edgeDots; k += 1) {
+          const t = k / edgeDots;
+          const x = a.x + (b.x - a.x) * t + (rng() - 0.5) * 0.01;
+          const y = a.y + (b.y - a.y) * t + (rng() - 0.5) * 0.01;
+          const z = a.z + (b.z - a.z) * t + (rng() - 0.5) * 0.02;
+          pts.push({
+            x,
+            y,
+            z,
+            accent: 0.42,
+            part: 1,
+            param: (x + 0.78) / 1.56,
+          });
+        }
       }
-    });
+    }
   }
-  // Bus divider & code brackets
-  pushSegment(pts, -0.82, 0, 0.82, 0, 74, 0.014, rng, 0.45, 1);
-  for (let i = 0; i < 9; i += 1) {
-    const bx = -0.76 + i * 0.19;
-    pushArc(pts, bx, 0, 0.022, 0.022, 0, Math.PI * 2, 10, 0.008, rng, 0.95, 0, 1);
+
+  // part=0: Luminous multi-ring stippled neuron nodes at each layer
+  for (const layerNodes of nodes) {
+    for (const node of layerNodes) {
+      // Outer neuron halo ring
+      for (let i = 0; i < 32; i += 1) {
+        const ang = (i / 32) * Math.PI * 2;
+        pts.push({
+          x: node.x + Math.cos(ang) * 0.088 + (rng() - 0.5) * 0.01,
+          y: node.y + Math.sin(ang) * 0.088 + (rng() - 0.5) * 0.01,
+          z: node.z + Math.sin(ang) * 0.04,
+          accent: 0.9,
+          part: 0,
+          param: (node.x + 0.78) / 1.56,
+        });
+      }
+      // Dense core nucleus inside each neuron
+      for (let i = 0; i < 18; i += 1) {
+        const ang = rng() * Math.PI * 2;
+        const rad = Math.sqrt(rng()) * 0.045;
+        pts.push({
+          x: node.x + Math.cos(ang) * rad,
+          y: node.y + Math.sin(ang) * rad,
+          z: node.z + (rng() - 0.5) * 0.05,
+          accent: 1,
+          part: 0,
+          param: (node.x + 0.78) / 1.56,
+        });
+      }
+    }
   }
-  return rotatePoints(pts, -0.06);
+
+  return pts;
 }
 
 /* 3. INTERLOCKING MECHANICAL GEARS — 3 meshing counter-rotating gears!
@@ -523,16 +552,35 @@ function sampleBook(rng: () => number): CloudPoint[] {
     pushQuad(pts, 0.11, ly, 0.38, ly - 0.04, 0.66, ly + 0.01, 26, 0.01, rng, 0.85, 1);
   }
   // part=2: Rising bilingual reading motes above the spine
-  for (let i = 0; i < 42; i += 1) {
+  for (let i = 0; i < 28; i += 1) {
     pts.push({
-      x: (rng() - 0.5) * 0.55,
-      y: -0.52 - rng() * 0.28,
-      z: (rng() - 0.5) * 0.25,
+      x: (rng() - 0.5) * 0.45,
+      y: -0.52 - rng() * 0.24,
+      z: (rng() - 0.5) * 0.2,
       accent: 0.92,
       part: 2,
       param: rng(),
     });
   }
+  // part=3: Graceful calligraphic quill feather pen writing above the right page!
+  // Nib rests near (0.34, -0.02), quill shaft arches up-right to (0.86, -0.78)
+  pushQuad(pts, 0.34, -0.02, 0.56, -0.44, 0.86, -0.78, 86, 0.012, rng, 0.96, 3);
+  // Sweeping upper feather vane contour
+  pushQuad(pts, 0.46, -0.22, 0.48, -0.64, 0.86, -0.78, 76, 0.014, rng, 0.88, 3);
+  // Sweeping lower feather vane contour with classic notch
+  pushQuad(pts, 0.48, -0.2, 0.78, -0.34, 0.86, -0.78, 76, 0.014, rng, 0.84, 3);
+  // Fine diagonal feather barbs along the quill plume
+  for (let b = 0; b < 7; b += 1) {
+    const t = 0.25 + b * 0.1;
+    const u = 1 - t;
+    const qx = u * u * 0.34 + 2 * u * t * 0.56 + t * t * 0.86;
+    const qy = u * u * -0.02 + 2 * u * t * -0.44 + t * t * -0.78;
+    const span = (1 - Math.abs(t - 0.6) * 1.6) * 0.16;
+    pushSegment(pts, qx, qy, qx - span * 0.8, qy - span * 0.9, 10, 0.008, rng, 0.78, 3);
+    pushSegment(pts, qx, qy, qx + span * 0.9, qy + span * 0.45, 10, 0.008, rng, 0.74, 3);
+  }
+  // Sharp ink nib tip
+  pushSegment(pts, 0.31, 0.04, 0.36, -0.06, 16, 0.008, rng, 1, 3);
   return pts;
 }
 
@@ -1065,35 +1113,57 @@ function sampleEconomics(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 16. MUSIC & ARTS — Musical eighth notes + resonating harmonic soundwaves!
-   part=0: Sculpted musical stave lines & beamed eighth notes + treble contour
-   part=1: Concentric harmonic soundwaves pulsing outward in rhythm
+/* 16. MUSIC & ARTS — Classical Violin with Moving Bow & Resonating Soundwaves!
+   part=0: Sculpted violin hourglass body (upper/C/lower bouts, f-holes, bridge, neck, scroll, 4 strings)
+   part=1: Violin bow smoothly drawing back & forth across the strings!
+   part=2: Gentle harmonic soundwave arcs resonating from the violin body
 */
 function sampleMusic(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  // 5 graceful curved musical staff lines
-  for (let l = 0; l < 5; l += 1) {
-    const sy = -0.26 + l * 0.13;
-    pushQuad(pts, -0.82, sy + 0.06, 0, sy - 0.08, 0.82, sy + 0.04, 68, 0.011, rng, 0.36, 0);
+  // Symmetrical violin hourglass outline (vertical before diagonal tilt)
+  for (const dir of [-1, 1]) {
+    // Upper bout curve (y: -0.26 -> 0.02)
+    pushQuad(pts, dir * 0.06, -0.24, dir * 0.34, -0.22, dir * 0.29, 0.0, 74, 0.013, rng, 0.88, 0);
+    // C-bout waist indentation (y: 0.0 -> 0.2)
+    pushQuad(pts, dir * 0.29, 0.0, dir * 0.16, 0.1, dir * 0.36, 0.22, 66, 0.013, rng, 0.85, 0);
+    // Lower bout wide resonance chamber (y: 0.22 -> 0.74)
+    pushQuad(pts, dir * 0.36, 0.22, dir * 0.45, 0.68, 0, 0.74, 96, 0.014, rng, 0.88, 0);
+    // Classic f-holes flanking the bridge
+    pushQuad(pts, dir * 0.12, 0.12, dir * 0.19, 0.24, dir * 0.14, 0.36, 30, 0.01, rng, 0.95, 0);
+    pushArc(pts, dir * 0.12, 0.12, 0.022, 0.022, 0, Math.PI * 2, 10, 0.006, rng, 0.95, 0, 0);
+    pushArc(pts, dir * 0.14, 0.36, 0.024, 0.024, 0, Math.PI * 2, 10, 0.006, rng, 0.95, 0, 0);
   }
-  // Large beamed double eighth-note pair (iconic & crisp in stipple dots!)
-  // Left notehead & stem
-  pushArc(pts, -0.34, 0.42, 0.15, 0.11, 0, Math.PI * 2, 86, 0.016, rng, 0.92, -0.35, 0);
-  pushArc(pts, -0.34, 0.42, 0.08, 0.055, 0, Math.PI * 2, 44, 0.014, rng, 0.82, -0.35, 0);
-  pushSegment(pts, -0.21, 0.38, -0.21, -0.46, 98, 0.016, rng, 0.88, 0);
-  // Right notehead & stem
-  pushArc(pts, 0.28, 0.28, 0.15, 0.11, 0, Math.PI * 2, 86, 0.016, rng, 0.92, -0.35, 0);
-  pushArc(pts, 0.28, 0.28, 0.08, 0.055, 0, Math.PI * 2, 44, 0.014, rng, 0.82, -0.35, 0);
-  pushSegment(pts, 0.41, 0.24, 0.41, -0.6, 98, 0.016, rng, 0.88, 0);
-  // Twin angled upper beams connecting both stems
-  pushSegment(pts, -0.21, -0.46, 0.41, -0.6, 86, 0.018, rng, 0.95, 0);
-  pushSegment(pts, -0.21, -0.34, 0.41, -0.48, 76, 0.016, rng, 0.82, 0);
-  // part=1: Resonating harmonic soundwave arcs flanking the notes
-  pushArc(pts, -0.36, -0.05, 0.32, 0.44, Math.PI * 0.72, Math.PI * 1.28, 54, 0.013, rng, 0.78, 0, 1);
-  pushArc(pts, -0.46, -0.05, 0.42, 0.56, Math.PI * 0.74, Math.PI * 1.26, 54, 0.013, rng, 0.55, 0, 1);
-  pushArc(pts, 0.42, -0.1, 0.32, 0.44, -Math.PI * 0.28, Math.PI * 0.28, 54, 0.013, rng, 0.78, 0, 1);
-  pushArc(pts, 0.52, -0.1, 0.42, 0.56, -Math.PI * 0.26, Math.PI * 0.26, 54, 0.013, rng, 0.55, 0, 1);
-  return pts;
+  // Fingerboard & neck extending upward to scroll
+  pushSegment(pts, -0.045, -0.66, -0.055, 0.1, 74, 0.011, rng, 0.78, 0);
+  pushSegment(pts, 0.045, -0.66, 0.055, 0.1, 74, 0.011, rng, 0.78, 0);
+  // Pegbox, tuning pegs & iconic spiral scroll at top
+  pushArc(pts, 0, -0.76, 0.068, 0.068, 0, Math.PI * 2, 42, 0.011, rng, 0.94, 0, 0);
+  pushSegment(pts, -0.11, -0.69, 0.11, -0.69, 20, 0.009, rng, 0.82, 0);
+  pushSegment(pts, -0.11, -0.62, 0.11, -0.62, 20, 0.009, rng, 0.82, 0);
+  // Bridge, tailpiece & 4 crisp vertical strings
+  pushSegment(pts, -0.1, 0.26, 0.1, 0.26, 22, 0.01, rng, 0.95, 0);
+  pushSegment(pts, -0.045, 0.44, -0.025, 0.7, 26, 0.01, rng, 0.8, 0);
+  pushSegment(pts, 0.045, 0.44, 0.025, 0.7, 26, 0.01, rng, 0.8, 0);
+  pushSegment(pts, -0.045, 0.44, 0.045, 0.44, 14, 0.009, rng, 0.85, 0);
+  for (const sx of [-0.03, -0.01, 0.01, 0.03]) {
+    pushSegment(pts, sx, -0.64, sx, 0.44, 48, 0.006, rng, 0.72, 0);
+  }
+  // Chinrest curve on lower-left bout
+  pushArc(pts, -0.18, 0.62, 0.13, 0.07, 0, Math.PI * 2, 34, 0.01, rng, 0.65, -0.3, 0);
+
+  // part=1: Violin bow positioned across the strings (glides back & forth along bow axis!)
+  pushSegment(pts, -0.68, 0.14, 0.68, 0.06, 130, 0.012, rng, 0.98, 1); // Bow stick
+  pushSegment(pts, -0.64, 0.19, 0.66, 0.11, 108, 0.01, rng, 0.82, 1); // Horsehair ribbon
+  pushSegment(pts, -0.68, 0.14, -0.64, 0.19, 12, 0.008, rng, 0.95, 1); // Frog
+  pushSegment(pts, 0.68, 0.06, 0.66, 0.11, 12, 0.008, rng, 0.95, 1); // Tip
+
+  // part=2: Resonating acoustic soundwaves radiating from both sides of the violin
+  pushArc(pts, -0.34, 0.22, 0.22, 0.34, Math.PI * 0.7, Math.PI * 1.3, 44, 0.011, rng, 0.78, 0, 2);
+  pushArc(pts, -0.44, 0.22, 0.32, 0.46, Math.PI * 0.72, Math.PI * 1.28, 44, 0.011, rng, 0.55, 0, 2);
+  pushArc(pts, 0.34, 0.22, 0.22, 0.34, -Math.PI * 0.3, Math.PI * 0.3, 44, 0.011, rng, 0.78, 0, 2);
+  pushArc(pts, 0.44, 0.22, 0.32, 0.46, -Math.PI * 0.28, Math.PI * 0.28, 44, 0.011, rng, 0.55, 0, 2);
+
+  return rotatePoints(pts, 0.32);
 }
 
 /* 17. MILITARY SCIENCE — Operational Maneuver / Blitzkrieg Breakthrough Tactical Map!
