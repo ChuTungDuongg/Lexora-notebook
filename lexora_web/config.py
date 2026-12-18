@@ -1,0 +1,145 @@
+"""Environment-driven configuration for Lexora Web services."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+AuthMode = Literal["oidc", "dev_idp"]
+AppEnv = Literal["development", "test", "staging", "production"]
+
+DEFAULT_ALLOWED_DOWNLOAD_HOSTS: tuple[str, ...] = (
+    "downloads.lexora.vn",
+    "releases.lexora.vn",
+    "github.com",
+)
+
+
+def _parse_bool(value: str | None, default: bool) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_hosts(value: str | None) -> tuple[str, ...]:
+    if not value:
+        return DEFAULT_ALLOWED_DOWNLOAD_HOSTS
+    hosts = tuple(h.strip().lower() for h in value.split(",") if h.strip())
+    return hosts or DEFAULT_ALLOWED_DOWNLOAD_HOSTS
+
+
+@dataclass(frozen=True)
+class WebSettings:
+    env: AppEnv
+    auth_mode: AuthMode
+    db_path: Path
+    session_secret: str
+    session_ttl_seconds: int
+    cookie_secure: bool
+    app_base_url: str
+    oidc_issuer: str
+    oidc_client_id: str
+    oidc_client_secret: str
+    oidc_authorize_url: str
+    oidc_token_url: str
+    oidc_jwks_url: str
+    oidc_redirect_uri: str
+    allowed_download_hosts: tuple[str, ...]
+    service_mode: Literal["demo", "production"] = "demo"
+
+    def validate(self) -> None:
+        """Fail closed when unsafe configurations are requested in production."""
+        if self.env == "production" and self.auth_mode != "oidc":
+            raise RuntimeError(
+                "Mock/dev Identity Provider (LEXORA_AUTH_MODE=dev_idp) is forbidden in production."
+            )
+        if self.env == "production" and not self.cookie_secure:
+            raise RuntimeError("LEXORA_COOKIE_SECURE must be enabled in production.")
+        if self.auth_mode == "oidc":
+            missing = [
+                name
+                for name, val in (
+                    ("LEXORA_OIDC_ISSUER", self.oidc_issuer),
+                    ("LEXORA_OIDC_CLIENT_ID", self.oidc_client_id),
+                    ("LEXORA_OIDC_AUTHORIZE_URL", self.oidc_authorize_url),
+                    ("LEXORA_OIDC_TOKEN_URL", self.oidc_token_url),
+                )
+                if not val
+            ]
+            if missing and self.env == "production":
+                raise RuntimeError(
+                    f"Missing required OIDC configuration for production: {', '.join(missing)}"
+                )
+
+    @classmethod
+    def from_env(cls) -> WebSettings:
+        raw_env = os.environ.get("LEXORA_ENV", "development").strip().lower()
+        if raw_env not in {"development", "test", "staging", "production"}:
+            raise RuntimeError(f"Unsupported LEXORA_ENV: {raw_env}")
+        env: AppEnv = raw_env  # type: ignore[assignment]
+
+        default_mode = "oidc" if env == "production" else "dev_idp"
+        raw_mode = os.environ.get("LEXORA_AUTH_MODE", default_mode).strip().lower()
+        if raw_mode not in {"oidc", "dev_idp"}:
+            raise RuntimeError(f"Unsupported LEXORA_AUTH_MODE: {raw_mode}")
+        auth_mode: AuthMode = raw_mode  # type: ignore[assignment]
+
+        root = Path(__file__).resolve().parents[1]
+        default_db = root / "tmp" / "lexora-web.sqlite3"
+        db_path = Path(os.environ.get("LEXORA_DB_PATH", str(default_db))).resolve()
+
+        secret = os.environ.get("LEXORA_SESSION_SECRET", "").strip()
+        if not secret:
+            if env == "production":
+                raise RuntimeError("LEXORA_SESSION_SECRET must be set in production.")
+            secret = secrets.token_urlsafe(48)
+
+        ttl = int(os.environ.get("LEXORA_SESSION_TTL_SECONDS", "28800"))
+        cookie_secure = _parse_bool(os.environ.get("LEXORA_COOKIE_SECURE"), env == "production")
+        app_base_url = os.environ.get("LEXORA_APP_BASE_URL", "http://127.0.0.1:3000").rstrip("/")
+
+        oidc_issuer = os.environ.get(
+            "LEXORA_OIDC_ISSUER",
+            "https://dev-idp.lexora.local" if auth_mode == "dev_idp" else "",
+        ).strip()
+        oidc_client_id = os.environ.get(
+            "LEXORA_OIDC_CLIENT_ID",
+            "lexora-web-dev" if auth_mode == "dev_idp" else "",
+        ).strip()
+        oidc_client_secret = os.environ.get("LEXORA_OIDC_CLIENT_SECRET", "").strip()
+        oidc_authorize_url = os.environ.get("LEXORA_OIDC_AUTHORIZE_URL", "").strip()
+        oidc_token_url = os.environ.get("LEXORA_OIDC_TOKEN_URL", "").strip()
+        oidc_jwks_url = os.environ.get("LEXORA_OIDC_JWKS_URL", "").strip()
+        oidc_redirect_uri = os.environ.get(
+            "LEXORA_OIDC_REDIRECT_URI",
+            f"{app_base_url}/api/auth/callback",
+        ).strip()
+        allowed_hosts = _parse_hosts(os.environ.get("LEXORA_ALLOWED_DOWNLOAD_HOSTS"))
+        raw_service_mode = os.environ.get("LEXORA_SERVICE_MODE", "demo").strip().lower()
+        service_mode: Literal["demo", "production"] = (
+            "production" if raw_service_mode == "production" else "demo"
+        )
+
+        settings = cls(
+            env=env,
+            auth_mode=auth_mode,
+            db_path=db_path,
+            session_secret=secret,
+            session_ttl_seconds=ttl,
+            cookie_secure=cookie_secure,
+            app_base_url=app_base_url,
+            oidc_issuer=oidc_issuer,
+            oidc_client_id=oidc_client_id,
+            oidc_client_secret=oidc_client_secret,
+            oidc_authorize_url=oidc_authorize_url,
+            oidc_token_url=oidc_token_url,
+            oidc_jwks_url=oidc_jwks_url,
+            oidc_redirect_uri=oidc_redirect_uri,
+            allowed_download_hosts=allowed_hosts,
+            service_mode=service_mode,
+        )
+        settings.validate()
+        return settings

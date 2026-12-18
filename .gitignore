@@ -27,3 +27,10 @@ docs/Hien-thi.png
 models/model.bin
 models/shared_vocabulary.json
 models/sentencepiece.bpe.model
+
+# Lexora Web (Next.js)
+apps/web/node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/next-env.d.ts
+apps/web/*.tsbuildinfo

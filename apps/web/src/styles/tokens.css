@@ -1,0 +1,126 @@
+/* Lexora Design System Tokens (Synthesized via UI UX Pro Max + Dantora Art Direction) */
+
+:root {
+  /* Surface & Canvas */
+  --color-canvas: #f2f8f4;
+  --color-canvas-subtle: #eaf3ed;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f6faf7;
+  --color-surface-dark: #102421;
+
+  /* Brand & Accent */
+  --color-primary: #165b52;
+  --color-primary-hover: #104941;
+  --color-primary-soft: #e0f2ec;
+  --color-on-primary: #ffffff;
+
+  --color-secondary: #0d8e85;
+  --color-secondary-soft: #d9f6ef;
+  --color-on-secondary: #ffffff;
+
+  --color-accent: #eef7a2;
+  --color-accent-hover: #e5f282;
+  --color-on-accent: #13251f;
+
+  /* Ink & Borders */
+  --color-ink: #111a17;
+  --color-ink-secondary: #465852;
+  --color-ink-muted: #5d7069;
+  --color-border: #d5e2da;
+  --color-border-strong: #b7ccc0;
+
+  /* Semantic Status */
+  --color-success: #157347;
+  --color-success-bg: #e7f6ee;
+  --color-warning: #9a5b08;
+  --color-warning-bg: #fef6e4;
+  --color-danger: #c62828;
+  --color-danger-bg: #fdecec;
+  --color-info: #165b52;
+  --color-info-bg: #e6f4f1;
+
+  /* Focus Ring */
+  --color-ring: #165b52;
+
+  /* Typography */
+  --font-sans: var(--font-lexend), "Lexend", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing Rhythm (4/8px) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+
+  /* Radii */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.125rem;
+  --radius-xl: 1.75rem;
+  --radius-pill: 9999px;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(17, 26, 23, 0.05);
+  --shadow-sm: 0 4px 14px rgba(17, 26, 23, 0.05);
+  --shadow-md: 0 12px 32px rgba(17, 26, 23, 0.07);
+  --shadow-lg: 0 24px 56px rgba(16, 36, 33, 0.11);
+
+  /* Motion */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-normal: 240ms;
+  --duration-slow: 480ms;
+
+  /* Layout */
+  --nav-height: 4.75rem;
+}
+
+[data-theme="dark"] {
+  --color-canvas: #091311;
+  --color-canvas-subtle: #0f1e1b;
+  --color-surface: #12231f;
+  --color-surface-muted: #172c27;
+  --color-surface-dark: #07100e;
+
+  --color-primary: #1f8a78;
+  --color-primary-hover: #25a18c;
+  --color-primary-soft: #133630;
+  --color-on-primary: #ffffff;
+
+  --color-secondary: #2dd4bf;
+  --color-secondary-soft: #113430;
+  --color-on-secondary: #061513;
+
+  --color-accent: #e5f38c;
+  --color-accent-hover: #f0f9b0;
+  --color-on-accent: #0d1d18;
+
+  --color-ink: #eef5f1;
+  --color-ink-secondary: #b4c8c0;
+  --color-ink-muted: #849f95;
+  --color-border: #203933;
+  --color-border-strong: #2e4f47;
+
+  --color-success: #4ade80;
+  --color-success-bg: #122d22;
+  --color-warning: #fbbf24;
+  --color-warning-bg: #2e2412;
+  --color-danger: #f87171;
+  --color-danger-bg: #32181a;
+  --color-info: #5eead4;
+  --color-info-bg: #112f2b;
+
+  --color-ring: #2dd4bf;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.38);
+  --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.55);
+}
