@@ -134,7 +134,7 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "criminology",
     shortLabel: "Tội phạm",
-    label: "Dấu vân tay sinh trắc học",
+    label: "Vân tay & Kính lúp pháp y",
     field: "Tội phạm học & Pháp y",
     samplePair: "Forensic trace ↔ Dấu vết pháp y",
   },
@@ -1409,6 +1409,39 @@ function sampleCriminology(rng: () => number): CloudPoint[] {
       const x = 0.52 + offset * 0.35 - Math.pow(u, 1.15) * 0.68;
       pushRidgePoint(x, y, 10 + k, u);
     }
+  }
+
+  // Shift fingerprint slightly left so the forensic magnifying glass pairs cleanly on the right-foreground
+  for (const pt of pts) {
+    pt.x -= 0.14;
+  }
+
+  // part=1: Bold double-beveled forensic magnifying glass gliding over the Ulnar-Loop fingerprint!
+  const lcx = 0.16;
+  const lcy = 0.04;
+  const rOut = 0.31;
+  const rIn = 0.258;
+  pushArc(pts, lcx, lcy, rOut, rOut, 0, Math.PI * 2, 145, 0.005, rng, 0.98, 0, 1);
+  pushArc(pts, lcx, lcy, rIn, rIn, 0, Math.PI * 2, 115, 0.005, rng, 0.86, 0, 1);
+  // Crisp glass highlight sheen inside upper-left of lens
+  pushArc(pts, lcx, lcy, 0.19, 0.19, -Math.PI * 0.86, -Math.PI * 0.52, 28, 0.004, rng, 1, 0, 1);
+  // Parallel beveled handle extending down-right at 45 degrees
+  const hDir = Math.SQRT1_2;
+  const pX = -hDir;
+  const pY = hDir;
+  const hx0 = lcx + rOut * hDir;
+  const hy0 = lcy + rOut * hDir;
+  const hx1 = hx0 + 0.42 * hDir;
+  const hy1 = hy0 + 0.42 * hDir;
+  const hw = 0.042;
+  pushSegment(pts, hx0 + pX * hw, hy0 + pY * hw, hx1 + pX * hw, hy1 + pY * hw, 58, 0.005, rng, 0.96, 1);
+  pushSegment(pts, hx0 - pX * hw, hy0 - pY * hw, hx1 - pX * hw, hy1 - pY * hw, 58, 0.005, rng, 0.96, 1);
+  pushSegment(pts, hx0 + pX * hw, hy0 + pY * hw, hx0 - pX * hw, hy0 - pY * hw, 14, 0.004, rng, 0.92, 1);
+  pushArc(pts, hx1, hy1, hw, hw, -Math.PI * 0.25, Math.PI * 0.75, 22, 0.004, rng, 0.96, 0, 1);
+  for (const frac of [0.16, 0.82]) {
+    const gx = hx0 + (hx1 - hx0) * frac;
+    const gy = hy0 + (hy1 - hy0) * frac;
+    pushSegment(pts, gx + pX * hw, gy + pY * hw, gx - pX * hw, gy - pY * hw, 12, 0.004, rng, 0.85, 1);
   }
 
   return pts;

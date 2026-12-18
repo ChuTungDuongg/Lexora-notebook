@@ -144,7 +144,7 @@ const FORM_EN_COPY: Record<
   },
   criminology: {
     shortLabel: "Criminology",
-    label: "Biometric Fingerprint",
+    label: "Fingerprint & Forensic Lens",
     field: "Criminology & Forensics",
     samplePair: "Forensic trace ↔ Dấu vết pháp y",
   },
@@ -688,13 +688,25 @@ export function HeroInkCanvas() {
               kineticSpark = lockPulse * 0.85;
             }
           } else if (formId === "criminology") {
-            // Smooth biometric horizontal scanner sweep illuminating fingerprint ridges top <-> bottom!
-            const scanY = Math.sin(frameTime * 1.45) * 0.78;
-            const distScan = Math.abs(ny - scanY);
-            if (distScan < 0.16) {
-              const boost = 1 - distScan / 0.16;
-              kineticSpark = boost * 1.35;
-              nz += boost * 0.14;
+            // Forensic magnifying glass smoothly inspecting the Ulnar-Loop fingerprint ridges!
+            const scanDx = Math.cos(frameTime * 1.1) * 0.2 - 0.14;
+            const scanDy = Math.sin(frameTime * 1.55) * 0.16 - 0.04;
+            const lensX = 0.16 + scanDx;
+            const lensY = 0.04 + scanDy;
+            if (target.part === 1) {
+              nx += scanDx;
+              ny += scanDy;
+              nz += 0.18;
+              kineticSpark = 0.45;
+            } else {
+              const distLens = Math.hypot(nx - lensX, ny - lensY);
+              if (distLens < 0.25) {
+                const factor = 1 - distLens / 0.25;
+                // Subtle optical magnification + glowing forensic scan highlight inside lens!
+                nx += (nx - lensX) * factor * 0.15;
+                ny += (ny - lensY) * factor * 0.15;
+                kineticSpark = 0.55 + factor * 0.85;
+              }
             }
           } else if (formId === "psychology") {
             // Neural synaptic thought pulses firing & traveling across both brain hemispheres!
