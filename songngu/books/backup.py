@@ -226,7 +226,7 @@ def unpack_archive(path: Path, staging: Path):
                          and entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED))
             info = _json(bundle.read("manifest.json"))
             if info.get("format") != FORMAT or info.get("version") != VERSION:
-                raise InvalidBackup("Hãy chọn tệp ZIP sao lưu từ Song Ngữ có phiên bản được hỗ trợ.")
+                raise InvalidBackup("Hãy chọn tệp ZIP sao lưu từ Lexora có phiên bản được hỗ trợ.")
             ids, files = info["books"], info["files"]
             _require(isinstance(ids, list) and ids and all(isinstance(k, str) and ID.fullmatch(k) for k in ids)
                      and len(ids) == len(set(ids)) and isinstance(files, dict)
@@ -251,4 +251,4 @@ def unpack_archive(path: Path, staging: Path):
         raise
     except (KeyError, TypeError, AttributeError, ValueError, IndexError, OverflowError, RuntimeError,
             RecursionError, EOFError, zipfile.BadZipFile, zlib.error):
-        raise InvalidBackup("Không đọc được bản sao lưu. Hãy kiểm tra tệp ZIP của Song Ngữ.") from None
+        raise InvalidBackup("Không đọc được bản sao lưu. Hãy kiểm tra tệp ZIP của Lexora.") from None

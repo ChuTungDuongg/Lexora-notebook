@@ -106,6 +106,42 @@ def verify_export(client, url, lang, corrected, original, toc):
         assert_diagrams(Image.frombytes("RGB", (pix.width, pix.height), pix.samples), original)
 
 
+@pytest.mark.parametrize(
+    ("filename", "passages"),
+    [
+        ("sample.pdf", [
+            "A glass prism can separate this light into a band of colors.",
+            "Red light has a longer wavelength than blue light.",
+            "Both squares are exactly the same shade of gray.",
+        ]),
+        ("docs/samples/market-days.pdf", [
+            "The vendor did not record any costs.",
+        ]),
+    ],
+)
+def test_demo_documents_offline(filename, passages):
+    """Check source anchors, real translations and bilingual exports, without a cloud key."""
+    data = (server.ROOT / filename).read_bytes()
+    with TestClient(server.app, base_url=ORIGIN, headers=WRITE) as client:
+        upload = client.post("/api/import", content=data, headers={"X-Name": filename.split("/")[-1]})
+        assert upload.status_code == 200
+        book = upload.json()
+        assert book["engine"] == "offline" and book["pages"] == len(passages)
+        url = f"/api/books/{book['id']}"
+        wait_for_book(client, url)
+        for number, passage in enumerate(passages, start=1):
+            page = client.get(f"{url}/page/{number}").json()
+            index = next(i for i, text in enumerate(page["en"]) if passage in " ".join(text.split()))
+            assert page["vi"][index].strip() and page["vi"][index] != page["en"][index]
+        result = client.get(f"{url}/export/both")
+        assert result.status_code == 200
+        with pdf.open(stream=result.content, filetype="pdf") as output:
+            assert len(output) == len(passages)
+            assert output.metadata["creator"] == "Lexora"
+            for sheet, passage in zip(output, passages, strict=True):
+                assert passage in " ".join(sheet.get_text().split())
+
+
 def test_embedded_raster_survives_export():
     # The sample book tests vectors. A separate image verifies the raster path.
     samples = (bytes([206, 71, 65]) * 25 + bytes([7, 68, 112]) * 25) * 20

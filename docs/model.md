@@ -1,6 +1,6 @@
 # Dịch tiếng Anh sang tiếng Việt trên máy
 
-Song Ngữ dùng mô hình [VinAI Translate](https://github.com/VinAIResearch/VinAI_Translate)
+Lexora dùng mô hình [VinAI Translate](https://github.com/VinAIResearch/VinAI_Translate)
 bản [CTranslate2 INT8 do handez911 chuyển đổi](https://huggingface.co/handez911/vinai-translate-en2vi-ct2-int8/tree/523d4253d487a16959a0eeccc956abc5f6713259).
 Tệp từ vựng SentencePiece trùng SHA-256 với [bản en2vi-v2](https://huggingface.co/vinai/vinai-translate-en2vi-v2).
 Kho chuyển đổi không ghi phiên bản trọng số gốc. Mô hình gốc dùng

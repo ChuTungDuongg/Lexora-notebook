@@ -146,5 +146,5 @@ if __name__ == "__main__":
         main()
     except (Exception, SystemExit) as exc:
         ctypes.windll.user32.MessageBoxW(
-            None, f"Không thể mở trình đọc.\n\n{type(exc).__name__} · {exc}", "Song Ngữ", 0x10
+            None, f"Không thể mở trình đọc.\n\n{type(exc).__name__} · {exc}", "Lexora", 0x10
         )

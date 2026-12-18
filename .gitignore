@@ -20,6 +20,7 @@ library/
 *.ykpack
 *.pdf
 !sample.pdf
+!docs/samples/market-days.pdf
 docs/REA.md
 docs/Giao-dien.png
 docs/Hien-thi.png

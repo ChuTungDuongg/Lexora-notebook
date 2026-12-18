@@ -42,7 +42,7 @@ function toast(msg, duration=3600) {
   if (duration) toastTimer = setTimeout(()=>el('toast').hidden = true, duration)
 }
 function fail(e) {
-  const msg = e.message === 'Failed to fetch' ? 'Mất kết nối với ứng dụng. Hãy mở lại Song Ngữ.' : e.message
+  const msg = e.message === 'Failed to fetch' ? 'Mất kết nối với ứng dụng. Hãy mở lại Lexora.' : e.message
   if (el('popup').open) {
     $('#body .error')?.remove()
     el('body').append(node('p', 'error', msg))
@@ -117,13 +117,13 @@ function displayConnection(info) {
   connection=info
   const trigger=el('openai')
   trigger.classList.toggle('active', info.connected)
-  trigger.title=info.connected?'GPT-6 Luna đang bật cho PDF mới':'Cài đặt OpenAI · PDF mới dịch ngoại tuyến'
+  trigger.title=info.connected?'Lexora AI đang bật cho PDF mới':'Cài đặt OpenAI · PDF mới dịch ngoại tuyến'
   trigger.setAttribute('aria-label',trigger.title)
-  trigger.querySelector('span').textContent=info.connected?'GPT-6 Luna':'OpenAI'
-  el('homeEngine').textContent=info.connected?'GPT-6 Luna đang bật':'Dịch ngoại tuyến'
-  el('importHint').textContent=info.connected?'Dịch bằng GPT-6 Luna qua API có phí. Hãy ẩn thông tin người bệnh.':
+  trigger.querySelector('span').textContent=info.connected?'Lexora AI':'OpenAI'
+  el('homeEngine').textContent=info.connected?'Lexora AI đang bật':'Dịch ngoại tuyến'
+  el('importHint').textContent=info.connected?'Dịch bằng Lexora AI qua API có phí. Hãy ẩn thông tin người bệnh.':
     'Kéo thả PDF tiếng Anh vào đây để dịch song ngữ trên máy.'
-  el('upload').title=info.connected?'Dịch PDF bằng GPT-6 Luna · Có phí API':'Dịch PDF ngoại tuyến trên máy'
+  el('upload').title=info.connected?'Dịch PDF bằng Lexora AI · Có phí API':'Dịch PDF ngoại tuyến trên máy'
   return info
 }
 async function getConnection() {
@@ -136,14 +136,14 @@ async function openAI(replace=false) {
   body.append(area)
   const banner=node('div','apiBanner')
   const label=node('div')
-  label.append(node('strong','','GPT-6 Luna'),node('small','',info.connected?
+  label.append(node('strong','','Lexora AI'),node('small','',info.connected?
     'Đang dùng cho PDF mới':'Tùy chọn dịch và hiệu đính y khoa'))
   banner.append(icon('shield-check'),label,node('span','',info.connected?'Đã kết nối':'Chưa bật'))
   area.append(banner)
   if (info.problem) area.append(node('p','error',info.problem))
   if (!info.connected || replace) {
-    area.append(node('p','',info.connected?'Thay khóa sẽ tạm dừng các bản dịch GPT-6 Luna đang chạy.':
-      'Không cần khóa để dịch ngoại tuyến. Khi bật, GPT-6 Luna dịch theo ngữ cảnh rồi đối chiếu từng đoạn với bản gốc.'))
+    area.append(node('p','',info.connected?'Thay khóa sẽ tạm dừng các bản dịch Lexora AI đang chạy.':
+      'Dịch ngoại tuyến không cần khóa. Lexora AI dùng mô hình gpt-6-luna của OpenAI để dịch và đối chiếu từng đoạn với bản gốc.'))
     const input=node('input')
     input.id='apiKey'
     input.type='password'
@@ -199,8 +199,8 @@ async function openAI(replace=false) {
     if (doc && !doc.sample && !isCloud(doc)) {
       const section=node('div','apiBook')
       section.append(node('strong','',doc.title+' · '+doc.pages+' trang'),
-        node('p','','Bản đang đọc vẫn là bản ngoại tuyến. Mở bản GPT-6 Luna sẽ dịch từ PDF gốc nếu chưa có bản riêng. Giữ nguyên bản cũ và ghi chú.'))
-      const translate=button('Mở bản GPT-6 Luna',async()=>{
+        node('p','','Bản đang đọc vẫn là bản ngoại tuyến. Mở bản Lexora AI sẽ dịch từ PDF gốc nếu chưa có bản riêng. Giữ nguyên bản cũ và ghi chú.'))
+      const translate=button('Mở bản Lexora AI',async()=>{
         translate.disabled=true
         try {
           await saveQueue
@@ -284,7 +284,7 @@ const filters={
 const titles={all:'Tài liệu của tôi',pins:'Đã ghim',active:'Đang dịch',review:'Cần kiểm tra'}
 const plain=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('đ','d')
 const bookUrl=b=>'books/'+b.id+'/'
-const bookEngine=item=>item.sample?'Bản mẫu':isCloud(item)?'GPT-6 Luna':'Ngoại tuyến'
+const bookEngine=item=>item.sample?'Bản mẫu':isCloud(item)?'Lexora AI':'Ngoại tuyến'
 async function enterBook(item) {
   const book=await api(bookUrl(item)+'open',{})
   close()
@@ -427,7 +427,7 @@ async function library() {
   clearTimeout(resizeTimer)
   doc=record=null
   document.body.dataset.screen='home'
-  document.title='Thư viện PDF — Song Ngữ'
+  document.title='Thư viện PDF — Lexora'
   close()
   await saveQueue
   await fetchBooks()
@@ -511,7 +511,7 @@ function backupDialog() {
     try {
       await task()
     } catch (e) {
-      report(e.message==='Failed to fetch'?'Mất kết nối với ứng dụng. Hãy mở lại Song Ngữ.':e.message,true)
+      report(e.message==='Failed to fetch'?'Mất kết nối với ứng dụng. Hãy mở lại Lexora.':e.message,true)
     } finally {
       panel.inert=el('dismiss').disabled=false
       if (!panel.hidden) trigger.focus()
@@ -572,7 +572,7 @@ function backupDialog() {
     el('backupFilename').textContent=zip?.name || 'Chưa chọn tệp'
     const valid=zip?.size>0 && /\.zip$/i.test(zip.name)
     el('backupImport').disabled=!valid
-    report(zip && !valid?'Hãy chọn tệp ZIP có dữ liệu do Song Ngữ tạo.':'',!valid)
+    report(zip && !valid?'Hãy chọn tệp ZIP do Lexora hoặc Song Ngữ tạo.':'',!valid)
   }
   el('backupImport').onclick=()=>run('Đang khôi phục tài liệu…',async()=>{
     const {imported,skipped,paused}=await api('backups/import',file.files[0],{'Content-Type':'application/zip'})
@@ -611,7 +611,7 @@ function showBook(meta) {
   tab = 'toc'
   marking = false
   el('docName').textContent = doc.title
-  document.title = doc.title + ' — Song Ngữ'
+  document.title = doc.title + ' — Lexora'
   el('sampleMark').hidden = !doc.sample
   el('page').max = doc.pages
   el('total').textContent = '/ '+doc.pages
@@ -705,7 +705,7 @@ function progress(s) {
   again.disabled=running
   again.querySelector('span').textContent=running?'Đang dịch lại':'Dịch lại'
   again.title=running?'Còn '+s.rebuilding+' trang cần dịch lại':'Dịch lại (Ctrl + Enter)'
-  el('engine').textContent = isCloud(s) ? 'Bản dịch GPT-6 Luna' : 'Bản dịch ngoại tuyến'
+  el('engine').textContent = isCloud(s) ? 'Bản dịch Lexora AI' : 'Bản dịch ngoại tuyến'
   const issue=el('jobProblem')
   issue.hidden=!s.problem
   issue.textContent=s.problem
@@ -846,7 +846,7 @@ async function poll(gen) {
     const paused = s.paused && s.active!==n
     const phase = {extract:'Đang đọc nội dung', draft:'Đang dịch', edit:'Đang hiệu đính', repair:'Đang đối chiếu', layout:'Đang dàn trang'}
     const msg = error ? 'Chưa dịch được trang này.' : paused ? s.problem||'Đang tạm dừng dịch.' :
-      (s.active===n?phase[s.phase]||'Đang dịch':'Đang chờ dịch')+' trang '+n+(isCloud(s)?' · GPT-6 Luna…':' trên máy…')
+      (s.active===n?phase[s.phase]||'Đang dịch':'Đang chờ dịch')+' trang '+n+(isCloud(s)?' · Lexora AI…':' trên máy…')
     const box = loading(views[1],msg,!paused&&!error)
     if (paused || error) {
       if (s.problem) await getConnection()
@@ -1136,7 +1136,7 @@ async function recompile(fromDictionary=false) {
   replace.onchange=scope.onchange=describe
   describe()
   const note=node('p','apiNotice',isCloud(doc)?
-    'GPT-6 Luna sẽ dịch và hiệu đính lại. Văn bản được gửi tới OpenAI và có thể phát sinh phí API.':
+    'Lexora AI sẽ dịch và hiệu đính lại. Văn bản được gửi tới OpenAI và có thể phát sinh phí API.':
     'Dịch ngoại tuyến từ PDF gốc trên máy. Bản hiện tại vẫn đọc được trong lúc chờ.')
   const bar=node('div','buttons')
   const submit=button('Dịch lại',async()=>{

@@ -14,18 +14,18 @@ source = f"https://github.com/ChuTungDuongg/SongNgu-Notebook/tree/{commit}"
 with setup.open("rb") as binary:
     digest = file_digest(binary, "sha256").hexdigest()
 
-guide = f"""SONG NGỮ NOTEBOOK 1.2.0 · Windows x64
+guide = f"""LEXORA 1.2.0 · Windows x64
 
 CÀI MỚI HOẶC CẬP NHẬT TỪ 1.2.0
 
-Nếu đã cài Song Ngữ từ 1.2.0, hãy dùng cùng tài khoản Windows, chờ dịch xong hoặc
+Nếu đã cài Song Ngữ hoặc Lexora từ 1.2.0, hãy dùng cùng tài khoản Windows, chờ dịch xong hoặc
 tạm dừng rồi đóng ứng dụng. Dùng bộ cài cùng phiên bản hoặc mới hơn để cập nhật tại chỗ.
 
 1. Giải nén ZIP và chạy {setup.name}.
 2. Để cập nhật, kiểm tra thư mục gợi ý hoặc bấm Duyệt... rồi chọn thư mục cũ
    chứa SongNgu.exe. Nếu ứng dụng vẫn chạy ngầm, đợi khoảng 2 phút rồi thử lại.
    Để cài mới, chọn thư mục trống. Thư viện cá nhân được lưu riêng.
-3. Mở Song Ngữ Notebook từ menu Bắt đầu hoặc lối tắt trên màn hình.
+3. Mở Lexora từ menu Bắt đầu hoặc lối tắt trên màn hình.
 
 CHUYỂN SÁCH GIỮA HAI MÁY
 

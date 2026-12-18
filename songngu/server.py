@@ -268,7 +268,7 @@ async def luna_copy(key: str, runtime: Session):
         runtime.library.books[new_id] = Book(
             folder,
             dict(
-                title=doc.meta["title"] + " · GPT-6 Luna", pages=doc.count, toc=doc.meta["toc"], engine=MODEL
+                title=doc.meta["title"] + " · Lexora AI", pages=doc.count, toc=doc.meta["toc"], engine=MODEL
             ),
         )
     copy = runtime.library.books[new_id]

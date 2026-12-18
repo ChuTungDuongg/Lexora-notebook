@@ -1,1 +1,1 @@
-"""SongNgu Notebook desktop application."""
+"""Lexora desktop application."""

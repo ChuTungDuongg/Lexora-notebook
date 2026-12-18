@@ -1,4 +1,4 @@
-# SOLID principles in SongNgu Notebook
+# SOLID principles in Lexora Desktop
 
 | Principle | Implementation | Evidence |
 | --- | --- | --- |
