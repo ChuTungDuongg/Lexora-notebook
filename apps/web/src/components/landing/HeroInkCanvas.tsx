@@ -102,13 +102,13 @@ const FORM_EN_COPY: Record<
   },
   chemistry: {
     shortLabel: "Chemistry",
-    label: "Reagent Test Tube",
-    field: "Experimental Chemistry",
-    samplePair: "Titration curve ↔ Đường chuẩn độ",
+    label: "3D Benzene Molecular Lattice",
+    field: "Organic Chemistry",
+    samplePair: "Aromatic ring ↔ Vòng thơm cộng hưởng",
   },
   spacecraft: {
     shortLabel: "Aerospace",
-    label: "Sputnik-1 Orbital Satellite",
+    label: "Orbital Solar Satellite",
     field: "Aerospace Engineering",
     samplePair: "Orbital apogee ↔ Điểm viễn địa quỹ đạo",
   },
@@ -126,9 +126,9 @@ const FORM_EN_COPY: Record<
   },
   economics: {
     shortLabel: "Economics",
-    label: "Market Growth Trajectory",
+    label: "Global Trade & Capital Globe",
     field: "Economics & Finance",
-    samplePair: "Yield curve ↔ Đường cong lợi suất",
+    samplePair: "Capital flow ↔ Dòng luân chuyển vốn",
   },
   music: {
     shortLabel: "Arts",
@@ -156,7 +156,7 @@ const FORM_EN_COPY: Record<
   },
   journalism: {
     shortLabel: "Journalism",
-    label: "Press & Broadcast Waves",
+    label: "Broadcast Tower & Press Waves",
     field: "Journalism & Media",
     samplePair: "Fact-check ↔ Kiểm chứng sự kiện",
   },
@@ -434,9 +434,7 @@ export function HeroInkCanvas() {
         "telescope",
         "microscope",
         "automotive",
-        "chemistry",
         "law",
-        "economics",
         "binary",
         "military",
         "criminology",
@@ -472,7 +470,6 @@ export function HeroInkCanvas() {
       const gearAngleMain = frameTime * 1.15;
       const telescopePan = Math.sin(frameTime * 1.1) * 0.28;
       const microscopeFocus = Math.sin(frameTime * 1.9) * 0.055;
-      const chemTilt = 0.36 + Math.sin(frameTime * 1.55) * 0.2;
       const scaleTilt = Math.sin(frameTime * 1.25) * 0.16;
       const wheelSpin = frameTime * 3.4;
 
@@ -547,16 +544,13 @@ export function HeroInkCanvas() {
               kineticSpark = 0.55 + Math.sin(frameTime * 3.2) * 0.35;
             }
           } else if (formId === "chemistry") {
-            // Tilted test tube gently swirls + liquid sloshes + bubbles continuously rise!
-            if (target.part === 1) {
-              ny += Math.sin(frameTime * 2.8 + target.param * 6) * 0.018;
-            } else if (target.part === 2) {
-              const rise = (frameTime * 0.45 + p.shade) % 1;
-              ny -= rise * 0.36;
-              nx += Math.sin(frameTime * 4 + p.phase) * 0.025;
-              kineticSpark = 0.72;
+            // Aromatic pi-electron rings resonating inside the 3D rotating benzene molecular lattice!
+            if (target.part === 2) {
+              const res = Math.sin(target.param * 3 - frameTime * 4.2);
+              kineticSpark = res > 0.2 ? (res - 0.2) * 1.25 : 0.35;
+            } else if (target.part === 1) {
+              kineticSpark = 0.55;
             }
-            [nx, ny] = rotateAround(nx, ny, 0, 0.2, chemTilt);
           } else if (formId === "automotive") {
             // Front & rear 6-spoke wheels spin continuously + aerodynamic airflow streams!
             if (target.part === 1) {
@@ -587,26 +581,16 @@ export function HeroInkCanvas() {
               kineticSpark = 0.45;
             }
           } else if (formId === "spacecraft") {
-            // Sputnik-1 gliding gently along orbit + rhythmic radio telemetry "beep" waves!
-            const bob = Math.sin(frameTime * 1.4) * 0.035;
-            if (target.part === 0) {
-              ny += bob;
-              const roll = Math.sin(frameTime * 0.9) * 0.07;
-              [nx, ny] = rotateAround(nx, ny, -0.22, -0.18 + bob, roll);
+            // Crisp orbital satellite gliding gently with tracking dish & rhythmic downlink waves!
+            const glide = Math.sin(frameTime * 1.2) * 0.03;
+            const bank = Math.sin(frameTime * 0.85) * 0.08;
+            if (target.part === 2) {
+              const pulse = Math.sin(Math.hypot(nx - 0.2, ny - 0.46) * 16 - frameTime * 4.8);
+              kineticSpark = pulse > 0.2 ? (pulse - 0.2) * 1.3 : 0.2;
             } else if (target.part === 1) {
-              // Expanding pulsing radio beacon rings radiating from (-0.22, -0.18)
-              const dist = Math.hypot(nx + 0.22, ny + 0.18);
-              const beep = Math.sin(dist * 14 - frameTime * 4.6);
-              ny += bob;
-              if (beep > 0.25) {
-                const boost = (beep - 0.25) * 1.35;
-                kineticSpark = boost;
-                nx += (nx + 0.22) * boost * 0.04;
-                ny += (ny + 0.18) * boost * 0.04;
-              }
-            } else if (target.part === 2) {
-              kineticSpark = 0.25 + Math.sin(frameTime * 3.5 + p.phase) * 0.35;
+              kineticSpark = 0.45;
             }
+            [nx, ny] = rotateAround(nx, ny + glide, 0, 0, bank);
           } else if (formId === "binary") {
             // Forward-propagation signal wave sweeping Input -> Hidden 1 -> Hidden 2 -> Output!
             const wavePos = (frameTime * 0.58) % 1.4 - 0.2;
@@ -654,10 +638,16 @@ export function HeroInkCanvas() {
               ny += dyPan;
             }
           } else if (formId === "economics") {
-            // Animated market growth highlight sweeping left-to-right along the curve!
+            // 3D global trade globe with glowing capital pulses orbiting along trade routes!
             if (target.part === 1) {
-              const sweep = Math.sin(nx * 4.2 - frameTime * 3.8);
-              kineticSpark = sweep > 0.45 ? (sweep - 0.45) * 1.5 : 0.25;
+              const flowPos = (frameTime * 0.42) % 1;
+              const diff = Math.min(
+                Math.abs(target.param - flowPos),
+                1 - Math.abs(target.param - flowPos),
+              );
+              kineticSpark = diff < 0.16 ? (1 - diff / 0.16) * 1.35 : 0.2;
+            } else if (target.part === 2) {
+              kineticSpark = 0.6 + Math.sin(frameTime * 3.8 + target.param * 5) * 0.4;
             }
           } else if (formId === "music") {
             // Violin bow smoothly gliding back & forth across strings + resonating soundwaves!
@@ -697,10 +687,13 @@ export function HeroInkCanvas() {
               kineticSpark = pulse > 0.35 ? (pulse - 0.35) * 1.5 : 0.2;
             }
           } else if (formId === "journalism") {
-            // Live broadcast radio waves pulsing outward from press microphone!
+            // Symmetrical broadcast waves pulsing outward from the lattice tower apex!
             if (target.part === 1) {
-              const wave = Math.sin(frameTime * 4.6 - Math.hypot(nx - 0.56, ny + 0.36) * 12);
-              kineticSpark = wave > 0.3 ? (wave - 0.3) * 1.4 : 0.2;
+              kineticSpark = 0.7 + Math.sin(frameTime * 5) * 0.3;
+            } else if (target.part === 2) {
+              const dist = Math.hypot(nx, ny + 0.58);
+              const wave = Math.sin(dist * 15 - frameTime * 5.2);
+              kineticSpark = wave > 0.2 ? (wave - 0.2) * 1.35 : 0.18;
             }
           }
 
@@ -720,8 +713,6 @@ export function HeroInkCanvas() {
           const rx = nx;
           nx = rx * cD - ny * sD;
           ny = rx * sD + ny * cD;
-        } else if (formId === "chemistry") {
-          [nx, ny] = rotateAround(nx, ny, 0, 0.2, 0.36);
         }
 
         const driftX = reducedMotion

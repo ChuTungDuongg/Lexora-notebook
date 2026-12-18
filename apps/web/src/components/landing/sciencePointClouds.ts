@@ -97,14 +97,14 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "chemistry",
     shortLabel: "Hóa học",
-    label: "Ống nghiệm hóa chất",
-    field: "Hóa học thực nghiệm",
-    samplePair: "Titration curve ↔ Đường chuẩn độ",
+    label: "Mạng phân tử Benzen 3D",
+    field: "Hóa học hữu cơ",
+    samplePair: "Aromatic ring ↔ Vòng thơm cộng hưởng",
   },
   {
     id: "spacecraft",
     shortLabel: "Hàng không",
-    label: "Vệ tinh Sputnik & Quỹ đạo",
+    label: "Vệ tinh quỹ đạo & Pin mặt trời",
     field: "Hàng không vũ trụ",
     samplePair: "Orbital apogee ↔ Điểm viễn địa quỹ đạo",
   },
@@ -125,9 +125,9 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "economics",
     shortLabel: "Kinh tế",
-    label: "Biểu đồ tăng trưởng",
+    label: "Quả cầu thương mại toàn cầu",
     field: "Kinh tế & Tài chính",
-    samplePair: "Yield curve ↔ Đường cong lợi suất",
+    samplePair: "Capital flow ↔ Dòng luân chuyển vốn",
   },
   {
     id: "music",
@@ -160,7 +160,7 @@ export const SCIENCE_FORMS: ScienceForm[] = [
   {
     id: "journalism",
     shortLabel: "Báo chí",
-    label: "Báo chí & Sóng truyền thông",
+    label: "Tháp phát sóng & Truyền thông",
     field: "Báo chí & Truyền thông",
     samplePair: "Fact-check ↔ Kiểm chứng sự kiện",
   },
@@ -873,136 +873,132 @@ function sampleAtom(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 11. CHEMISTRY TEST TUBE — Tilting/swirling glass + sloshing liquid + rising bubbles!
-   part=0: Graduated glass test tube + lip + stand clamp
-   part=1: Liquid reagent body & meniscus (sloshes slightly!)
-   part=2: Effervescent bubbles continuously rising out of the mouth!
+/* 11. CHEMISTRY — Razor-Sharp 3D Fused Benzene Molecular Lattice with Delocalized Pi-Rings!
+   part=0: Fused hexagonal covalent bond scaffold + external functional substituent bonds
+   part=1: Atomic vertex hubs (Carbon/Nitrogen nodes) pulsing cleanly
+   part=2: Aromatic delocalized electron rings inside each benzene hexagon
 */
 function sampleChemistry(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  const r = 0.23;
-  // Glass walls & U-bottom
-  pushSegment(pts, -r, -0.6, -r, 0.36, 120, 0.015, rng, 0.76, 0);
-  pushSegment(pts, r, -0.6, r, 0.36, 120, 0.015, rng, 0.76, 0);
-  pushArc(pts, 0, 0.36, r, r, 0, Math.PI, 110, 0.015, rng, 0.82, 0, 0);
-  // Flared pouring rim
-  pushSegment(pts, -r - 0.085, -0.6, r + 0.085, -0.6, 66, 0.014, rng, 0.9, 0);
-  pushSegment(pts, -r - 0.085, -0.53, r + 0.085, -0.53, 56, 0.014, rng, 0.7, 0);
-  // 6 fine graduation tick marks
-  for (let tick = 0; tick < 6; tick += 1) {
-    const ty = -0.38 + tick * 0.11;
-    const len = tick % 2 === 0 ? 0.11 : 0.07;
-    pushSegment(pts, -r + 0.02, ty, -r + 0.02 + len, ty, 12, 0.009, rng, 0.65, 0);
-  }
-  // part=1: Reagent meniscus & volumetric liquid stipple
-  pushQuad(pts, -r + 0.02, 0.02, 0, 0.085, r - 0.02, 0.02, 64, 0.013, rng, 0.94, 1);
-  for (let i = 0; i < 310; i += 1) {
-    const px = (rng() - 0.5) * (r * 1.82);
-    const py = 0.04 + rng() * 0.53;
-    const distBottom = py > 0.36 ? Math.hypot(px, py - 0.36) : Math.abs(px);
-    if (distBottom <= r - 0.02) {
-      pts.push({
-        x: px,
-        y: py,
-        z: (rng() - 0.5) * 0.24,
-        accent: 0.78,
-        part: 1,
-        param: px,
-      });
-    }
-  }
-  // part=2: Rising bubbles (stored with vertical seed phase in param)
-  const bubbles: [number, number, number][] = [
-    [-0.07, -0.08, 0.042],
-    [0.08, -0.22, 0.052],
-    [-0.04, -0.38, 0.044],
-    [0.05, -0.54, 0.048],
-    [-0.06, -0.7, 0.055],
-    [0.09, -0.82, 0.038],
+  const r = 0.34;
+  // 3 fused aromatic hexagon centers forming a balanced academic polycyclic structure
+  const dx = r * Math.sqrt(3);
+  const centers: [number, number][] = [
+    [-dx * 0.5, 0.16],
+    [dx * 0.5, 0.16],
+    [0, 0.16 - r * 1.5],
   ];
-  bubbles.forEach(([bx, by, br], idx) => {
-    pushArc(pts, bx, by, br, br, 0, Math.PI * 2, 32, 0.01, rng, 0.98, 0, 2);
-    pts[pts.length - 1].param = idx / bubbles.length;
-  });
+
+  const vertexMap = new Map<string, [number, number]>();
+  const edgeSet = new Set<string>();
+
+  for (const [cx, cy] of centers) {
+    const verts: [number, number][] = [];
+    for (let k = 0; k < 6; k += 1) {
+      const ang = Math.PI / 6 + (k * Math.PI) / 3;
+      const vx = cx + Math.cos(ang) * r;
+      const vy = cy + Math.sin(ang) * r;
+      verts.push([vx, vy]);
+      const key = `${Math.round(vx * 50)},${Math.round(vy * 50)}`;
+      if (!vertexMap.has(key)) vertexMap.set(key, [vx, vy]);
+    }
+    for (let k = 0; k < 6; k += 1) {
+      const [x1, y1] = verts[k];
+      const [x2, y2] = verts[(k + 1) % 6];
+      const k1 = `${Math.round(x1 * 50)},${Math.round(y1 * 50)}`;
+      const k2 = `${Math.round(x2 * 50)},${Math.round(y2 * 50)}`;
+      const edgeKey = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
+      if (!edgeSet.has(edgeKey)) {
+        edgeSet.add(edgeKey);
+        pushSegment(pts, x1, y1, x2, y2, 46, 0.006, rng, 0.88, 0);
+      }
+    }
+    // part=2: Aromatic resonance circle inside each hexagon
+    pushArc(pts, cx, cy, r * 0.56, r * 0.56, 0, Math.PI * 2, 74, 0.006, rng, 0.96, 0, 2);
+  }
+
+  // External substituent bonds sticking cleanly out of top/bottom-left/bottom-right vertices
+  const tips: [number, number, number, number][] = [
+    [0, -0.69, 0, -0.88],
+    [-0.59, 0.33, -0.78, 0.44],
+    [0.59, 0.33, 0.78, 0.44],
+  ];
+  for (const [x1, y1, x2, y2] of tips) {
+    pushSegment(pts, x1, y1, x2, y2, 26, 0.006, rng, 0.82, 0);
+    pushArc(pts, x2, y2, 0.048, 0.048, 0, Math.PI * 2, 22, 0.004, rng, 1, 0, 1);
+  }
+
+  // part=1: Crisp circular carbon atom hubs at every molecular vertex
+  for (const [vx, vy] of vertexMap.values()) {
+    pushArc(pts, vx, vy, 0.042, 0.042, 0, Math.PI * 2, 22, 0.004, rng, 1, 0, 1);
+  }
   return pts;
 }
 
-/* 12. AEROSPACE — Iconic Sputnik-1 Satellite on Orbital Arc with Pulsing Radio Telemetry!
-   part=0: Spherical 3D Sputnik-1 pressurized hull (equatorial weld seam, latitudes & 4 swept whip antennas)
-   part=1: Concentric telemetry radio wave arcs ("beep... beep...") pulsing outward from the sphere!
-   part=2: Sweeping planetary horizon & elliptical orbital trajectory below
+/* 12. AEROSPACE — Razor-Sharp Orbital Satellite with Twin Gridded Solar Wings & Parabolic Dish!
+   part=0: Central spacecraft bus + twin massive gridded solar panel wings + truss booms
+   part=1: Parabolic high-gain dish antenna + tripod feed horn (tracks/sweeps gently!)
+   part=2: Focused telemetry beam arcs pulsing cleanly from the parabolic dish tip
 */
 function sampleSpacecraft(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  const sx = -0.22;
-  const sy = -0.18;
-  const sr = 0.25;
 
-  // part=0: 3D spherical Sputnik-1 core (latitude/longitude wire stipple + equatorial seam)
-  for (let i = 0; i < 280; i += 1) {
-    const u = rng() * 2 - 1;
-    const phi = rng() * Math.PI * 2;
-    const rHoriz = Math.sqrt(Math.max(0, 1 - u * u));
-    pts.push({
-      x: sx + Math.cos(phi) * rHoriz * sr,
-      y: sy + u * sr,
-      z: Math.sin(phi) * rHoriz * sr,
-      accent: u < 0 ? 0.92 : 0.68,
-      part: 0,
-      param: phi,
-    });
-  }
-  // Crisp outer shell silhouette + equatorial bolt flange ring
-  pushArc(pts, sx, sy, sr, sr, 0, Math.PI * 2, 110, 0.012, rng, 0.96, 0, 0);
-  pushArc(pts, sx, sy, sr, sr * 0.28, 0, Math.PI * 2, 74, 0.01, rng, 0.9, -0.42, 0);
-  // 4 iconic long swept-back whip antennas radiating cleanly toward lower-right!
-  const antennas: [number, number, number, number][] = [
-    [sx + 0.17, sy - 0.15, 0.84, -0.34],
-    [sx + 0.22, sy - 0.02, 0.88, 0.06],
-    [sx + 0.16, sy + 0.14, 0.8, 0.46],
-    [sx + 0.03, sy + 0.22, 0.54, 0.72],
-  ];
-  for (const [ax0, ay0, ax1, ay1] of antennas) {
-    pushSegment(pts, ax0, ay0, ax1, ay1, 82, 0.011, rng, 0.92, 0);
-    // Mounting collar at sphere hull
-    pushArc(pts, ax0, ay0, 0.03, 0.03, 0, Math.PI * 2, 14, 0.006, rng, 1, 0, 0);
+  // 1) Central satellite bus (crisp beveled core: x in [-0.18, 0.18], y in [-0.24, 0.24])
+  pushSegment(pts, -0.18, -0.24, 0.18, -0.24, 48, 0.006, rng, 0.95, 0);
+  pushSegment(pts, 0.18, -0.24, 0.18, 0.24, 58, 0.006, rng, 0.95, 0);
+  pushSegment(pts, 0.18, 0.24, -0.18, 0.24, 48, 0.006, rng, 0.95, 0);
+  pushSegment(pts, -0.18, 0.24, -0.18, -0.24, 58, 0.006, rng, 0.95, 0);
+  // Inner avionics bay frame & optical sensor lens
+  pushSegment(pts, -0.11, -0.15, 0.11, -0.15, 28, 0.005, rng, 0.72, 0);
+  pushSegment(pts, 0.11, -0.15, 0.11, 0.15, 34, 0.005, rng, 0.72, 0);
+  pushSegment(pts, 0.11, 0.15, -0.11, 0.15, 28, 0.005, rng, 0.72, 0);
+  pushSegment(pts, -0.11, 0.15, -0.11, -0.15, 34, 0.005, rng, 0.72, 0);
+  pushArc(pts, 0, 0, 0.065, 0.065, 0, Math.PI * 2, 34, 0.005, rng, 1, 0, 0);
+
+  // 2) Twin HUGE iconic gridded solar array wings extending left & right!
+  for (const dir of [-1, 1]) {
+    // Structural mounting truss boom connecting bus to solar wing
+    pushSegment(pts, dir * 0.18, -0.04, dir * 0.27, -0.04, 16, 0.005, rng, 0.9, 0);
+    pushSegment(pts, dir * 0.18, 0.04, dir * 0.27, 0.04, 16, 0.005, rng, 0.9, 0);
+    const xIn = dir * 0.27;
+    const xOut = dir * 0.9;
+    const yTop = -0.21;
+    const yBot = 0.21;
+    // Outer wing frame (bold crisp border)
+    pushSegment(pts, xIn, yTop, xOut, yTop, 72, 0.006, rng, 0.94, 0);
+    pushSegment(pts, xIn, yBot, xOut, yBot, 72, 0.006, rng, 0.94, 0);
+    pushSegment(pts, xIn, yTop, xIn, yBot, 48, 0.006, rng, 0.9, 0);
+    pushSegment(pts, xOut, yTop, xOut, yBot, 48, 0.006, rng, 0.9, 0);
+    // Horizontal photovoltaic cell dividers (2 inner rows -> 3 crisp strips)
+    for (const gy of [-0.07, 0.07]) {
+      pushSegment(pts, xIn, gy, xOut, gy, 54, 0.005, rng, 0.68, 0);
+    }
+    // Vertical solar cell dividers (3 inner columns -> 4 crisp cells per strip)
+    for (let col = 1; col <= 3; col += 1) {
+      const gx = xIn + (xOut - xIn) * (col / 4);
+      pushSegment(pts, gx, yTop, gx, yBot, 38, 0.005, rng, 0.68, 0);
+    }
   }
 
-  // part=1: Pulsing radio telemetry waves radiating forward/upward from Sputnik-1
-  const radii = [0.38, 0.52, 0.66];
-  radii.forEach((rad, idx) => {
-    pushArc(
-      pts,
-      sx,
-      sy,
-      rad,
-      rad,
-      Math.PI * 0.68,
-      Math.PI * 1.62,
-      62 + idx * 14,
-      0.012,
-      rng,
-      0.95 - idx * 0.16,
-      0,
-      1,
-    );
-  });
+  // 3) part=1: Parabolic High-Gain Dish Antenna mounted on bottom/front of bus + feed tripod
+  pushSegment(pts, 0, 0.24, 0, 0.34, 18, 0.005, rng, 0.9, 1); // Mast
+  pushQuad(pts, -0.25, 0.42, 0, 0.26, 0.25, 0.42, 76, 0.006, rng, 0.96, 1); // Parabolic dish rim
+  pushQuad(pts, -0.18, 0.4, 0, 0.3, 0.18, 0.4, 44, 0.005, rng, 0.72, 1); // Inner dish contour
+  pushSegment(pts, -0.14, 0.37, 0, 0.52, 22, 0.005, rng, 0.85, 1); // Left tripod strut
+  pushSegment(pts, 0.14, 0.37, 0, 0.52, 22, 0.005, rng, 0.85, 1); // Right tripod strut
+  pushArc(pts, 0, 0.52, 0.032, 0.032, 0, Math.PI * 2, 20, 0.004, rng, 1, 0, 1); // Receiver horn tip
 
-  // part=2: Curved planetary limb & orbital track beneath the satellite
-  pushQuad(pts, -0.88, 0.62, -0.1, 0.34, 0.78, 0.78, 120, 0.014, rng, 0.5, 2);
-  pushQuad(pts, -0.84, 0.74, -0.06, 0.5, 0.72, 0.84, 76, 0.014, rng, 0.32, 2);
-  // Distant stars
-  const stars: [number, number][] = [
-    [-0.72, -0.68],
-    [0.34, -0.72],
-    [0.72, -0.6],
-    [-0.78, 0.18],
-  ];
-  for (const [stx, sty] of stars) {
-    pushSegment(pts, stx - 0.04, sty, stx + 0.04, sty, 8, 0.007, rng, 0.95, 2);
-    pushSegment(pts, stx, sty - 0.04, stx, sty + 0.04, 8, 0.007, rng, 0.95, 2);
+  // Small top telemetry mast & thruster nozzle on top of bus
+  pushSegment(pts, 0, -0.24, 0, -0.44, 28, 0.005, rng, 0.88, 0);
+  pushArc(pts, 0, -0.46, 0.034, 0.034, 0, Math.PI * 2, 20, 0.004, rng, 0.98, 0, 0);
+
+  // 4) part=2: Clean focused downlink radio signal arcs beaming downward from the dish horn
+  for (let w = 0; w < 3; w += 1) {
+    const rad = 0.11 + w * 0.095;
+    pushArc(pts, 0, 0.52, rad, rad, Math.PI * 0.22, Math.PI * 0.78, 32 + w * 10, 0.006, rng, 0.96 - w * 0.15, 0, 2);
   }
-  return pts;
+
+  return rotatePoints(pts, -0.42);
 }
 
 /* 13. BOTANICAL LEAF — Detailed venation + breeze sway + floating pollen motes! */
@@ -1097,54 +1093,99 @@ function sampleLaw(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 15. ECONOMICS & FINANCE — Rising market bars + dynamic animated growth trend line!
-   part=0: Axes, grid ticks & rising bar columns
-   part=1: Glowing growth trend curve & data nodes (pulses smoothly left-to-right!)
+/* 15. ECONOMICS & FINANCE — 3D Global Trade Wireframe Globe with Orbital Capital Flow Arcs!
+   part=0: Crisp 3D geodesic globe (5 latitude parallels + 6 rotating meridian great circles)
+   part=1: Glowing arched capital/trade corridors looping around the globe!
+   part=2: Major global financial exchange nodes pulsing on the surface
 */
 function sampleEconomics(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  // Coordinate axes & arrowheads
-  pushSegment(pts, -0.76, 0.62, 0.8, 0.62, 130, 0.015, rng, 0.72, 0);
-  pushSegment(pts, -0.76, 0.62, -0.76, -0.72, 118, 0.015, rng, 0.72, 0);
-  // Subtle horizontal reference grid
-  for (const gy of [-0.42, -0.08, 0.26]) {
-    pushSegment(pts, -0.72, gy, 0.76, gy, 42, 0.01, rng, 0.28, 0);
+  const R = 0.62;
+
+  // part=0: 5 crisp 3D latitude circles (-56, -28, 0, +28, +56 deg)
+  for (const latDeg of [-56, -28, 0, 28, 56]) {
+    const lat = (latDeg * Math.PI) / 180;
+    const y = Math.sin(lat) * R;
+    const rRing = Math.cos(lat) * R;
+    const count = Math.max(48, Math.round(rRing * 155));
+    for (let i = 0; i < count; i += 1) {
+      const lon = (i / count) * Math.PI * 2;
+      pts.push({
+        x: Math.cos(lon) * rRing + (rng() - 0.5) * 0.006,
+        y: y + (rng() - 0.5) * 0.006,
+        z: Math.sin(lon) * rRing,
+        accent: latDeg === 0 ? 0.85 : 0.55,
+        part: 0,
+        param: lon,
+      });
+    }
   }
-  // 5 rising financial candlestick / bar columns
-  const bars: [number, number][] = [
-    [-0.54, 0.34],
-    [-0.26, 0.18],
-    [0.02, 0.02],
-    [0.3, -0.18],
-    [0.58, -0.4],
+
+  // part=0: 6 crisp 3D meridian great circles (every 30 degrees)
+  for (let m = 0; m < 6; m += 1) {
+    const lon = (m * Math.PI) / 6;
+    const cosL = Math.cos(lon);
+    const sinL = Math.sin(lon);
+    for (let i = 0; i < 96; i += 1) {
+      const a = (i / 96) * Math.PI * 2;
+      const rHoriz = Math.cos(a) * R;
+      pts.push({
+        x: rHoriz * cosL + (rng() - 0.5) * 0.006,
+        y: Math.sin(a) * R + (rng() - 0.5) * 0.006,
+        z: rHoriz * sinL,
+        accent: 0.58,
+        part: 0,
+        param: a,
+      });
+    }
+  }
+
+  // part=1: Twin tilted orbital capital/trade flow rings circling the globe!
+  const orbits: [number, number][] = [
+    [0.42, 0.8],
+    [-0.48, 0.76],
   ];
-  const halfW = 0.085;
-  for (const [bx, topY] of bars) {
-    pushSegment(pts, bx - halfW, 0.62, bx - halfW, topY, 44, 0.012, rng, 0.68, 0);
-    pushSegment(pts, bx + halfW, 0.62, bx + halfW, topY, 44, 0.012, rng, 0.68, 0);
-    pushSegment(pts, bx - halfW, topY, bx + halfW, topY, 22, 0.012, rng, 0.82, 0);
-    // Internal vertical stipple fill
-    pushSegment(pts, bx, 0.6, bx, topY + 0.04, 24, 0.032, rng, 0.45, 0);
+  for (const [tilt, rOrb] of orbits) {
+    const cT = Math.cos(tilt);
+    const sT = Math.sin(tilt);
+    for (let i = 0; i < 120; i += 1) {
+      const a = (i / 120) * Math.PI * 2;
+      const ox = Math.cos(a) * rOrb;
+      const oz = Math.sin(a) * rOrb;
+      const oy = ox * sT;
+      pts.push({
+        x: ox * cT + (rng() - 0.5) * 0.006,
+        y: oy + (rng() - 0.5) * 0.006,
+        z: oz,
+        accent: 0.96,
+        part: 1,
+        param: i / 120,
+      });
+    }
   }
-  // part=1: Sweeping growth trajectory curve & node points + upward arrow
-  const curvePts: [number, number][] = [
-    [-0.64, 0.32],
-    [-0.32, 0.05],
-    [-0.02, 0.12],
-    [0.32, -0.34],
-    [0.72, -0.64],
+
+  // part=2: 4 luminous financial hub nodes anchored on globe surface
+  const hubs: [number, number][] = [
+    [0.35, -0.35],
+    [-0.42, -0.22],
+    [0.48, 0.24],
+    [-0.2, 0.42],
   ];
-  for (let i = 0; i < curvePts.length - 1; i += 1) {
-    const [x0, y0] = curvePts[i];
-    const [x1, y1] = curvePts[i + 1];
-    pushSegment(pts, x0, y0, x1, y1, 62, 0.014, rng, 0.96, 1);
+  for (const [hx, hy] of hubs) {
+    const hz = Math.sqrt(Math.max(0.02, R * R - hx * hx - hy * hy));
+    for (let k = 0; k < 22; k += 1) {
+      const a = rng() * Math.PI * 2;
+      const rad = Math.sqrt(rng()) * 0.048;
+      pts.push({
+        x: hx + Math.cos(a) * rad,
+        y: hy + Math.sin(a) * rad,
+        z: hz,
+        accent: 1,
+        part: 2,
+        param: hx,
+      });
+    }
   }
-  for (const [nx, ny] of curvePts) {
-    pushArc(pts, nx, ny, 0.042, 0.042, 0, Math.PI * 2, 24, 0.008, rng, 1, 0, 1);
-  }
-  // Arrowhead at peak
-  pushSegment(pts, 0.72, -0.64, 0.56, -0.63, 20, 0.01, rng, 1, 1);
-  pushSegment(pts, 0.72, -0.64, 0.68, -0.48, 20, 0.01, rng, 1, 1);
   return pts;
 }
 
@@ -1373,46 +1414,56 @@ function samplePsychology(rng: () => number): CloudPoint[] {
   return pts;
 }
 
-/* 20. JOURNALISM & MEDIA — Broadsheet newspaper + editorial broadcast microphone & live waves!
-   part=0: Broadsheet front-page frame, masthead banner, lead photo box & multi-column press lines
-   part=1: Live broadcast signal waves radiating dynamically from the press antenna/mic!
+/* 20. JOURNALISM & MEDIA — Razor-Sharp Lattice Broadcast Tower & Symmetrical Radio Waves!
+   part=0: Architectural tapered lattice broadcast tower with X-bracing, spire & studio base
+   part=1: Glowing transmitter beacon tip at top of spire
+   part=2: 4 pairs of crisp symmetrical radio broadcast arcs radiating left & right!
 */
 function sampleJournalism(rng: () => number): CloudPoint[] {
   const pts: CloudPoint[] = [];
-  // Main broadsheet front page rectangle (-0.72..0.38, -0.58..0.64)
-  pushSegment(pts, -0.72, -0.58, 0.38, -0.58, 96, 0.015, rng, 0.85, 0);
-  pushSegment(pts, 0.38, -0.58, 0.38, 0.64, 104, 0.015, rng, 0.85, 0);
-  pushSegment(pts, 0.38, 0.64, -0.72, 0.64, 96, 0.015, rng, 0.85, 0);
-  pushSegment(pts, -0.72, 0.64, -0.72, -0.58, 104, 0.015, rng, 0.85, 0);
-  // Folded back-page shadow rim on right
-  pushSegment(pts, 0.38, -0.46, 0.48, -0.46, 16, 0.012, rng, 0.55, 0);
-  pushSegment(pts, 0.48, -0.46, 0.48, 0.64, 86, 0.014, rng, 0.55, 0);
-  pushSegment(pts, 0.38, 0.64, 0.48, 0.64, 16, 0.012, rng, 0.55, 0);
-  // Masthead headline banner
-  pushSegment(pts, -0.62, -0.42, 0.28, -0.42, 82, 0.018, rng, 0.96, 0);
-  pushSegment(pts, -0.62, -0.34, 0.28, -0.34, 68, 0.012, rng, 0.65, 0);
-  // Lead editorial photo frame (left column)
-  pushSegment(pts, -0.62, -0.22, -0.18, -0.22, 36, 0.012, rng, 0.78, 0);
-  pushSegment(pts, -0.18, -0.22, -0.18, 0.14, 32, 0.012, rng, 0.78, 0);
-  pushSegment(pts, -0.18, 0.14, -0.62, 0.14, 36, 0.012, rng, 0.78, 0);
-  pushSegment(pts, -0.62, 0.14, -0.62, -0.22, 32, 0.012, rng, 0.78, 0);
-  // Two-column printed news copy lines
-  for (let row = 0; row < 4; row += 1) {
-    const ry = -0.18 + row * 0.1;
-    pushSegment(pts, -0.08, ry, 0.28, ry, 30, 0.011, rng, 0.62, 0);
+  const apexY = -0.58;
+  const baseY = 0.74;
+
+  // part=0: Tapered twin lattice tower legs & horizontal studio ground line
+  pushSegment(pts, 0, apexY, -0.36, baseY, 130, 0.007, rng, 0.92, 0);
+  pushSegment(pts, 0, apexY, 0.36, baseY, 130, 0.007, rng, 0.92, 0);
+  pushSegment(pts, 0, apexY - 0.16, 0, apexY, 26, 0.006, rng, 0.98, 0); // Spire needle
+  pushSegment(pts, -0.56, baseY, 0.56, baseY, 92, 0.007, rng, 0.7, 0); // Ground baseline
+
+  // 5 horizontal truss tiers + crisp X-bracing diagonals inside the tower!
+  const tiers = [0.22, 0.42, 0.62, 0.82, 1.0];
+  for (let i = 0; i < tiers.length; i += 1) {
+    const t = tiers[i];
+    const y = apexY + (baseY - apexY) * t;
+    const halfW = 0.36 * t;
+    if (i < tiers.length - 1) {
+      pushSegment(pts, -halfW, y, halfW, y, Math.max(18, Math.round(halfW * 120)), 0.006, rng, 0.78, 0);
+    }
+    if (i > 0) {
+      const prevT = tiers[i - 1];
+      const prevY = apexY + (baseY - apexY) * prevT;
+      const prevW = 0.36 * prevT;
+      const diagDots = Math.max(20, Math.round((halfW + prevW) * 65));
+      pushSegment(pts, -prevW, prevY, halfW, y, diagDots, 0.006, rng, 0.65, 0);
+      pushSegment(pts, prevW, prevY, -halfW, y, diagDots, 0.006, rng, 0.65, 0);
+    }
   }
-  for (let row = 0; row < 4; row += 1) {
-    const ry = 0.24 + row * 0.095;
-    pushSegment(pts, -0.62, ry, -0.18, ry, 32, 0.011, rng, 0.58, 0);
-    pushSegment(pts, -0.08, ry, 0.28, ry, 30, 0.011, rng, 0.58, 0);
-  }
-  // part=1: Live broadcast microphone & radiating news signal arcs on top-right
-  pushArc(pts, 0.56, -0.36, 0.075, 0.11, 0, Math.PI * 2, 44, 0.012, rng, 0.96, 0, 1);
-  pushSegment(pts, 0.56, -0.24, 0.56, -0.08, 18, 0.011, rng, 0.85, 1);
-  pushSegment(pts, 0.48, -0.08, 0.64, -0.08, 18, 0.011, rng, 0.85, 1);
-  pushArc(pts, 0.56, -0.36, 0.19, 0.19, -Math.PI * 0.42, Math.PI * 0.35, 42, 0.012, rng, 0.92, 0, 1);
-  pushArc(pts, 0.56, -0.36, 0.31, 0.31, -Math.PI * 0.4, Math.PI * 0.32, 52, 0.012, rng, 0.76, 0, 1);
-  pushArc(pts, 0.56, -0.36, 0.43, 0.43, -Math.PI * 0.38, Math.PI * 0.3, 56, 0.012, rng, 0.58, 0, 1);
+
+  // part=1: Glowing broadcast transmitter beacon sphere at apex
+  pushArc(pts, 0, apexY, 0.068, 0.068, 0, Math.PI * 2, 46, 0.006, rng, 1, 0, 1);
+  pushArc(pts, 0, apexY, 0.032, 0.032, 0, Math.PI * 2, 22, 0.005, rng, 1, 0, 1);
+
+  // part=2: 4 symmetrical pairs of crisp concentric broadcast radio waves left & right!
+  const waveRadii = [0.2, 0.36, 0.52, 0.68];
+  waveRadii.forEach((rad, idx) => {
+    const count = 42 + idx * 14;
+    const acc = 0.96 - idx * 0.14;
+    // Right-propagating radio wave arc
+    pushArc(pts, 0, apexY, rad, rad, -Math.PI * 0.24, Math.PI * 0.24, count, 0.007, rng, acc, 0, 2);
+    // Left-propagating radio wave arc
+    pushArc(pts, 0, apexY, rad, rad, Math.PI * 0.76, Math.PI * 1.24, count, 0.007, rng, acc, 0, 2);
+  });
+
   return pts;
 }
 
