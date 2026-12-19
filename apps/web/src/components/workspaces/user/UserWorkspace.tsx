@@ -891,7 +891,7 @@ export function UserWorkspace({
                         />
                       </section>
                     ) : null}
-                    <details className="rounded-lg border border-border bg-surface p-4"><summary className="mb-3 cursor-pointer text-sm font-semibold">{locale === "vi" ? "Sắp xếp theo notebook" : "Organize by notebook"}</summary>
+                    <details className="group rounded-2xl border border-border bg-surface p-5 shadow-xs"><summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden group-open:mb-4"><span>{locale === "vi" ? "Sắp xếp theo notebook" : "Organize by notebook"}</span><span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted"><span>{filteredNotebooks.length} notebook</span><ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden="true" /></span></summary>
                       {filteredNotebooks.length === 0 ? (
                         <EmptyState
                           message={

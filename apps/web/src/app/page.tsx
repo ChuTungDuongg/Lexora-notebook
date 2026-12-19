@@ -753,9 +753,10 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <details className="mt-8 rounded-2xl border border-border bg-canvas/75 p-4 text-sm">
-            <summary className="cursor-pointer font-medium text-ink">
-              {vi ? "Lexora Desktop — Phiên bản & kiểm tra cập nhật ngoại tuyến" : "Lexora Desktop — Releases & offline update check"}
+          <details className="group mt-8 rounded-2xl border border-border bg-canvas/75 p-4 text-sm">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-ink [&::-webkit-details-marker]:hidden">
+              <span>{vi ? "Lexora Desktop — Phiên bản & kiểm tra cập nhật ngoại tuyến" : "Lexora Desktop — Releases & offline update check"}</span>
+              <ArrowRight size={15} className="shrink-0 text-ink-muted transition-transform group-open:rotate-90" aria-hidden="true" />
             </summary>
             <div className="mt-4">
               <ReleaseCheck />
