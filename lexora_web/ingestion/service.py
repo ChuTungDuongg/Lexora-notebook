@@ -36,7 +36,8 @@ class IngestionService:
             raise HTTPException(409, detail={'code':'UPLOAD_RESOURCE_GONE','message':'Tài liệu của thao tác này không còn tồn tại.'})
         return UploadResponse(operation_id=operation['id'],reused=reused,**dict(row)).model_dump()
 
-    def upload(self, user, notebook_id, chunks, filename, operation_key, title=None, content_type=None):
+    def upload(self, user, notebook_id, chunks, filename, operation_key, title=None, content_type=None,
+               *, auto_translate: bool = False, estimated_translate_tokens: int | None = None):
         if not operation_key or len(operation_key) > 240 or any(unicodedata.category(c).startswith('C') for c in operation_key):
             raise HTTPException(400,detail={'code':'INVALID_OPERATION_KEY','message':'Cần khóa thao tác tải lên hợp lệ.'})
         filename = normalize_filename(filename or 'document.pdf')
@@ -69,6 +70,24 @@ class IngestionService:
                     else:
                         did,vid,jid = ('doc_'+uuid.uuid4().hex,'ver_'+uuid.uuid4().hex,'job_'+uuid.uuid4().hex)
                         op.update(document_id=did,document_version_id=vid,job_id=jid)
+                        if auto_translate:
+                            from lexora_web.ai.repository import LedgerError, TokenLedgerRepository
+                            from lexora_web.ingestion.accounting import current_billing_period
+                            est = (
+                                estimated_translate_tokens
+                                if estimated_translate_tokens is not None
+                                else max(
+                                    getattr(self.settings, 'ai_default_translate_hold', 6_000),
+                                    min(18_000, max(1, valid.page_count) * 600),
+                                )
+                            )
+                            try:
+                                TokenLedgerRepository(self.db, self.settings).check_free_upload_and_subsidy_admission_in_tx(
+                                    conn, user, current_billing_period(now), now,
+                                    with_translate=True, estimated_tokens=est,
+                                )
+                            except LedgerError as exc:
+                                raise UploadQuotaError(exc.status_code, exc.code, exc.message) from None
                         self.accounting.check_and_record_upload_in_tx(conn,user,op['id'],vid,now)
                         key = f'owners/{user.id}/docs/{did}/v1/source.pdf'
                         # Generated IDs make this object unique; no previous immutable object is removed on rollback.

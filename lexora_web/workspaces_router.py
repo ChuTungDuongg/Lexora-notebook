@@ -9,6 +9,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from lexora_web.database import LexoraDatabase, StaffGrantRecord, UserRecord
+from lexora_web.ai.repository import TokenLedgerRepository
 from lexora_web.releases_service import lookup_latest_release
 from lexora_web.library.repository import LibraryRepository
 from lexora_web.library.service import telemetry
@@ -91,9 +92,12 @@ def user_workspace(
     settings: SettingsDep,
 ) -> dict[str, Any]:
     plan = next((p for p in PLANS if p["code"] == ctx.user.plan_code), PLANS[0])
+    quota = TokenLedgerRepository(db, settings).get_quota_summary(ctx.user)
     return {
         "user": public_user(ctx.user),
-        "plan": {**plan, "used_tokens": 24_000, "is_sample_data": True},
+        "plan": {**plan, **{key: quota[key] for key in (
+            'used_tokens', 'held_tokens', 'available_tokens', 'subsidized_tokens', 'billing_period')},
+            "is_sample_data": False},
         "models": [
             {
                 **m,

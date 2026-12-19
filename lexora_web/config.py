@@ -57,9 +57,17 @@ class WebSettings:
     job_lease_seconds: int = 60
     job_max_attempts: int = 3
     extraction_timeout_seconds: int = 60
+    free_subsidy_budget_cap: int = 10_000_000
+    ai_max_concurrent_ops: int = 20
+    ai_default_qa_hold: int = 1_500
+    ai_default_translate_hold: int = 6_000
 
     def validate(self) -> None:
         """Fail closed when unsafe configurations are requested in production."""
+        if self.free_subsidy_budget_cap < 0 or min(
+            self.ai_max_concurrent_ops, self.ai_default_qa_hold, self.ai_default_translate_hold
+        ) < 1:
+            raise RuntimeError('AI holds/concurrency must be positive and subsidy cap nonnegative.')
         if self.env == "production" and self.auth_mode != "oidc":
             raise RuntimeError(
                 "Mock/dev Identity Provider (LEXORA_AUTH_MODE=dev_idp) is forbidden in production."
@@ -141,6 +149,10 @@ class WebSettings:
         if any(value < 1 for value in ingestion_settings.values()):
             raise RuntimeError('Day 04 limits and timeouts must be positive integers.')
         settings = cls(
+            **{name: int(os.environ.get('LEXORA_' + name.upper(), str(default)))
+               for name, default in (
+                   ('free_subsidy_budget_cap', 10_000_000), ('ai_max_concurrent_ops', 20),
+                   ('ai_default_qa_hold', 1_500), ('ai_default_translate_hold', 6_000))},
             **ingestion_settings,
             env=env,
             auth_mode=auth_mode,

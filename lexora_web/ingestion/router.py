@@ -55,13 +55,17 @@ async def upload_document(notebook_id: str, request: Request, ctx: AuthCtxDep):
             raise HTTPException(400,detail={'code':'EMPTY_FILE','message':'Tệp tải lên đang trống.'})
         operation_key = request.headers.get('Idempotency-Key') or form.get('operation_key')
         title = form.get('title')
+        raw_auto = form.get('auto_translate')
+        auto_translate = isinstance(raw_auto, str) and raw_auto.strip().lower() in {'1', 'true', 'yes'}
         if not isinstance(operation_key,str) or (title is not None and not isinstance(title,str)):
             raise HTTPException(400,detail={'code':'INVALID_OPERATION_KEY','message':'Cần khóa thao tác tải lên hợp lệ.'})
         def chunks():
             while chunk := uploaded.file.read(65536):
                 yield chunk
-        result = await run_in_threadpool(ingestion.upload,ctx.user,notebook_id,chunks(),uploaded.filename,
-                                         operation_key,title,uploaded.content_type)
+        result = await run_in_threadpool(
+            ingestion.upload, ctx.user, notebook_id, chunks(), uploaded.filename,
+            operation_key, title, uploaded.content_type, auto_translate=auto_translate,
+        )
     finally:
         await form.close()
     return JSONResponse(result,status_code=200 if result['reused'] else 202)

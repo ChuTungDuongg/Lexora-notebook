@@ -57,8 +57,13 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     app.state.settings = resolved
     app.state.db = db
     app.state.library = LibraryService(db, storage)
+    from lexora_web.ai.adapter import TokenLedgerAllowanceAdapter
+    from lexora_web.ai.service import AiGatewayService
     from lexora_web.ingestion.service import IngestionService
-    app.state.ingestion = IngestionService(db, storage, resolved)
+
+    token_adapter = TokenLedgerAllowanceAdapter(db, resolved)
+    app.state.ingestion = IngestionService(db, storage, resolved, token_adapter=token_adapter)
+    app.state.ai_gateway = AiGatewayService(db, resolved)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next: Any) -> Response:
@@ -68,7 +73,7 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
         response.headers["X-Request-ID"] = request.state.request_id
         # Authentication dependencies execute before route handlers, including CSRF.
         # Audit failed authentication here so all library endpoints are covered.
-        prefixes = ("/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations")
+        prefixes = ("/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations", "/api/ai", "/api/user/quota", "/api/user/usage")
         if response.status_code == 401 and any(request.url.path == p or request.url.path.startswith(p + "/") for p in prefixes):
             from lexora_web.security import SESSION_COOKIE_NAME
             from lexora_web.library.policy import audit_denial
@@ -76,7 +81,15 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
             import time
             reason = "SESSION_EXPIRED" if session and session.expires_at <= int(time.time()) else "UNAUTHENTICATED"
             parts = request.url.path.split("/")
-            kind = {"notebooks":"notebook", "documents":"document", "document-versions":"document_version", "citations":"citation"}[parts[2]]
+            kind_map = {
+                "notebooks": "notebook",
+                "documents": "document",
+                "document-versions": "document_version",
+                "citations": "citation",
+                "ai": "ai_operation",
+                "user": "user_quota",
+            }
+            kind = kind_map.get(parts[2], "resource")
             resource_id = parts[3] if len(parts) > 3 else "collection"
             audit_denial(db, request, None, kind, resource_id, reason)
         response.headers.setdefault("Cache-Control", "no-store")
@@ -99,6 +112,8 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     app.include_router(library_router)
     from lexora_web.ingestion.router import ingestion_router
     app.include_router(ingestion_router)
+    from lexora_web.ai.router import ai_router
+    app.include_router(ai_router)
     app.include_router(auth_router)
     _try_include_optional_routers(app)
     return app
