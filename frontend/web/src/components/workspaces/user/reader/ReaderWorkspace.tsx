@@ -2,7 +2,7 @@
 import { useSmartRefresh } from "@/lib/useSmartRefresh";
 import { workspaceText } from "@/lib/workspace-copy";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -19,7 +19,6 @@ import {
   Toast,
 } from "@/components/ui";
 import {
-  AiOperationItem,
   ApiError,
   AuthMeResponse,
   CitationItem,
@@ -27,21 +26,22 @@ import {
   DocumentVersionItem,
   ExtractedPageItem,
   ProcessingProgressItem,
+  QaScope,
   RetrievalHit,
   UserQuotaResponse,
   UserWorkspaceResponse,
   VisionInventoryResponse,
   apiFetch,
-  cancelAiOperation,
-  createAiOperation,
+  createQaAnswer,
   fetchCitation,
   fetchDocumentDetail,
   fetchDocumentVision,
+  fetchQaAnswer,
   fetchUserQuota,
-  fetchUserUsageHistory,
   fetchVersionCitations,
   fetchVersionPages,
   fetchVersionProgress,
+  resolveQaCitation,
 } from "@/lib/api";
 import {
   clearPendingRetrievalTarget,
@@ -51,18 +51,25 @@ import {
 import {
   PdfHighlightTarget,
   ReadingAnchor,
+  highlightFromQaCitation,
   highlightFromRetrievalHit,
 } from "@/lib/translation-context";
-
-function generateAiIdempotencyKey(prefix: string): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`;
-  }
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
-}
+import {
+  QA_DEFAULT_CONTEXT,
+  QA_DEFAULT_MODEL,
+  QA_MAX_PROMPT_LENGTH,
+  QA_MAX_SELECTION_ITEMS,
+  QaErrorState,
+  QaPendingRetry,
+  QaReadingReturnAnchor,
+  QaSelectionEntry,
+  QaTurn,
+  QaVerifiedCitationState,
+  buildQaRequestFingerprint,
+  classifyQaApiError,
+  generateQaIdempotencyKey,
+  qaSelectionKey,
+} from "@/lib/qa";
 import { useLocale } from "@/lib/i18n";
 import { ReaderToolbar } from "./ReaderToolbar";
 import { TranslationPanel } from "./TranslationPanel";
@@ -100,15 +107,32 @@ export function ReaderWorkspace({
   ]);
   const [selectedModel, setSelectedModel] = useState("Lexora AI");
   const [quota, setQuota] = useState<UserQuotaResponse | null>(null);
-  const [operations, setOperations] = useState<AiOperationItem[]>([]);
-  const [aiSubmitting, setAiSubmitting] = useState(false);
-  const [aiError, setAiError] = useState("");
-  const [pendingRetry, setPendingRetry] = useState<{
-    operationType: "qa" | "translate";
-    prompt: string;
-    model: string;
-    idempotencyKey: string;
-  } | null>(null);
+
+  // Day 09 Grounded Q&A state (lifted here to survive panel toggles, resizes, and mobile tab switches;
+  // strictly wiped on document/user switch, logout, BFCache, or 401/403/404 revocation).
+  const [qaActiveTab, setQaActiveTab] = useState<"assistant" | "citations">(
+    "assistant",
+  );
+  const [qaDraftPrompt, setQaDraftPrompt] = useState("");
+  const [qaScope, setQaScope] = useState<QaScope>("document");
+  const [qaSelection, setQaSelection] = useState<QaSelectionEntry[]>([]);
+  const [qaSelectionLostNotice, setQaSelectionLostNotice] = useState(false);
+  const [qaTurns, setQaTurns] = useState<QaTurn[]>([]);
+  const [qaSubmitting, setQaSubmitting] = useState(false);
+  const [qaRefreshingAnswerId, setQaRefreshingAnswerId] = useState<
+    string | null
+  >(null);
+  const [resolvingCitationKey, setResolvingCitationKey] = useState<
+    string | null
+  >(null);
+  const [qaError, setQaError] = useState<QaErrorState | null>(null);
+  const [qaPendingRetry, setQaPendingRetry] = useState<QaPendingRetry | null>(
+    null,
+  );
+  const [verifiedQaCitation, setVerifiedQaCitation] =
+    useState<QaVerifiedCitationState | null>(null);
+  const [previousReadingLocation, setPreviousReadingLocation] =
+    useState<QaReadingReturnAnchor | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState<{
@@ -176,20 +200,27 @@ export function ReaderWorkspace({
 
   const abortRef = useRef<AbortController | null>(null);
   const quotaRequestRef = useRef<AbortController | null>(null);
-  const mutationRef = useRef<AbortController | null>(null);
+  const qaSubmitAbortRef = useRef<AbortController | null>(null);
+  const qaPollAbortRef = useRef<AbortController | null>(null);
+  const qaCitationAbortRef = useRef<AbortController | null>(null);
+  const qaSubmittingLockRef = useRef(false);
+  const qaEpochRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const wipeSensitiveState = useCallback(() => {
+    qaEpochRef.current += 1;
     abortRef.current?.abort();
     quotaRequestRef.current?.abort();
-    mutationRef.current?.abort();
+    qaSubmitAbortRef.current?.abort();
+    qaPollAbortRef.current?.abort();
+    qaCitationAbortRef.current?.abort();
+    qaSubmittingLockRef.current = false;
     clearPendingRetrievalTarget();
     setRightPanel("closed");
     setVisionInventory(null);
     setVisionLoading(false);
     setVisionPromptDismissed(false);
     setVisionUpdateNonce(0);
-    setAiSubmitting(false);
     setHighlight(null);
     setReadingAnchor(null);
     setTranslationActive(false);
@@ -200,9 +231,19 @@ export function ReaderWorkspace({
     setExtractedPages([]);
     setVerifiedCitation(null);
     setQuota(null);
-    setOperations([]);
-    setAiError("");
-    setPendingRetry(null);
+    setQaActiveTab("assistant");
+    setQaDraftPrompt("");
+    setQaScope("document");
+    setQaSelection([]);
+    setQaSelectionLostNotice(false);
+    setQaTurns([]);
+    setQaSubmitting(false);
+    setQaRefreshingAnswerId(null);
+    setResolvingCitationKey(null);
+    setQaError(null);
+    setQaPendingRetry(null);
+    setVerifiedQaCitation(null);
+    setPreviousReadingLocation(null);
   }, []);
 
   const handleApiAccessError = useCallback(
@@ -248,11 +289,8 @@ export function ReaderWorkspace({
           signal: controller.signal,
         }).catch(() => null),
         fetchUserQuota(controller.signal).catch(() => null),
-        fetchUserUsageHistory({ limit: 50 }, controller.signal).catch(
-          () => null,
-        ),
       ])
-        .then(([docRes, wsRes, quotaRes, usageRes]) => {
+        .then(([docRes, wsRes, quotaRes]) => {
           if (controller.signal.aborted) return;
           if (notebookId && docRes.document.notebook_id !== notebookId) {
             setAccessDenied({
@@ -295,17 +333,7 @@ export function ReaderWorkspace({
             setCurrentPage(1);
           }
           if (quotaRes) {
-      setQuota(quotaRes);
-          }
-          if (usageRes) {
-            setOperations(
-              usageRes.operations.filter(
-                (op) =>
-                  op.document_id === docRes.document.id ||
-                  (preferredVersion &&
-                    op.document_version_id === preferredVersion.id),
-              ),
-            );
+            setQuota(quotaRes);
           }
           if (preferredVersion) {
             fetchVersionPages(preferredVersion.id, controller.signal)
@@ -417,14 +445,31 @@ export function ReaderWorkspace({
   const handleSelectVersion = useCallback(
     async (
       version: DocumentVersionItem,
-      options: { preserveHighlight?: PdfHighlightTarget | null; targetPage?: number } = {},
+      options: {
+        preserveHighlight?: PdfHighlightTarget | null;
+        targetPage?: number;
+        preserveQaState?: boolean;
+      } = {},
     ) => {
       setActiveVersion(version);
       setVerifiedCitation(null);
       setHighlight(options.preserveHighlight ?? null);
       setTranslationActive(false);
       setCurrentPage(options.targetPage ?? 1);
-      mutationRef.current?.abort();
+      if (!options.preserveQaState) {
+        qaSubmitAbortRef.current?.abort();
+        qaSubmittingLockRef.current = false;
+        setQaSubmitting(false);
+        setQaPendingRetry(null);
+        // If user had an active selection on the prior version, clear it and require explicit
+        // scope confirmation instead of silently falling back to sending the whole PDF.
+        if (qaScope === "selection" && qaSelection.length > 0) {
+          setQaSelection([]);
+          setQaSelectionLostNotice(true);
+        } else {
+          setQaSelection([]);
+        }
+      }
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -446,7 +491,7 @@ export function ReaderWorkspace({
         if (err instanceof ApiError) handleApiAccessError(err);
       }
     },
-    [handleApiAccessError],
+    [handleApiAccessError, qaScope, qaSelection.length],
   );
 
   const handleNavigatePage = useCallback(
@@ -548,36 +593,27 @@ export function ReaderWorkspace({
     ],
   );
 
-  const handleRefreshProgress = useCallback(async () => {
-    if (!activeVersion) return;
-    try {
-      const signal = abortRef.current?.signal;
-      const latest = await fetchVersionProgress(activeVersion.id, signal);
-      if (signal?.aborted) return;
-      setProgress(latest);
-      setToast(
-        locale === "vi"
-          ? "Đã xác minh tiến độ mới nhất từ máy chủ."
-          : "Progress verified.",
-      );
-    } catch (err: unknown) {
-      if (err instanceof ApiError) handleApiAccessError(err);
-    }
-  }, [activeVersion, handleApiAccessError, locale]);
-
   const handleInspectCitation = useCallback(
     async (citation: CitationItem) => {
       try {
         const signal = abortRef.current?.signal;
         const verified = await fetchCitation(citation.id, signal);
         if (signal?.aborted) return;
+        if (activeVersion) {
+          setPreviousReadingLocation({
+            documentVersionId: activeVersion.id,
+            pageNumber: currentPage,
+            highlight,
+          });
+        }
         setVerifiedCitation(verified);
         setCurrentPage(verified.page_number);
+        setMobileTab("original");
       } catch (err: unknown) {
         if (err instanceof ApiError) handleApiAccessError(err);
       }
     },
-    [handleApiAccessError],
+    [activeVersion, currentPage, handleApiAccessError, highlight],
   );
 
   const toggleFullscreen = useCallback(() => {
@@ -596,177 +632,558 @@ export function ReaderWorkspace({
     }
   }, []);
 
-  const syncQuotaAndOperations = useCallback(async (signal?: AbortSignal) => {
-    if (!detail || quotaRequestRef.current) return;
-    const controller = new AbortController();
-    quotaRequestRef.current = controller;
-    const abort = () => controller.abort();
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) controller.abort();
-    try {
-      const [quotaRes, usageRes] = await Promise.all([
-        fetchUserQuota(controller.signal),
-        fetchUserUsageHistory({ limit: 10 }, controller.signal),
-      ]);
-      if (controller.signal.aborted) return;
-      setQuota(quotaRes);
-      setOperations(
-        usageRes.operations.filter(
-          (op) =>
-            op.document_id === detail.document.id ||
-            (activeVersion && op.document_version_id === activeVersion.id),
-        ),
-      );
-    } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 401) {
-        handleApiAccessError(err);
+  const syncQuota = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!detail || quotaRequestRef.current) return;
+      const controller = new AbortController();
+      quotaRequestRef.current = controller;
+      const abort = () => controller.abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) controller.abort();
+      try {
+        const quotaRes = await fetchUserQuota(controller.signal);
+        if (controller.signal.aborted) return;
+        setQuota(quotaRes);
+      } catch (err: unknown) {
+        if (err instanceof ApiError && err.status === 401) {
+          handleApiAccessError(err);
+        }
+        if (signal && !signal.aborted) throw err;
+      } finally {
+        signal?.removeEventListener("abort", abort);
+        if (quotaRequestRef.current === controller)
+          quotaRequestRef.current = null;
       }
-      if (signal && !signal.aborted) throw err;
-    } finally {
-      signal?.removeEventListener("abort", abort);
-      if (quotaRequestRef.current === controller) quotaRequestRef.current = null;
-    }
-  }, [detail, activeVersion, handleApiAccessError]);
+    },
+    [detail, handleApiAccessError],
+  );
 
   useEffect(() => () => { quotaRequestRef.current?.abort(); }, [documentId, activeVersionId]);
-  useEffect(() => () => { mutationRef.current?.abort(); abortRef.current?.abort(); }, [documentId]);
+  useEffect(() => () => {
+    qaSubmitAbortRef.current?.abort();
+    qaPollAbortRef.current?.abort();
+    qaCitationAbortRef.current?.abort();
+    abortRef.current?.abort();
+  }, [documentId]);
 
-  const activeOperation = operations.some(op => ["held", "dispatched"].includes(op.status));
-  useSmartRefresh(syncQuotaAndOperations, ingestionActive || translationActive || activeOperation, `${session.user.id}:${documentId}:${activeVersionId}`);
+  const hasPendingQaTurn = qaTurns.some(
+    (turn) => turn.response.answer_status === "pending",
+  );
+  useSmartRefresh(
+    syncQuota,
+    ingestionActive || translationActive || hasPendingQaTurn,
+    `${session.user.id}:${documentId}:${activeVersionId}`,
+  );
 
-  const executeAiOperation = useCallback(
-    async (
-      operationType: "qa" | "translate",
-      prompt: string,
-      modelName: string,
-      existingKey?: string,
-    ) => {
-      if (!activeVersion) return;
-      const controller = new AbortController();
-      mutationRef.current?.abort();
-      mutationRef.current = controller;
-      const key =
-        existingKey ||
-        generateAiIdempotencyKey(
-          operationType === "translate" ? "ai_tr" : "ai_qa",
+  // Poll pending QA answers via GET /api/qa/answers/{answer_id} (never re-dispatches POST).
+  const pendingQaAnswerIdsKey = useMemo(
+    () =>
+      qaTurns
+        .filter((turn) => turn.response.answer_status === "pending")
+        .map((turn) => turn.answer_id)
+        .join(","),
+    [qaTurns],
+  );
+
+  useEffect(() => {
+    if (!pendingQaAnswerIdsKey) return;
+    const answerIds = pendingQaAnswerIdsKey.split(",").filter(Boolean);
+    if (!answerIds.length) return;
+
+    const epoch = qaEpochRef.current;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const controller = new AbortController();
+    qaPollAbortRef.current?.abort();
+    qaPollAbortRef.current = controller;
+
+    const pollOnce = async () => {
+      if (disposed || epoch !== qaEpochRef.current) return;
+      if (typeof document !== "undefined" && document.hidden) {
+        timer = setTimeout(() => void pollOnce(), 3500);
+        return;
+      }
+      let anyResolved = false;
+      for (const answerId of answerIds) {
+        if (disposed || controller.signal.aborted || epoch !== qaEpochRef.current)
+          return;
+        try {
+          const latest = await fetchQaAnswer(answerId, controller.signal);
+          if (disposed || controller.signal.aborted || epoch !== qaEpochRef.current)
+            return;
+          setQaTurns((prev) =>
+            prev.map((turn) =>
+              turn.answer_id === answerId ? { ...turn, response: latest } : turn,
+            ),
+          );
+          if (latest.answer_status !== "pending") {
+            anyResolved = true;
+          }
+        } catch (err: unknown) {
+          if (disposed || controller.signal.aborted || epoch !== qaEpochRef.current)
+            return;
+          if (
+            err instanceof ApiError &&
+            (err.status === 401 || err.status === 403 || err.status === 404)
+          ) {
+            handleApiAccessError(err);
+            return;
+          }
+        }
+      }
+      if (anyResolved && !disposed && epoch === qaEpochRef.current) {
+        void syncQuota();
+        return;
+      }
+      if (!disposed && epoch === qaEpochRef.current) {
+        timer = setTimeout(() => void pollOnce(), 1500);
+      }
+    };
+
+    timer = setTimeout(() => void pollOnce(), 1200);
+    return () => {
+      disposed = true;
+      if (timer) clearTimeout(timer);
+      controller.abort();
+    };
+  }, [pendingQaAnswerIdsKey, handleApiAccessError, syncQuota]);
+
+  const qaSelectedKeys = useMemo(
+    () => new Set(qaSelection.map((entry) => qaSelectionKey(entry))),
+    [qaSelection],
+  );
+
+  const handleToggleQaSelection = useCallback(
+    (entry: QaSelectionEntry) => {
+      setQaSelectionLostNotice(false);
+      setQaSelection((prev) => {
+        const key = qaSelectionKey(entry);
+        const exists = prev.some((item) => qaSelectionKey(item) === key);
+        if (exists) {
+          return prev.filter((item) => qaSelectionKey(item) !== key);
+        }
+        if (prev.length >= QA_MAX_SELECTION_ITEMS) {
+          setToast(
+            locale === "vi"
+              ? `Tối đa ${QA_MAX_SELECTION_ITEMS} đoạn/ô cho một lượt hỏi đáp.`
+              : `Maximum ${QA_MAX_SELECTION_ITEMS} spans/cells per Q&A turn.`,
+          );
+          return prev;
+        }
+        return [...prev, entry];
+      });
+    },
+    [locale],
+  );
+
+  const handleSelectRowEntries = useCallback(
+    (entries: QaSelectionEntry[]) => {
+      setQaSelectionLostNotice(false);
+      setQaSelection((prev) => {
+        const prevKeys = new Set(prev.map((item) => qaSelectionKey(item)));
+        const allSelected = entries.every((e) =>
+          prevKeys.has(qaSelectionKey(e)),
         );
-      setAiSubmitting(true);
-      setAiError("");
+        if (allSelected) {
+          const removeKeys = new Set(entries.map((e) => qaSelectionKey(e)));
+          return prev.filter((item) => !removeKeys.has(qaSelectionKey(item)));
+        }
+        const next = [...prev];
+        for (const entry of entries) {
+          const key = qaSelectionKey(entry);
+          if (prevKeys.has(key)) continue;
+          if (next.length >= QA_MAX_SELECTION_ITEMS) {
+            setToast(
+              locale === "vi"
+                ? `Đã đạt giới hạn ${QA_MAX_SELECTION_ITEMS} đoạn/ô cho một lượt hỏi đáp.`
+                : `Reached the ${QA_MAX_SELECTION_ITEMS} span limit for one Q&A turn.`,
+            );
+            break;
+          }
+          next.push(entry);
+          prevKeys.add(key);
+        }
+        return next;
+      });
+    },
+    [locale],
+  );
+
+  const handleQaScopeChange = useCallback((nextScope: QaScope) => {
+    setQaScope(nextScope);
+    setQaSelectionLostNotice(false);
+    setQaError(null);
+  }, []);
+
+  const handleAcknowledgeSelectionLost = useCallback((nextScope?: QaScope) => {
+    if (nextScope) setQaScope(nextScope);
+    setQaSelectionLostNotice(false);
+    setQaError(null);
+  }, []);
+
+  const handleRefreshQaAnswer = useCallback(
+    async (answerId: string) => {
+      const epoch = qaEpochRef.current;
+      setQaRefreshingAnswerId(answerId);
+      setQaError(null);
       try {
-        const result = await createAiOperation(
+        const latest = await fetchQaAnswer(answerId);
+        if (epoch !== qaEpochRef.current) return;
+        setQaTurns((prev) =>
+          prev.map((turn) =>
+            turn.answer_id === answerId ? { ...turn, response: latest } : turn,
+          ),
+        );
+        if (qaPendingRetry?.answer_id === answerId) {
+          setQaPendingRetry(null);
+        }
+        void syncQuota();
+      } catch (err: unknown) {
+        if (epoch !== qaEpochRef.current) return;
+        if (err instanceof ApiError) {
+          if (err.status === 401 || err.status === 403 || err.status === 404) {
+            handleApiAccessError(err);
+            return;
+          }
+          setQaError(classifyQaApiError(err, locale));
+        } else {
+          setQaError({
+            kind: "network",
+            message:
+              locale === "vi"
+                ? "Không thể làm mới trạng thái câu trả lời. Kiểm tra mạng và thử lại."
+                : "Could not refresh answer status. Check your network and retry.",
+            retryable: true,
+          });
+        }
+      } finally {
+        if (epoch === qaEpochRef.current) {
+          setQaRefreshingAnswerId((cur) => (cur === answerId ? null : cur));
+        }
+      }
+    },
+    [handleApiAccessError, locale, qaPendingRetry, syncQuota],
+  );
+
+  const executeQaSubmit = useCallback(
+    async (
+      rawPrompt: string,
+      retryOverride?: QaPendingRetry,
+    ) => {
+      // Synchronous lock prevents double-click / rapid Enter duplicate requests.
+      if (qaSubmittingLockRef.current) return;
+      if (!activeVersion) return;
+
+      const prompt = (retryOverride?.prompt ?? rawPrompt).trim();
+      const scope = retryOverride?.scope ?? qaScope;
+      const versionIdForRequest =
+        retryOverride?.document_version_id ?? activeVersion.id;
+      const pageNumberForRequest =
+        scope === "page"
+          ? (retryOverride?.page_number ?? currentPage)
+          : undefined;
+      const selectionForRequest =
+        scope === "selection"
+          ? (retryOverride?.selection ??
+            qaSelection.map((entry) => ({
+              block_id: entry.block_id,
+              source_sentence_id: entry.source_sentence_id ?? null,
+            })))
+          : undefined;
+
+      if (!prompt || prompt.length > QA_MAX_PROMPT_LENGTH) return;
+      if (
+        scope === "selection" &&
+        (!selectionForRequest ||
+          selectionForRequest.length < 1 ||
+          selectionForRequest.length > QA_MAX_SELECTION_ITEMS)
+      ) {
+        setQaError({
+          kind: "validation",
+          code: "INVALID_SELECTION",
+          message:
+            locale === "vi"
+              ? `Vui lòng chọn từ 1 đến ${QA_MAX_SELECTION_ITEMS} đoạn/ô trước khi gửi câu hỏi.`
+              : `Select between 1 and ${QA_MAX_SELECTION_ITEMS} spans/cells before submitting.`,
+        });
+        return;
+      }
+
+      const fingerprint = buildQaRequestFingerprint({
+        document_version_id: versionIdForRequest,
+        prompt,
+        scope,
+        page_number: pageNumberForRequest,
+        selection: selectionForRequest,
+      });
+
+      // If we already know an answer_id for this exact retry, prioritize GET status check first.
+      if (
+        retryOverride?.answer_id ||
+        (qaPendingRetry &&
+          qaPendingRetry.fingerprint === fingerprint &&
+          qaPendingRetry.answer_id)
+      ) {
+        const knownAnswerId =
+          retryOverride?.answer_id ?? qaPendingRetry!.answer_id!;
+        await handleRefreshQaAnswer(knownAnswerId);
+        return;
+      }
+
+      // Reuse exact Idempotency-Key when retrying the identical intent; mint new key only when intent changes.
+      const idempotencyKey =
+        retryOverride?.idempotency_key ||
+        (qaPendingRetry && qaPendingRetry.fingerprint === fingerprint
+          ? qaPendingRetry.idempotency_key
+          : generateQaIdempotencyKey());
+
+      const epoch = qaEpochRef.current;
+      qaSubmittingLockRef.current = true;
+      setQaSubmitting(true);
+      setQaError(null);
+
+      qaSubmitAbortRef.current?.abort();
+      const controller = new AbortController();
+      qaSubmitAbortRef.current = controller;
+
+      try {
+        const response = await createQaAnswer(
           {
-            operation_type: operationType,
-            model: modelName,
-            document_version_id: activeVersion.id,
+            document_version_id: versionIdForRequest,
             prompt,
-            scope:
-              operationType === "translate"
-                ? "full_document"
-                : `page_${currentPage}`,
-            client_source: "web",
+            model: QA_DEFAULT_MODEL,
+            context: QA_DEFAULT_CONTEXT,
+            scope,
+            page_number: pageNumberForRequest,
+            selection: selectionForRequest,
           },
           {
-            idempotencyKey: key,
+            idempotencyKey,
             csrfToken: session.csrf_token,
             signal: controller.signal,
           },
         );
-        if (controller.signal.aborted) return;
-        setPendingRetry(null);
-        setOperations((prev) => [
-          result,
-          ...prev.filter((item) => item.id !== result.id),
-        ]);
-        await syncQuotaAndOperations();
-        setToast(
-          result.status === "unknown"
-            ? locale === "vi"
-              ? "Mất kết nối sau khi gửi — hệ thống giữ nguyên số token để chờ đối soát."
-              : "Disconnected after dispatch — held tokens preserved for reconciliation."
-            : result.reused
-              ? locale === "vi"
-                ? "Đã khôi phục kết quả thao tác trước đó (không tính lặp)."
-                : "Reused previous operation result without duplicate billing."
-              : locale === "vi"
-                ? "Đã hoàn tất giao dịch AI Gateway mô phỏng và cập nhật sổ token."
-                : "Simulated AI Gateway operation settled in Token Ledger.",
-        );
+        if (controller.signal.aborted || epoch !== qaEpochRef.current) return;
+
+        setQaPendingRetry(null);
+        setQaDraftPrompt("");
+        setQaTurns((prev) => {
+          const existingIdx = prev.findIndex(
+            (t) => t.answer_id === response.answer_id,
+          );
+          const nextTurn: QaTurn = {
+            answer_id: response.answer_id,
+            document_version_id: versionIdForRequest,
+            prompt,
+            scope,
+            page_number: pageNumberForRequest,
+            selection_count: selectionForRequest?.length,
+            idempotency_key: idempotencyKey,
+            created_at: Date.now(),
+            response,
+          };
+          if (existingIdx >= 0) {
+            const copy = [...prev];
+            copy[existingIdx] = nextTurn;
+            return copy;
+          }
+          return [...prev, nextTurn];
+        });
+        void syncQuota();
       } catch (err: unknown) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || epoch !== qaEpochRef.current) return;
         if (err instanceof ApiError) {
           if (err.status === 401 || err.status === 403 || err.status === 404) {
-            if (
-              err.code === "RESOURCE_NOT_FOUND" ||
-              err.code === "ACCESS_REVOKED" ||
-              err.status === 401
-            ) {
-              handleApiAccessError(err);
-              return;
-            }
+            handleApiAccessError(err);
+            return;
           }
-          setAiError(err.message);
-          if (err.status >= 500 || err.code === "request_failed") {
-            setPendingRetry({
-              operationType,
+          const classified = classifyQaApiError(err, locale);
+          setQaError(classified);
+          if (classified.retryable) {
+            setQaPendingRetry({
+              document_version_id: versionIdForRequest,
               prompt,
-              model: modelName,
-              idempotencyKey: key,
+              scope,
+              page_number: pageNumberForRequest,
+              selection: selectionForRequest,
+              idempotency_key: idempotencyKey,
+              answer_id: null,
+              fingerprint,
             });
           } else {
-            setPendingRetry(null);
+            setQaPendingRetry(null);
           }
-          void syncQuotaAndOperations();
+          if (err.status === 429) {
+            void syncQuota();
+          }
         } else {
-          setAiError(
-            locale === "vi"
-              ? "Kết nối bị gián đoạn trước khi nhận phản hồi. Bấm Thử lại để dùng cùng mã Idempotency-Key (không gọi lặp)."
-              : "Connection interrupted before response. Click Retry to reuse the same Idempotency-Key safely.",
-          );
-          setPendingRetry({
-            operationType,
+          // Network failure / missing ACK: keep the EXACT same Idempotency-Key & payload for safe retry.
+          setQaPendingRetry({
+            document_version_id: versionIdForRequest,
             prompt,
-            model: modelName,
-            idempotencyKey: key,
+            scope,
+            page_number: pageNumberForRequest,
+            selection: selectionForRequest,
+            idempotency_key: idempotencyKey,
+            answer_id: null,
+            fingerprint,
+          });
+          setQaError({
+            kind: "network",
+            code: "NETWORK_INTERRUPTED",
+            message:
+              locale === "vi"
+                ? "Mất kết nối sau khi gửi yêu cầu. Hệ thống giữ nguyên khóa Idempotency-Key cũ — bấm «Thử lại an toàn» để kiểm tra/gửi lại đúng yêu cầu này mà không tạo lượt mới."
+                : "Connection dropped after sending. Keeping the exact Idempotency-Key — click Safe Retry without creating a duplicate request.",
+            retryable: true,
           });
         }
       } finally {
-        if (!controller.signal.aborted) setAiSubmitting(false);
+        qaSubmittingLockRef.current = false;
+        if (epoch === qaEpochRef.current && !controller.signal.aborted) {
+          setQaSubmitting(false);
+        }
       }
     },
     [
       activeVersion,
       currentPage,
-      session.csrf_token,
-      syncQuotaAndOperations,
       handleApiAccessError,
+      handleRefreshQaAnswer,
+      locale,
+      qaPendingRetry,
+      qaScope,
+      qaSelection,
+      session.csrf_token,
+      syncQuota,
+    ],
+  );
+
+  const handleOpenQaCitation = useCallback(
+    async (answerId: string, citationId: string) => {
+      if (!detail || !activeVersion) return;
+      const epoch = qaEpochRef.current;
+      const key = `${answerId}:${citationId}`;
+      qaCitationAbortRef.current?.abort();
+      const controller = new AbortController();
+      qaCitationAbortRef.current = controller;
+
+      setResolvingCitationKey(key);
+      setQaError(null);
+
+      try {
+        const resolved = await resolveQaCitation(
+          answerId,
+          citationId,
+          controller.signal,
+        );
+        if (controller.signal.aborted || epoch !== qaEpochRef.current) return;
+
+        // Save previous reading location so user can jump back easily.
+        setPreviousReadingLocation({
+          documentVersionId: activeVersion.id,
+          pageNumber: currentPage,
+          highlight,
+        });
+        setVerifiedQaCitation({
+          answer_id: answerId,
+          citation_id: citationId,
+          hit: resolved,
+        });
+
+        highlightNonceRef.current += 1;
+        const target = highlightFromQaCitation(
+          resolved,
+          highlightNonceRef.current,
+        );
+
+        // Strictly open the exact server-verified document_version_id (never silently upgrade to newer version).
+        if (resolved.document_version_id !== activeVersion.id) {
+          const matchedVersion = detail.versions.find(
+            (v) => v.id === resolved.document_version_id,
+          );
+          if (!matchedVersion) {
+            setToast(
+              locale === "vi"
+                ? `Nguồn thuộc phiên bản ${resolved.document_version_id} không có trong danh sách phiên bản đang mở.`
+                : `Citation belongs to version ${resolved.document_version_id}, which is unavailable in this view.`,
+            );
+            return;
+          }
+          await handleSelectVersion(matchedVersion, {
+            preserveHighlight: target,
+            targetPage: target.page_number,
+            preserveQaState: true,
+          });
+        } else {
+          setCurrentPage(target.page_number);
+          setHighlight(target);
+        }
+
+        setMobileTab("original");
+        if (
+          typeof window !== "undefined" &&
+          window.innerWidth >= 768 &&
+          window.innerWidth < 1280
+        ) {
+          setRightPanel("closed");
+        }
+      } catch (err: unknown) {
+        if (controller.signal.aborted || epoch !== qaEpochRef.current) return;
+        if (err instanceof ApiError) {
+          if (err.status === 401 || err.status === 403 || err.status === 404) {
+            // Security contract: 401/403/404 immediately wipes all QA state, highlights, previews, and citations.
+            handleApiAccessError(err);
+            return;
+          }
+          setQaError(classifyQaApiError(err, locale));
+        } else {
+          setQaError({
+            kind: "network",
+            message:
+              locale === "vi"
+                ? "Mất kết nối khi xác minh nguồn trích dẫn. Vui lòng thử lại."
+                : "Connection lost while verifying citation source. Please retry.",
+          });
+        }
+      } finally {
+        if (epoch === qaEpochRef.current && !controller.signal.aborted) {
+          setResolvingCitationKey((cur) => (cur === key ? null : cur));
+        }
+      }
+    },
+    [
+      activeVersion,
+      currentPage,
+      detail,
+      handleApiAccessError,
+      handleSelectVersion,
+      highlight,
       locale,
     ],
   );
 
-  const handleCancelOperation = useCallback(
-    async (operationId: string) => {
-      try {
-        const updated = await cancelAiOperation(
-          operationId,
-          session.csrf_token,
-        );
-        setOperations((prev) =>
-          prev.map((op) => (op.id === updated.id ? updated : op)),
-        );
-        await syncQuotaAndOperations();
-        setToast(
-          locale === "vi"
-            ? "Đã cập nhật trạng thái hủy thao tác và đồng bộ sổ token."
-            : "Operation cancellation processed and ledger synced.",
-        );
-      } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          setAiError(err.message);
-        }
+  const handleReturnPreviousLocation = useCallback(async () => {
+    if (!previousReadingLocation || !detail || !activeVersion) return;
+    const prevLoc = previousReadingLocation;
+    setPreviousReadingLocation(null);
+    if (prevLoc.documentVersionId !== activeVersion.id) {
+      const matched = detail.versions.find(
+        (v) => v.id === prevLoc.documentVersionId,
+      );
+      if (matched) {
+        await handleSelectVersion(matched, {
+          preserveHighlight: prevLoc.highlight,
+          targetPage: prevLoc.pageNumber,
+          preserveQaState: true,
+        });
+        return;
       }
-    },
-    [session.csrf_token, syncQuotaAndOperations, locale],
-  );
+    }
+    setHighlight(prevLoc.highlight);
+    setCurrentPage(prevLoc.pageNumber);
+    setMobileTab("original");
+  }, [activeVersion, detail, handleSelectVersion, previousReadingLocation]);
 
   const handleLogout = useCallback(async () => {
     wipeSensitiveState();
@@ -775,13 +1192,13 @@ export function ReaderWorkspace({
 
   const handleVisionContentUpdated = useCallback(() => {
     setVisionUpdateNonce((n) => n + 1);
-    void syncQuotaAndOperations();
+    void syncQuota();
     if (activeVersionId) {
       fetchVersionPages(activeVersionId)
         .then((res) => setExtractedPages(res.pages))
         .catch(() => {});
     }
-  }, [activeVersionId, syncQuotaAndOperations]);
+  }, [activeVersionId, syncQuota]);
 
   // Dedicated Access Denied / Revoked Screen (zero leaked content!)
   if (accessDenied) {
@@ -881,8 +1298,17 @@ export function ReaderWorkspace({
           onToggleVision={() =>
             setRightPanel((prev) => (prev === "vision" ? "closed" : "vision"))
           }
-          rightOpen={rightPanel === "assistant"}
+          rightOpen={
+            isDesktopSplit ? rightPanel === "assistant" : mobileTab === "chat"
+          }
           setRightOpen={(next) => {
+            if (!isDesktopSplit) {
+              const open =
+                typeof next === "function" ? next(mobileTab === "chat") : next;
+              setRightPanel("closed");
+              setMobileTab(open ? "chat" : "original");
+              return;
+            }
             const open =
               typeof next === "function"
                 ? next(rightPanel === "assistant")
@@ -958,9 +1384,26 @@ export function ReaderWorkspace({
                   {locale === "vi" ? "Tiếng Anh · Bản gốc PDF" : "English · Source PDF"}
                 </span>
               </div>
-              <span className="font-mono text-[11px] text-ink-muted">
-                {locale === "vi" ? `Trang ${currentPage}/${pageCount}` : `Page ${currentPage}/${pageCount}`}
-              </span>
+              <div className="flex items-center gap-2">
+                {previousReadingLocation ? (
+                  <button
+                    type="button"
+                    data-testid="pdf-return-prev-location"
+                    onClick={() => void handleReturnPreviousLocation()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary-soft/60 px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary-soft"
+                  >
+                    <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+                    <span>
+                      {locale === "vi"
+                        ? `Về Tr.${previousReadingLocation.pageNumber}`
+                        : `Back p.${previousReadingLocation.pageNumber}`}
+                    </span>
+                  </button>
+                ) : null}
+                <span className="font-mono text-[11px] text-ink-muted">
+                  {locale === "vi" ? `Trang ${currentPage}/${pageCount}` : `Page ${currentPage}/${pageCount}`}
+                </span>
+              </div>
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
               <PdfCanvasViewer
@@ -995,6 +1438,8 @@ export function ReaderWorkspace({
               versionId={activeVersion.id}
               csrfToken={session.csrf_token}
               currentPage={currentPage}
+              pageCount={pageCount}
+              zoom={zoom}
               pages={extractedPages}
               models={models}
               selectedModel={selectedModel}
@@ -1011,8 +1456,73 @@ export function ReaderWorkspace({
               readingAnchor={readingAnchor}
               onReadingAnchorChange={handleReadingAnchorChange}
               visionUpdateNonce={visionUpdateNonce}
+              qaSelectionActive={
+                qaScope === "selection" &&
+                (rightPanel === "assistant" || mobileTab === "chat")
+              }
+              qaSelectedKeys={qaSelectedKeys}
+              onToggleQaSelection={handleToggleQaSelection}
             />
           </div>
+
+          {/* Mobile Inline Chat AI Pane (<md): mounted only on mobile so desktop never has duplicate hidden inputs */}
+          {!isDesktopSplit ? (
+            <div
+              id="reader-assistant-pane"
+              className={`h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs md:hidden ${
+                mobileTab === "chat" ? "block" : "hidden"
+              }`}
+            >
+              <AssistantPanel
+                activeTab={qaActiveTab}
+                onActiveTabChange={setQaActiveTab}
+                activeVersion={activeVersion}
+                currentPage={currentPage}
+                citations={citations}
+                extractedPages={extractedPages}
+                verifiedCitation={verifiedCitation}
+                models={models}
+                selectedModel={selectedModel}
+                quota={quota}
+                draftPrompt={qaDraftPrompt}
+                onDraftPromptChange={setQaDraftPrompt}
+                qaScope={qaScope}
+                onQaScopeChange={handleQaScopeChange}
+                qaSelection={qaSelection}
+                onToggleSelectionEntry={handleToggleQaSelection}
+                onSelectRowEntries={handleSelectRowEntries}
+                onClearSelection={() => setQaSelection([])}
+                selectionLostNotice={qaSelectionLostNotice}
+                onAcknowledgeSelectionLost={handleAcknowledgeSelectionLost}
+                qaTurns={qaTurns}
+                qaSubmitting={qaSubmitting}
+                qaRefreshingAnswerId={qaRefreshingAnswerId}
+                resolvingCitationKey={resolvingCitationKey}
+                qaError={qaError}
+                pendingRetry={qaPendingRetry}
+                verifiedQaCitation={verifiedQaCitation}
+                previousReadingLocation={previousReadingLocation}
+                onReturnPreviousLocation={() =>
+                  void handleReturnPreviousLocation()
+                }
+                onSelectModel={setSelectedModel}
+                onInspectCitation={(c) => void handleInspectCitation(c)}
+                onSubmitQa={(promptText) => void executeQaSubmit(promptText)}
+                onRetryQa={() => {
+                  if (!qaPendingRetry) return;
+                  void executeQaSubmit(qaPendingRetry.prompt, qaPendingRetry);
+                }}
+                onRefreshQaAnswer={(answerId) =>
+                  void handleRefreshQaAnswer(answerId)
+                }
+                onOpenQaCitation={(answerId, citationId) =>
+                  void handleOpenQaCitation(answerId, citationId)
+                }
+                onOpenVisionPanel={() => setRightPanel("vision")}
+                hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
+              />
+            </div>
+          ) : null}
 
           {/* Right Card (xl+): Content Search, Luna Vision OR Inline Chat AI & Citations */}
           {rightPanel !== "closed" && isXlViewport ? (
@@ -1052,7 +1562,7 @@ export function ReaderWorkspace({
                     setMobileTab("original");
                   }}
                   onVisionContentUpdated={handleVisionContentUpdated}
-                  onQuotaChanged={() => void syncQuotaAndOperations()}
+                  onQuotaChanged={() => void syncQuota()}
                   onAccessError={handleApiAccessError}
                   onReadOnlyDismiss={() => {
                     setVisionPromptDismissed(true);
@@ -1061,57 +1571,65 @@ export function ReaderWorkspace({
                 />
               ) : (
                 <AssistantPanel
-                  versions={detail.versions}
+                  activeTab={qaActiveTab}
+                  onActiveTabChange={setQaActiveTab}
                   activeVersion={activeVersion}
-                  progress={progress}
+                  currentPage={currentPage}
                   citations={citations}
                   extractedPages={extractedPages}
                   verifiedCitation={verifiedCitation}
                   models={models}
                   selectedModel={selectedModel}
                   quota={quota}
-                  operations={operations}
-                  aiSubmitting={aiSubmitting}
-                  aiError={aiError}
-                  retryHint={
-                    pendingRetry
-                      ? {
-                          label: pendingRetry.operationType,
-                          idempotencyKey: pendingRetry.idempotencyKey,
-                        }
-                      : null
+                  draftPrompt={qaDraftPrompt}
+                  onDraftPromptChange={setQaDraftPrompt}
+                  qaScope={qaScope}
+                  onQaScopeChange={handleQaScopeChange}
+                  qaSelection={qaSelection}
+                  onToggleSelectionEntry={handleToggleQaSelection}
+                  onSelectRowEntries={handleSelectRowEntries}
+                  onClearSelection={() => setQaSelection([])}
+                  selectionLostNotice={qaSelectionLostNotice}
+                  onAcknowledgeSelectionLost={handleAcknowledgeSelectionLost}
+                  qaTurns={qaTurns}
+                  qaSubmitting={qaSubmitting}
+                  qaRefreshingAnswerId={qaRefreshingAnswerId}
+                  resolvingCitationKey={resolvingCitationKey}
+                  qaError={qaError}
+                  pendingRetry={qaPendingRetry}
+                  verifiedQaCitation={verifiedQaCitation}
+                  previousReadingLocation={previousReadingLocation}
+                  onReturnPreviousLocation={() =>
+                    void handleReturnPreviousLocation()
                   }
                   onSelectModel={setSelectedModel}
-                  onSelectVersion={(v) => void handleSelectVersion(v)}
                   onInspectCitation={(c) => void handleInspectCitation(c)}
-                  onRefreshProgress={() => void handleRefreshProgress()}
-                  onRunTranslate={() =>
-                    void executeAiOperation("translate", "", selectedModel)
-                  }
-                  onRunQa={(promptText) =>
-                    void executeAiOperation("qa", promptText, selectedModel)
-                  }
-                  onRetryPending={() => {
-                    if (!pendingRetry) return;
-                    void executeAiOperation(
-                      pendingRetry.operationType,
-                      pendingRetry.prompt,
-                      pendingRetry.model,
-                      pendingRetry.idempotencyKey,
-                    );
+                  onSubmitQa={(promptText) => void executeQaSubmit(promptText)}
+                  onRetryQa={() => {
+                    if (!qaPendingRetry) return;
+                    void executeQaSubmit(qaPendingRetry.prompt, qaPendingRetry);
                   }}
-                  onCancelOperation={(opId) => void handleCancelOperation(opId)}
-                  onRefreshQuota={() => void syncQuotaAndOperations()}
+                  onRefreshQaAnswer={(answerId) =>
+                    void handleRefreshQaAnswer(answerId)
+                  }
+                  onOpenQaCitation={(answerId, citationId) =>
+                    void handleOpenQaCitation(answerId, citationId)
+                  }
+                  onOpenVisionPanel={() => setRightPanel("vision")}
+                  hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
                 />
               )}
             </aside>
           ) : null}
         </main>
 
-        {/* Mobile/Tablet (<xl) Drawer for Search PDF, Luna Vision OR Chat AI */}
+        {/* Mobile/Tablet (<xl) Drawer for Search PDF, Luna Vision OR Tablet Chat AI */}
         {!isXlViewport ? (
           <Sheet
-            open={rightPanel !== "closed"}
+            open={
+              rightPanel !== "closed" &&
+              (isDesktopSplit || rightPanel !== "assistant")
+            }
             side="right"
             title={
               rightPanel === "search"
@@ -1149,7 +1667,7 @@ export function ReaderWorkspace({
                     setRightPanel("closed");
                   }}
                   onVisionContentUpdated={handleVisionContentUpdated}
-                  onQuotaChanged={() => void syncQuotaAndOperations()}
+                  onQuotaChanged={() => void syncQuota()}
                   onAccessError={handleApiAccessError}
                   onReadOnlyDismiss={() => {
                     setVisionPromptDismissed(true);
@@ -1158,47 +1676,52 @@ export function ReaderWorkspace({
                 />
               ) : (
                 <AssistantPanel
-                  versions={detail.versions}
+                  activeTab={qaActiveTab}
+                  onActiveTabChange={setQaActiveTab}
                   activeVersion={activeVersion}
-                  progress={progress}
+                  currentPage={currentPage}
                   citations={citations}
                   extractedPages={extractedPages}
                   verifiedCitation={verifiedCitation}
                   models={models}
                   selectedModel={selectedModel}
                   quota={quota}
-                  operations={operations}
-                  aiSubmitting={aiSubmitting}
-                  aiError={aiError}
-                  retryHint={
-                    pendingRetry
-                      ? {
-                          label: pendingRetry.operationType,
-                          idempotencyKey: pendingRetry.idempotencyKey,
-                        }
-                      : null
+                  draftPrompt={qaDraftPrompt}
+                  onDraftPromptChange={setQaDraftPrompt}
+                  qaScope={qaScope}
+                  onQaScopeChange={handleQaScopeChange}
+                  qaSelection={qaSelection}
+                  onToggleSelectionEntry={handleToggleQaSelection}
+                  onSelectRowEntries={handleSelectRowEntries}
+                  onClearSelection={() => setQaSelection([])}
+                  selectionLostNotice={qaSelectionLostNotice}
+                  onAcknowledgeSelectionLost={handleAcknowledgeSelectionLost}
+                  qaTurns={qaTurns}
+                  qaSubmitting={qaSubmitting}
+                  qaRefreshingAnswerId={qaRefreshingAnswerId}
+                  resolvingCitationKey={resolvingCitationKey}
+                  qaError={qaError}
+                  pendingRetry={qaPendingRetry}
+                  verifiedQaCitation={verifiedQaCitation}
+                  previousReadingLocation={previousReadingLocation}
+                  onReturnPreviousLocation={() =>
+                    void handleReturnPreviousLocation()
                   }
                   onSelectModel={setSelectedModel}
-                  onSelectVersion={(v) => void handleSelectVersion(v)}
                   onInspectCitation={(c) => void handleInspectCitation(c)}
-                  onRefreshProgress={() => void handleRefreshProgress()}
-                  onRunTranslate={() =>
-                    void executeAiOperation("translate", "", selectedModel)
-                  }
-                  onRunQa={(promptText) =>
-                    void executeAiOperation("qa", promptText, selectedModel)
-                  }
-                  onRetryPending={() => {
-                    if (!pendingRetry) return;
-                    void executeAiOperation(
-                      pendingRetry.operationType,
-                      pendingRetry.prompt,
-                      pendingRetry.model,
-                      pendingRetry.idempotencyKey,
-                    );
+                  onSubmitQa={(promptText) => void executeQaSubmit(promptText)}
+                  onRetryQa={() => {
+                    if (!qaPendingRetry) return;
+                    void executeQaSubmit(qaPendingRetry.prompt, qaPendingRetry);
                   }}
-                  onCancelOperation={(opId) => void handleCancelOperation(opId)}
-                  onRefreshQuota={() => void syncQuotaAndOperations()}
+                  onRefreshQaAnswer={(answerId) =>
+                    void handleRefreshQaAnswer(answerId)
+                  }
+                  onOpenQaCitation={(answerId, citationId) =>
+                    void handleOpenQaCitation(answerId, citationId)
+                  }
+                  onOpenVisionPanel={() => setRightPanel("vision")}
+                  hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
                 />
               )}
             </div>

@@ -792,7 +792,15 @@ export function RetrievalSearchPanel({
                             <span className="rounded bg-surface-muted px-1.5 py-0.5 font-mono">
                               {precision === "sentence"
                                 ? t("Mức câu")
-                                : t("Mức đoạn")}
+                                : precision === "region"
+                                  ? vi
+                                    ? "Mức vùng"
+                                    : "Region"
+                                  : precision === "page"
+                                    ? vi
+                                      ? "Mức trang"
+                                      : "Page"
+                                    : t("Mức đoạn")}
                             </span>
                           ) : null}
                           {hit.matched_language ? (

@@ -743,6 +743,7 @@ export interface TranslationEstimate {
   scope: string;
   external_processing: boolean;
   available: boolean;
+  text_available?: boolean;
   unavailable_reason?: string | null;
 }
 export interface TranslationJob {
@@ -835,6 +836,55 @@ export async function fetchDocumentTranslation(
   );
 }
 
+export function documentTranslationPageImageUrl(
+  versionId: string,
+  pageNumber: number,
+  params: { jobId: string; width?: number },
+): string {
+  const sp = new URLSearchParams();
+  sp.set("job_id", params.jobId);
+  if (params.width !== undefined && Number.isFinite(params.width)) {
+    const clampedWidth = Math.max(
+      640,
+      Math.min(2400, Math.round(params.width)),
+    );
+    sp.set("width", String(clampedWidth));
+  }
+  return `/api/document-versions/${encodeURIComponent(versionId)}/translation/pages/${encodeURIComponent(String(pageNumber))}?${sp.toString()}`;
+}
+
+export async function fetchDocumentTranslationPageImage(
+  versionId: string,
+  pageNumber: number,
+  params: { jobId: string; width?: number },
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await fetch(
+    documentTranslationPageImageUrl(versionId, pageNumber, params),
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: {
+        Accept: "image/png, application/json",
+      },
+      signal,
+    },
+  );
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  const blob = await response.blob();
+  if (!blob.size) {
+    throw new ApiError(
+      502,
+      "EMPTY_TRANSLATION_PAGE_IMAGE",
+      "Ảnh trang bản dịch trống.",
+    );
+  }
+  return blob;
+}
+
 export async function estimateDocumentTranslation(
   versionId: string,
   params: {
@@ -920,7 +970,7 @@ export interface RetrievalSpan {
   block_id: string;
   source_sentence_id: string | null;
   page_number: number;
-  precision: "sentence" | "block";
+  precision: "sentence" | "block" | "region" | "page";
   rects: number[][];
 }
 
@@ -1234,5 +1284,136 @@ export async function cancelAiOperation(
       csrfToken,
       signal,
     },
+  );
+}
+
+/* Day 09 Grounded Q&A API Contracts */
+
+export type QaScope = "document" | "page" | "selection";
+
+export interface QaSelectionItem {
+  block_id: string;
+  source_sentence_id: string | null;
+}
+
+export type QaAnswerStatus =
+  | "answered"
+  | "insufficient_evidence"
+  | "pending"
+  | "provider_error"
+  | "cancelled";
+
+export type QaBillingStatus =
+  | "no_charge"
+  | "held"
+  | "dispatched"
+  | "unknown"
+  | "settled"
+  | "released";
+
+export interface QaClaim {
+  text: string;
+  citation_ids: string[];
+}
+
+export interface QaCitationSummary {
+  id: string;
+  document_version_id: string;
+  page_number: number;
+  label: string;
+}
+
+export interface QaUsageSummary {
+  billing_period: string | null;
+  available_before: number | null;
+  reserved_tokens: number | null;
+  held_tokens: number | null;
+  provider_tokens: number | null;
+  plan_charged_tokens: number | null;
+  released_tokens: number | null;
+  available_after: number | null;
+}
+
+export interface QaAnswerResponse {
+  answer_id: string;
+  operation_id: string | null;
+  answer_status: QaAnswerStatus;
+  billing_status: QaBillingStatus;
+  is_simulated: boolean;
+  reused: boolean;
+  reason: string | null;
+  claims: QaClaim[];
+  citations: QaCitationSummary[];
+  usage: QaUsageSummary | null;
+}
+
+export interface QaResolvedCitationHit extends RetrievalHit {
+  id: string;
+  label: string;
+}
+
+export interface CreateQaAnswerPayload {
+  document_version_id: string;
+  prompt: string;
+  model?: "lexora_ai" | string;
+  context?: string;
+  scope: QaScope;
+  page_number?: number;
+  selection?: QaSelectionItem[];
+}
+
+export async function createQaAnswer(
+  payload: CreateQaAnswerPayload,
+  options: {
+    idempotencyKey: string;
+    csrfToken?: string;
+    signal?: AbortSignal;
+  },
+): Promise<QaAnswerResponse> {
+  const body: Record<string, unknown> = {
+    document_version_id: payload.document_version_id,
+    prompt: payload.prompt,
+    model: payload.model || "lexora_ai",
+    context: payload.context || "general",
+    scope: payload.scope,
+  };
+  if (payload.scope === "page" && payload.page_number !== undefined) {
+    body.page_number = payload.page_number;
+  }
+  if (payload.scope === "selection" && payload.selection) {
+    body.selection = payload.selection.map((item) => ({
+      block_id: item.block_id,
+      source_sentence_id: item.source_sentence_id ?? null,
+    }));
+  }
+  return apiFetch<QaAnswerResponse>("/api/qa/answers", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: {
+      "Idempotency-Key": options.idempotencyKey,
+    },
+    csrfToken: options.csrfToken,
+    signal: options.signal,
+  });
+}
+
+export async function fetchQaAnswer(
+  answerId: string,
+  signal?: AbortSignal,
+): Promise<QaAnswerResponse> {
+  return apiFetch<QaAnswerResponse>(
+    `/api/qa/answers/${encodeURIComponent(answerId)}`,
+    { signal },
+  );
+}
+
+export async function resolveQaCitation(
+  answerId: string,
+  citationId: string,
+  signal?: AbortSignal,
+): Promise<QaResolvedCitationHit> {
+  return apiFetch<QaResolvedCitationHit>(
+    `/api/qa/answers/${encodeURIComponent(answerId)}/citations/${encodeURIComponent(citationId)}`,
+    { signal },
   );
 }

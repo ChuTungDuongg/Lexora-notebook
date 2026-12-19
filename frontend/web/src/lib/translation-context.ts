@@ -1,4 +1,5 @@
 import type {
+  QaResolvedCitationHit,
   RetrievalHit,
   RetrievalSpan,
   TranslationBlock,
@@ -279,37 +280,63 @@ export function highlightFromBlock(
   };
 }
 
+function normalizeSpanPrecision(
+  value: string | null | undefined,
+): PdfHighlightPrecision {
+  if (
+    value === "sentence" ||
+    value === "block" ||
+    value === "region" ||
+    value === "page"
+  ) {
+    return value;
+  }
+  return "block";
+}
+
 export function highlightFromRetrievalHit(
   hit: RetrievalHit,
   nonce: number,
+  source: "retrieval" | "citation" = "retrieval",
 ): PdfHighlightTarget {
   const spans: PdfHighlightSpan[] = [];
   for (const span of hit.spans ?? []) {
+    const precision = normalizeSpanPrecision(span.precision);
     const rects = normalizeValidRects(span.rects);
-    if (rects.length > 0) {
+    if (precision === "page" || rects.length > 0) {
       spans.push({
         block_id: span.block_id,
         source_sentence_id: span.source_sentence_id ?? null,
         page_number: span.page_number,
-        precision: span.precision === "sentence" ? "sentence" : "block",
-        rects,
+        precision,
+        rects: precision === "page" ? [] : rects,
       });
     }
   }
   const primary: RetrievalSpan | undefined = hit.spans?.[0];
   const primaryPrecision: PdfHighlightPrecision =
-    spans[0]?.precision ??
-    (primary?.precision === "sentence" ? "sentence" : "block");
+    spans[0]?.precision ?? normalizeSpanPrecision(primary?.precision);
   return {
-    id: `retrieval:${hit.document_version_id}:${primary?.block_id ?? "p" + hit.page_number}:${primary?.source_sentence_id ?? "block"}`,
+    id: `${source}:${hit.document_version_id}:${primary?.block_id ?? "p" + hit.page_number}:${primary?.source_sentence_id ?? "block"}`,
     document_version_id: hit.document_version_id,
     block_id: primary?.block_id ?? "",
     source_sentence_id: primary?.source_sentence_id ?? null,
     page_number: primary?.page_number ?? hit.page_number,
     precision: primaryPrecision,
     spans,
-    source: "retrieval",
+    source,
     nonce,
+  };
+}
+
+export function highlightFromQaCitation(
+  hit: QaResolvedCitationHit,
+  nonce: number,
+): PdfHighlightTarget {
+  const base = highlightFromRetrievalHit(hit, nonce, "citation");
+  return {
+    ...base,
+    id: `qa-citation:${hit.id}:${hit.document_version_id}:${base.block_id || "p" + base.page_number}:${base.source_sentence_id ?? "null"}`,
   };
 }
 

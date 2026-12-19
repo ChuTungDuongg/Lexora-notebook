@@ -175,6 +175,13 @@ const EN: Record<string, string> = {
   "Đã hiệu đính": "Edited",
   "Mức đoạn": "Block level",
   "Mức câu": "Sentence level",
+  "Toàn bộ PDF": "Full PDF",
+  "Trang hiện tại": "Current page",
+  "Đang đối soát": "Reconciling",
+  "Làm mới trạng thái": "Refresh status",
+  "Quay lại vị trí trước": "Return to previous position",
+  "Hỏi đáp có nguồn": "Grounded Q&A",
+  "Dịch vụ thật": "Live provider",
 };
 
 export function workspaceText(locale: Locale, text: string): string {

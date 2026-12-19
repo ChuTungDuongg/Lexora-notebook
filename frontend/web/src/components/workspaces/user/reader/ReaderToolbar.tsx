@@ -130,23 +130,31 @@ export function ReaderToolbar({
         <div
           role="tablist"
           aria-label={t("Nội dung đọc")}
-          className="flex w-full gap-2 bg-surface"
+          className="flex items-center gap-1.5 bg-surface"
           onKeyDown={(event) => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
               return;
             event.preventDefault();
-            const next =
+            const order = ["original", "translation", "chat"] as const;
+            const currentIdx = Math.max(
+              0,
+              order.indexOf(
+                (mobileTab as "original" | "translation" | "chat") ?? "original",
+              ),
+            );
+            const nextIdx =
               event.key === "Home"
-                ? "original"
+                ? 0
                 : event.key === "End"
-                  ? "translation"
-                  : mobileTab === "original"
-                    ? "translation"
-                    : "original";
+                  ? order.length - 1
+                  : event.key === "ArrowRight"
+                    ? (currentIdx + 1) % order.length
+                    : (currentIdx - 1 + order.length) % order.length;
+            const next = order[nextIdx];
             setMobileTab(next);
             event.currentTarget
               .querySelectorAll<HTMLButtonElement>('[role="tab"]')
-              [next === "original" ? 0 : 1]?.focus();
+              [nextIdx]?.focus();
           }}
         >
           <button
@@ -154,6 +162,7 @@ export function ReaderToolbar({
             tabIndex={mobileTab === "original" ? 0 : -1}
             aria-controls="reader-original-pane"
             aria-selected={mobileTab === "original"}
+            data-testid="mobile-tab-original"
             onClick={() => setMobileTab("original")}
             className={`whitespace-nowrap border-b-2 py-2 text-xs ${
               mobileTab === "original"
@@ -168,6 +177,7 @@ export function ReaderToolbar({
             tabIndex={mobileTab === "translation" ? 0 : -1}
             aria-controls="reader-translation-pane"
             aria-selected={mobileTab === "translation"}
+            data-testid="mobile-tab-translation"
             onClick={() => setMobileTab("translation")}
             className={`whitespace-nowrap border-b-2 py-2 text-xs ${
               mobileTab === "translation"
@@ -176,6 +186,21 @@ export function ReaderToolbar({
             }`}
           >
             {t("Bản dịch")}
+          </button>
+          <button
+            role="tab"
+            tabIndex={mobileTab === "chat" ? 0 : -1}
+            aria-controls="reader-assistant-pane"
+            aria-selected={mobileTab === "chat"}
+            data-testid="mobile-tab-chat"
+            onClick={() => setMobileTab("chat")}
+            className={`whitespace-nowrap border-b-2 py-2 text-xs ${
+              mobileTab === "chat"
+                ? "border-primary font-semibold text-primary"
+                : "border-transparent text-ink-muted"
+            }`}
+          >
+            Chat
           </button>
         </div>
       </div>
@@ -307,14 +332,14 @@ export function ReaderToolbar({
           aria-expanded={rightOpen}
           onClick={() => setRightOpen(!rightOpen)}
           className={cn(
-            "inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors sm:min-h-9 sm:w-auto sm:px-3",
+            "hidden min-h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors md:inline-flex",
             rightOpen
               ? "border-primary bg-primary text-on-primary shadow-xs"
               : "border-border bg-surface text-primary hover:border-primary/40 hover:bg-primary-soft",
           )}
         >
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">
+          <span>
             {locale === "vi" ? "Chat AI" : "AI Chat"}
           </span>
         </button>

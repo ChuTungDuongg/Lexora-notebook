@@ -361,6 +361,7 @@ export function PdfCanvasViewer({
     }
     lastHighlightKeyRef.current = key;
     pendingHighlightRef.current = null;
+    observedPageRef.current = highlight.page_number;
     const frame = requestAnimationFrame(() => {
       scrollToHighlightTarget(highlight);
     });
@@ -375,6 +376,7 @@ export function PdfCanvasViewer({
       pendingHighlightRef.current = null;
       return;
     }
+    observedPageRef.current = pending.page_number;
     const frame = requestAnimationFrame(() => {
       lastHighlightKeyRef.current = `${pending.id}#${pending.nonce}`;
       pendingHighlightRef.current = null;
@@ -663,10 +665,13 @@ export function PdfCanvasViewer({
                             span.precision === "region"
                               ? "pointer-events-none absolute z-10 rounded-sm border-2 border-amber-500 bg-amber-500/18 ring-2 ring-amber-500/25"
                               : span.precision === "sentence"
-                                ? activeHighlight?.source === "retrieval"
+                                ? activeHighlight?.source === "retrieval" ||
+                                  activeHighlight?.source === "citation"
                                   ? "pointer-events-none absolute z-10 rounded-[2px] border-2 border-primary bg-primary/25 ring-2 ring-primary/30"
                                   : "pointer-events-none absolute z-10 rounded-[2px] border-2 border-primary bg-primary/20"
-                                : "pointer-events-none absolute z-10 rounded-sm border-2 border-dashed border-primary/80 bg-primary/12"
+                                : activeHighlight?.source === "citation"
+                                  ? "pointer-events-none absolute z-10 rounded-sm border-2 border-dashed border-primary bg-primary/16 ring-2 ring-primary/20"
+                                  : "pointer-events-none absolute z-10 rounded-sm border-2 border-dashed border-primary/80 bg-primary/12"
                           }
                           style={{
                             left: `${rect[0] * 100}%`,
