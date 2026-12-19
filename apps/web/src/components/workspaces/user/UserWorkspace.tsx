@@ -710,15 +710,15 @@ export function UserWorkspace({
                   const continueDocs = allDocuments.slice(0, 3);
                   const cardThemes = [
                     {
-                      bg: "bg-blue-50/80 dark:bg-blue-950/35 border-blue-200/70 dark:border-blue-800/40",
+                      bg: "bg-surface border-border hover:border-primary/45",
                       cover: "from-blue-600 via-indigo-600 to-slate-900",
                     },
                     {
-                      bg: "bg-amber-50/80 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/40",
+                      bg: "bg-surface border-border hover:border-primary/45",
                       cover: "from-orange-500 via-rose-500 to-slate-900",
                     },
                     {
-                      bg: "bg-violet-50/80 dark:bg-violet-950/35 border-violet-200/70 dark:border-violet-800/40",
+                      bg: "bg-surface border-border hover:border-primary/45",
                       cover: "from-indigo-600 via-violet-600 to-slate-900",
                     },
                   ];
@@ -801,7 +801,7 @@ export function UserWorkspace({
                                       {doc.title}
                                     </h3>
                                     <div className="mt-3 flex items-center gap-2">
-                                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+                                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
                                         <div
                                           className="h-full rounded-full bg-primary"
                                           style={{ width: `${Math.max(8, Math.min(100, pct))}%` }}

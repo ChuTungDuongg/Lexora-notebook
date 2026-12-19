@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { HeroInkCanvas } from "@/components/landing/HeroInkCanvas";
 import { LandingNav } from "@/components/landing/LandingNav";
+import { LexoraLogo } from "@/components/ui/LexoraLogo";
 import { ReleaseCheck } from "@/components/workspaces/user/ReleaseCheck";
 import { useLocale } from "@/lib/i18n";
 
@@ -705,15 +706,7 @@ export default function LandingPage() {
         >
           <div className="grid gap-10 md:grid-cols-12">
             <div className="md:col-span-6">
-              <div className="flex items-center gap-2.5">
-                <svg viewBox="0 0 40 40" className="h-7 w-7" aria-hidden="true">
-                  <rect width="40" height="40" rx="11" fill="#2563EB" />
-                  <path d="M7 9.5Q13 9.5 19 13.25V32Q13 28.25 7 28.25Z" fill="#FFFFFF" />
-                  <path d="M21 13.25Q27 9.5 33 9.5V28.25Q27 28.25 21 32Z" fill="#BFDBFE" />
-                  <path d="M26 6.5h3V17l-1.5-1.75L26 17z" fill="#93C5FD" />
-                </svg>
-                <span className="text-base font-semibold tracking-tight text-ink">Lexora</span>
-              </div>
+              <LexoraLogo size="md" />
               <h2 className="mt-4 max-w-md text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
                 {vi
                   ? "Đọc sâu hơn và làm chủ tri thức song ngữ mỗi ngày."

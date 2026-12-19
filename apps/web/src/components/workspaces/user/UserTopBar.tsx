@@ -16,39 +16,9 @@ import { AuthMeResponse, NotebookItem } from "@/lib/api";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
 import { ThemeToggle } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { LexoraLogo } from "@/components/ui/LexoraLogo";
 import { workspaceText } from "@/lib/workspace-copy";
 import type { UserNavSection } from "./LibrarySidebar";
-
-function LexoraBrandMark() {
-  return (
-    <svg
-      viewBox="0 0 40 40"
-      className="h-8 w-8 shrink-0 shadow-xs"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="lx-brand-grad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#3B82F6" />
-          <stop offset="55%" stopColor="#2563EB" />
-          <stop offset="100%" stopColor="#4338CA" />
-        </linearGradient>
-      </defs>
-      <rect width="40" height="40" rx="11" fill="url(#lx-brand-grad)" />
-      <path
-        d="M8.5 11.2Q14 11.2 19.2 14.5V30.5Q14 27.3 8.5 27.3Z"
-        fill="#FFFFFF"
-      />
-      <path
-        d="M20.8 14.5Q26 11.2 31.5 11.2V27.3Q26 27.3 20.8 30.5Z"
-        fill="#DBEAFE"
-      />
-      <path
-        d="M25.5 8h3.2v9.8l-1.6-1.6-1.6 1.6Z"
-        fill="#93C5FD"
-      />
-    </svg>
-  );
-}
 
 export function UserTopBar({
   session,
@@ -81,11 +51,7 @@ export function UserTopBar({
             data-brand="lexora"
             className="group flex items-center gap-2.5 no-underline"
           >
-            <LexoraBrandMark />
-            <span className="flex items-baseline gap-0.5 text-[19px] font-bold tracking-[-0.035em] text-ink">
-              <span>Lex</span>
-              <span className="text-primary">ora</span>
-            </span>
+            <LexoraLogo size="md" />
           </Link>
 
           {onSection ? (
