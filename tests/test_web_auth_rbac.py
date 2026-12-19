@@ -12,11 +12,11 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from lexora_web import auth_router as auth_module
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
-from lexora_web.security import (
+from backend import auth_router as auth_module
+from backend.app import create_web_app
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
+from backend.security import (
     SESSION_COOKIE_NAME,
     pkce_challenge_s256,
     sign_hs256_jwt,
@@ -250,8 +250,8 @@ def test_RBAC_04_route_contract(client: TestClient) -> None:
     login(client)
     denied(client.get("/api/admin/overview"), 403, "forbidden")
     root = Path(__file__).resolve().parents[1]
-    page = (root / "apps/web/src/app/admin/page.tsx").read_text(encoding="utf-8")
-    guard = (root / "apps/web/src/lib/auth.tsx").read_text(encoding="utf-8")
+    page = (root / "frontend/web/src/app/admin/page.tsx").read_text(encoding="utf-8")
+    guard = (root / "frontend/web/src/lib/auth.tsx").read_text(encoding="utf-8")
     assert 'useAuthGuard(["admin"])' in page
     assert 'router.replace("/forbidden")' in guard
     assert "!allowed.includes(me.user.role)" in guard

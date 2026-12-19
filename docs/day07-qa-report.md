@@ -1,6 +1,6 @@
 # Day 07 · Nghiệm thu backend Lexora
 
-Worktree riêng trên nhánh `feat/day07-context-postgres` từ `origin/main` sau fetch, PR #9, SHA `1d94bae89b0e8e70fe426653f4c62582b69e3593c385efa40d8648657a8b61f4`. Checkout ban đầu ở d50b62c không có commit riêng cần nhập. Chỉ có AGENTS.md trong apps/web. Đã đối chiếu sprint trang 3, báo cáo kỹ thuật trang 105, 119, 154 và 179 cùng audit trước Day 07 và hồ sơ Day 06. Mục C23 có thêm ví dụ về trí nhớ. Hai ngành ở đây theo yêu cầu Day 07 là truy xuất và an toàn sản phẩm.
+Worktree riêng trên nhánh `feat/day07-context-postgres` từ `origin/main` sau fetch, PR #9, SHA `1d94bae89b0e8e70fe426653f4c62582b69e3593c385efa40d8648657a8b61f4`. Checkout ban đầu ở d50b62c không có commit riêng cần nhập. Chỉ có AGENTS.md trong frontend/web. Đã đối chiếu sprint trang 3, báo cáo kỹ thuật trang 105, 119, 154 và 179 cùng audit trước Day 07 và hồ sơ Day 06. Mục C23 có thêm ví dụ về trí nhớ. Hai ngành ở đây theo yêu cầu Day 07 là truy xuất và an toàn sản phẩm.
 
 ## Mốc PostgreSQL · Đã chuyển dev local
 
@@ -43,10 +43,10 @@ $py = (Resolve-Path ..\SongNgu-Notebook\.runtime\Scripts\python.exe).Path
 $lint = (Resolve-Path ..\SongNgu-Notebook\.venv\Scripts\python.exe).Path
 $tests = @(Get-ChildItem tests/test_day0*.py | Where-Object Name -NotMatch 'e2e' | ForEach-Object FullName)
 & $py -m pytest -q -rs --tb=short @tests tests/test_releases_unit.py tests/test_web_auth_rbac.py tests/test_releases_u02.py
-& $lint -m ruff check lexora_web
-& $lint -m ruff check --select E9,F63,F7,F82 lexora_web @tests
+& $lint -m ruff check backend
+& $lint -m ruff check --select E9,F63,F7,F82 backend @tests
 & $lint -m mypy
-& $lint -m mypy --python-executable $py lexora_web/database.py lexora_web/migrations lexora_web/postgres.py lexora_web/config.py lexora_web/translation/quality.py lexora_web/translation/sentences.py lexora_web/translation/profiles.py lexora_web/ingestion/extraction.py
+& $lint -m mypy --python-executable $py backend/database.py backend/migrations backend/postgres.py backend/config.py backend/translation/quality.py backend/translation/sentences.py backend/translation/profiles.py backend/ingestion/extraction.py
 uv pip check --python $py
 git diff --check origin/main HEAD
 git diff --name-only origin/main HEAD

@@ -38,8 +38,8 @@ def controlled_m3_ingestion():
     subprocess.run(['taskkill','/PID',str(pids['ingestion']),'/T','/F'],capture_output=True)
     code = '''
 import time
-from lexora_web.ingestion.extraction import DesktopPdfExtractionAdapter
-from lexora_web.ingestion.worker import main
+from backend.ingestion.extraction import DesktopPdfExtractionAdapter
+from backend.ingestion.worker import main
 original=DesktopPdfExtractionAdapter.extract_page
 def paced(self,*args,**kwargs):
  time.sleep(.3)

@@ -9,7 +9,7 @@ only; no production changes, commits, pushes, PRs, or merges.
 ## Sources and evidence boundaries
 
 Reviewed `day04-implementation.md`, `day04-qa-report.md`,
-`lexora_web/ingestion/accounting.py`, `lexora_web/ai/provider.py`, and
+`backend/ingestion/accounting.py`, `backend/ai/provider.py`, and
 `tests/test_day04_e2e.py`. Day 04 numbers are historical evidence, not proof of
 Day 05 correctness. The sample token allowance adapter must be replaced at
 integration. Provider scenarios and call counters are server/test controlled;

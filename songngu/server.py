@@ -628,7 +628,7 @@ def create_app(
             media_type, content = asset
             return Response(content=content, media_type=media_type)
     else:
-        app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
+        app.mount("/", StaticFiles(directory=ROOT / "frontend" / "desktop", html=True), name="web")
     return app
 
 

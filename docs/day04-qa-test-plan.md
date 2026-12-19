@@ -52,9 +52,9 @@ Run backend acceptance:
 Worker continuation runs real NEW subprocesses with:
 
 ```text
-python -m lexora_web.ingestion.worker --db <isolated-db> --storage-dir <isolated-storage> --once --max-pages-per-run 1
-python -m lexora_web.ingestion.worker --db <isolated-db> --storage-dir <isolated-storage> --once --max-pages-per-run 2
-python -m lexora_web.ingestion.worker --db <isolated-db> --storage-dir <isolated-storage> --once
+python -m backend.ingestion.worker --db <isolated-db> --storage-dir <isolated-storage> --once --max-pages-per-run 1
+python -m backend.ingestion.worker --db <isolated-db> --storage-dir <isolated-storage> --once --max-pages-per-run 2
+python -m backend.ingestion.worker --db <isolated-db> --storage-dir <isolated-storage> --once
 ```
 
 The first two commands are separate parameterized scenarios, each starting with

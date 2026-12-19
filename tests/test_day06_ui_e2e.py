@@ -109,8 +109,8 @@ def test_upload_auto_close_worker_reopen_no_rebill_and_reader_visuals(browser):
         assert waiting["job"]["status"]=="waiting_ingestion"
         page.close()
         env=dict(os.environ,LEXORA_DB_PATH=os.environ.get("LEXORA_DAY06_E2E_DB_PATH",str(ROOT/"tmp/day06-ui/lexora.db")),LEXORA_APP_BASE_URL=BASE,LEXORA_ENV="test")
-        subprocess.run([sys.executable,"-m","lexora_web.ingestion.worker","--once"],cwd=ROOT,env=env,check=True,capture_output=True,timeout=90)
-        subprocess.run([sys.executable,"-m","lexora_web.translation.worker","--once"],cwd=ROOT,env=env,check=True,capture_output=True,timeout=90)
+        subprocess.run([sys.executable,"-m","backend.ingestion.worker","--once"],cwd=ROOT,env=env,check=True,capture_output=True,timeout=90)
+        subprocess.run([sys.executable,"-m","backend.translation.worker","--once"],cwd=ROOT,env=env,check=True,capture_output=True,timeout=90)
         page=context.new_page();page.on("pageerror",lambda e:errors.append(str(e)))
         page.goto(f"/app/notebooks/nb_minh_science/documents/{upload['document_id']}")
         expect(page.locator("canvas").first).to_be_visible()

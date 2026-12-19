@@ -57,7 +57,7 @@
 
 ### Đã chạy & đạt
 - **Backend pytest (tích hợp + 14 test mới):** `454 passed, 2 skipped, 0 failed`
-- **Frontend (`apps/web`):** `npm run lint` (0 lỗi, 0 cảnh báo), `npm run typecheck` (pass), `npm run build` (pass)
+- **Frontend (`frontend/web`):** `npm run lint` (0 lỗi, 0 cảnh báo), `npm run typecheck` (pass), `npm run build` (pass)
 - **Playwright E2E:**
   - Day 02 (Auth / RBAC / Session): `19 passed`
   - Day 03 (Library / Isolation): `10 passed`

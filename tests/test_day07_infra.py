@@ -8,12 +8,12 @@ from contextlib import contextmanager
 import pytest
 import test_day04_ingestion_backend as fixtures
 
-from lexora_web.ai.repository import TokenLedgerRepository
-from lexora_web.database import LexoraDatabase
-from lexora_web.ingestion.recovery import reconcile_private_storage
-from lexora_web.library.publication_lock import publication_lock
-from lexora_web.library.storage import LocalPrivateStorage
-from lexora_web.worker_health import WorkerHeartbeat, health
+from backend.ai.repository import TokenLedgerRepository
+from backend.database import LexoraDatabase
+from backend.ingestion.recovery import reconcile_private_storage
+from backend.library.publication_lock import publication_lock
+from backend.library.storage import LocalPrivateStorage
+from backend.worker_health import WorkerHeartbeat, health
 
 app = fixtures.app
 client = fixtures.client
@@ -107,7 +107,7 @@ def test_heartbeat_pulses_during_work_and_stops_thread(app):
 @pytest.mark.parametrize('kind', ['ingestion', 'translation'])
 def test_worker_cli_reports_idle_heartbeat(app, kind):
     env = dict(os.environ, LEXORA_DATABASE_URL=str(app.state.settings.database_url), LEXORA_AI_PROVIDER_MODE='mock')
-    result = subprocess.run([sys.executable, '-m', f'lexora_web.{kind}.worker', '--once'], env=env, capture_output=True, timeout=30)
+    result = subprocess.run([sys.executable, '-m', f'backend.{kind}.worker', '--once'], env=env, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr
     with app.state.db.connect() as conn:
         assert health(conn, kind, int(time.time()))['status'] == 'alive'
@@ -123,8 +123,8 @@ import os,sys
 from pathlib import Path
 sys.path.insert(0,str(Path.cwd()/'tests'))
 from fastapi.testclient import TestClient
-from lexora_web.app import create_web_app
-from lexora_web.library.storage import LocalPrivateStorage
+from backend.app import create_web_app
+from backend.library.storage import LocalPrivateStorage
 from test_day04_ingestion_backend import login,pdf_bytes
 original=LocalPrivateStorage.publish
 if sys.argv[1]=='after_publish':
@@ -143,7 +143,7 @@ with TestClient(create_web_app(seed_dev_data=True)) as c:
     originals = {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}
     for key in originals:
         os.utime(root/key, (1, 1))
-    restarted = subprocess.run([sys.executable, '-m', 'lexora_web.ingestion.worker', '--once'],
+    restarted = subprocess.run([sys.executable, '-m', 'backend.ingestion.worker', '--once'],
                                env=env, capture_output=True, timeout=30)
     assert restarted.returncode == 0, restarted.stderr
     with db.connect() as conn:
@@ -189,7 +189,7 @@ def test_live_publication_lock_excludes_and_crash_releases(tmp_path):
     code = '''
 import sys,time
 from pathlib import Path
-from lexora_web.library.publication_lock import publication_lock
+from backend.library.publication_lock import publication_lock
 with publication_lock(Path(sys.argv[1])):
  Path(sys.argv[2]).touch()
  time.sleep(30)

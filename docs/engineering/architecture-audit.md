@@ -14,7 +14,7 @@ The bundled fonts, OCR language file and sample PDF are runtime inputs.
 | Area | Observed implementation |
 | --- | --- |
 | Entry points | `desktop.py` binds loopback, enforces a per-user Windows instance and launches Edge. `server.py` starts a FastAPI lifespan and serves the reader. The frozen launcher imports the native desktop extension. |
-| Presentation | `web/app.js` manages shelf/reader state, polls book status, and saves notes, bookmarks and highlights through the JSON API. Local-only middleware and desktop tickets protect the loopback process. |
+| Presentation | `frontend/desktop/app.js` manages shelf/reader state, polls book status, and saves notes, bookmarks and highlights through the JSON API. Local-only middleware and desktop tickets protect the loopback process. |
 | Library | The server owns the in-memory book index. Each book has a digest-based directory with the original PDF, `book.json`, per-page JSON, translation memory and optional pre-refresh snapshots. Reader state lives in book metadata. |
 | Processing | One worker prioritizes the active book and page. Two separate single-thread executors serialize MuPDF work and model work. Restart derives completed pages from disk and honors the persisted refresh queue. |
 | PDF and OCR | `pages.py` orchestrates extraction, layout assessment, rendering and export. `layout.py`, `chart_labels.py`, `comparison_marks.py` and `source_fonts.py` handle extraction and layout details, including local Tesseract fallback. |

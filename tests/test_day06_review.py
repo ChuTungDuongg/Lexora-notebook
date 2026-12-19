@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 import test_day06_translation_acceptance as acceptance
 
-from lexora_web.ai.repository import LedgerError
-from lexora_web.translation.worker import TranslationWorker
+from backend.ai.repository import LedgerError
+from backend.translation.worker import TranslationWorker
 
 w = acceptance.w
 

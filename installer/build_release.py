@@ -33,7 +33,7 @@ WEB = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javas
 def assets():
     data = "from zlib import decompress\nASSETS = {\n"
     for name, mime in WEB.items():
-        path = ROOT / "web" / name
+        path = ROOT / "frontend" / "desktop" / name
         if path.suffix in (".js", ".css"):
             content = subprocess.check_output([ESBUILD, path, "--minify", "--charset=utf8",
                                                 "--legal-comments=none", "--target=es2020"])

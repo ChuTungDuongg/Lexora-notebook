@@ -1,0 +1,408 @@
+{
+  "L1.11.2": {
+    "pdf": "L",
+    "page": 1,
+    "block": 11,
+    "sentence": 2,
+    "text": "This bending of light is called refraction.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.145175,
+        0.705835,
+        0.481607,
+        0.723446
+      ]
+    ]
+  },
+  "L1.13.1": {
+    "pdf": "L",
+    "page": 1,
+    "block": 13,
+    "sentence": 1,
+    "text": "When sunlight enters a drop, violet light bends more than red light.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.517974,
+        0.686108,
+        0.903056,
+        0.703719
+      ],
+      [
+        0.517974,
+        0.705835,
+        0.680209,
+        0.723446
+      ]
+    ]
+  },
+  "L1.3.1": {
+    "pdf": "L",
+    "page": 1,
+    "block": 3,
+    "sentence": 1,
+    "text": "A glass prism can separate this light into a band of colors.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.249227,
+        0.243401,
+        0.468554,
+        0.261012
+      ],
+      [
+        0.068627,
+        0.263128,
+        0.320607,
+        0.280739
+      ]
+    ]
+  },
+  "L1.5.1": {
+    "pdf": "L",
+    "page": 1,
+    "block": 5,
+    "sentence": 1,
+    "text": "Each tiny pixel uses red, green and blue light.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.774421,
+        0.243401,
+        0.898917,
+        0.261012
+      ],
+      [
+        0.517974,
+        0.263128,
+        0.764209,
+        0.280739
+      ]
+    ]
+  },
+  "L2.10.1": {
+    "pdf": "L",
+    "page": 2,
+    "block": 10,
+    "sentence": 1,
+    "text": "Bees can see ultraviolet patterns on flowers that are invisible to human eyes.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.677903,
+        0.678532,
+        0.872585,
+        0.696143
+      ],
+      [
+        0.517974,
+        0.698259,
+        0.900132,
+        0.715871
+      ],
+      [
+        0.517974,
+        0.717987,
+        0.559665,
+        0.735598
+      ]
+    ]
+  },
+  "L2.4.1": {
+    "pdf": "L",
+    "page": 2,
+    "block": 4,
+    "sentence": 1,
+    "text": "The distance between two neighboring peaks is the wavelength.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.068627,
+        0.535855,
+        0.458219,
+        0.553467
+      ],
+      [
+        0.068627,
+        0.555583,
+        0.198848,
+        0.573194
+      ]
+    ]
+  },
+  "L2.6.0": {
+    "pdf": "L",
+    "page": 2,
+    "block": 6,
+    "sentence": 0,
+    "text": "Red light has a longer wavelength than blue light.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.517974,
+        0.516128,
+        0.927556,
+        0.533739
+      ]
+    ]
+  },
+  "L2.8.1": {
+    "pdf": "L",
+    "page": 2,
+    "block": 8,
+    "sentence": 1,
+    "text": "A thermal camera can detect infrared light from warm objects and turn it into a visible image.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.20801,
+        0.678532,
+        0.443189,
+        0.696143
+      ],
+      [
+        0.068627,
+        0.698259,
+        0.47821,
+        0.715871
+      ],
+      [
+        0.068627,
+        0.717987,
+        0.183983,
+        0.735598
+      ]
+    ]
+  },
+  "L3.6.2": {
+    "pdf": "L",
+    "page": 3,
+    "block": 6,
+    "sentence": 2,
+    "text": "Both squares are exactly the same shade of gray.",
+    "engine": "songngu-layout-v2",
+    "rects": [
+      [
+        0.132595,
+        0.555583,
+        0.463839,
+        0.573194
+      ],
+      [
+        0.068627,
+        0.57531,
+        0.132636,
+        0.592921
+      ]
+    ]
+  },
+  "M1.10.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 10,
+    "sentence": 0,
+    "text": "March",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.105882,
+        0.501217,
+        0.166578,
+        0.522431
+      ]
+    ]
+  },
+  "M1.11.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 11,
+    "sentence": 0,
+    "text": "April",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.105882,
+        0.553474,
+        0.14958,
+        0.574688
+      ]
+    ]
+  },
+  "M1.14.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 14,
+    "sentence": 0,
+    "text": "That was a 25% increase in the number of baskets sold.",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.080672,
+        0.702081,
+        0.677378,
+        0.72743
+      ]
+    ]
+  },
+  "M1.15.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 15,
+    "sentence": 0,
+    "text": "The vendor did not record any costs.",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.080672,
+        0.75315,
+        0.474245,
+        0.778499
+      ]
+    ]
+  },
+  "M1.17.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 17,
+    "sentence": 0,
+    "text": "120",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.354622,
+        0.501217,
+        0.391066,
+        0.522431
+      ]
+    ]
+  },
+  "M1.18.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 18,
+    "sentence": 0,
+    "text": "1,200",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.647059,
+        0.501217,
+        0.701724,
+        0.522431
+      ]
+    ]
+  },
+  "M1.19.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 19,
+    "sentence": 0,
+    "text": "150",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.354622,
+        0.553474,
+        0.391066,
+        0.574688
+      ]
+    ]
+  },
+  "M1.20.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 20,
+    "sentence": 0,
+    "text": "1,500",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.647059,
+        0.553474,
+        0.701724,
+        0.574688
+      ]
+    ]
+  },
+  "M1.4.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 4,
+    "sentence": 0,
+    "text": "A vendor sold 120 baskets in March and 150 baskets in April.",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.080672,
+        0.29353,
+        0.746891,
+        0.318879
+      ]
+    ]
+  },
+  "M1.5.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 5,
+    "sentence": 0,
+    "text": "The price stayed at 10 dollars per basket in both months.",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.080672,
+        0.323221,
+        0.689371,
+        0.34857
+      ]
+    ]
+  },
+  "M1.7.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 7,
+    "sentence": 0,
+    "text": "Month",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.105882,
+        0.449038,
+        0.171407,
+        0.470298
+      ]
+    ]
+  },
+  "M1.8.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 8,
+    "sentence": 0,
+    "text": "Baskets sold",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.354622,
+        0.449038,
+        0.489407,
+        0.470298
+      ]
+    ]
+  },
+  "M1.9.0": {
+    "pdf": "M",
+    "page": 1,
+    "block": 9,
+    "sentence": 0,
+    "text": "Sales in dollars",
+    "engine": "songngu-layout-v2+cells1",
+    "rects": [
+      [
+        0.647059,
+        0.449038,
+        0.807363,
+        0.470298
+      ]
+    ]
+  }
+}

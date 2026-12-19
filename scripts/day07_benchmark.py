@@ -8,9 +8,9 @@ import pymupdf
 
 
 def measure():
-    from lexora_web.app import create_web_app
-    from lexora_web.ingestion.worker import IngestionWorker
-    from lexora_web.translation.worker import TranslationWorker
+    from backend.app import create_web_app
+    from backend.ingestion.worker import IngestionWorker
+    from backend.translation.worker import TranslationWorker
 
     if os.getenv("LEXORA_ENV") != "test" or os.getenv("LEXORA_AI_PROVIDER_MODE") != "mock":
         raise RuntimeError("Requires isolated mock test environment")

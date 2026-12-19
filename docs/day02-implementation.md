@@ -1,12 +1,12 @@
 # Lexora — Day 02 Implementation Summary (19/12/2026)
 
 ## 1. Scope & Architecture
-Day 02 delivers the web authentication layer, server-side RBAC, three role-based workspaces, the read-only Desktop Release Lookup API (`U02`), and the Dantora-inspired editorial landing page — while preserving 100% of the Day 01 Desktop codebase (`songngu/`, `web/`, `installer/` and all 246 existing Desktop tests).
+Day 02 delivers the web authentication layer, server-side RBAC, three role-based workspaces, the read-only Desktop Release Lookup API (`U02`), and the Dantora-inspired editorial landing page — while preserving 100% of the Day 01 Desktop codebase (`songngu/`, `frontend/desktop/`, `installer/` and all 246 existing Desktop tests).
 
-- **Frontend (`apps/web/`)**: Next.js 16.5.3 (App Router, Turbopack), React 19, TypeScript 5, Tailwind CSS 4, `lucide-react`, **Lexend** + **JetBrains Mono** (`vietnamese` + `latin`), built-in **`VI / EN` switcher** (`LocaleProvider`), **Dark / Light Mode** (`ThemeProvider` with WCAG-tuned emerald-obsidian dark tokens & bioluminescent Hero canvas), zero-layout-shift fixed-width navigation controls, and design tokens synthesized via global **UI UX Pro Max** (`apps/web/src/styles/tokens.css`).
+- **Frontend (`frontend/web/`)**: Next.js 16.5.3 (App Router, Turbopack), React 19, TypeScript 5, Tailwind CSS 4, `lucide-react`, **Lexend** + **JetBrains Mono** (`vietnamese` + `latin`), built-in **`VI / EN` switcher** (`LocaleProvider`), **Dark / Light Mode** (`ThemeProvider` with WCAG-tuned emerald-obsidian dark tokens & bioluminescent Hero canvas), zero-layout-shift fixed-width navigation controls, and design tokens synthesized via global **UI UX Pro Max** (`frontend/web/src/styles/tokens.css`).
   - Proxies `/api/*` and `/v1/*` to the FastAPI backend (`LEXORA_API_ORIGIN`, default `http://127.0.0.1:8000`).
   - Routes: `/` (Landing Page with 1,550-dot articulated ink-particle morphing across 20 academic disciplines), `/login`, `/forbidden`, `/app` (User), `/admin` (Admin), `/staff` (Staff).
-- **Backend (`lexora_web/`)**: FastAPI (`create_web_app()`) + SQLite (`lexora_web/database.py`), completely decoupled from the Desktop local server (`songngu/server.py`).
+- **Backend (`backend/`)**: FastAPI (`create_web_app()`) + SQLite (`backend/database.py`), completely decoupled from the Desktop local server (`songngu/server.py`).
   - **Authentication & Sessions** (`auth_router.py`, `security.py`): OIDC Authorization Code + PKCE (`S256`), `state`/`nonce`/signature/`iss`/`aud`/`exp` verification, HttpOnly + SameSite=Lax (+ Secure in prod) session cookies, session rotation (anti-fixation), CSRF protection (`X-CSRF-Token` + `Sec-Fetch-Site`), permission-version invalidation, and server-side revocation on `POST /api/auth/logout`.
   - **Production Fail-Closed Guard** (`config.py`): `LEXORA_ENV=production` refuses to boot with `LEXORA_AUTH_MODE=dev_idp` or `LEXORA_COOKIE_SECURE=false`.
   - **RBAC (Deny by Default)** (`security.py`, `workspaces_router.py`): Backend resolves role and active time-bound staff grants on every request; client headers/query/cookies cannot escalate privileges. All denied attempts and mutations are recorded in `audit_logs`.
@@ -68,10 +68,10 @@ Day 02 delivers the web authentication layer, server-side RBAC, three role-based
 
 ```powershell
 # 1. Start FastAPI backend (port 8000)
-.\.runtime\Scripts\python.exe -m uvicorn lexora_web.app:app --host 127.0.0.1 --port 8000
+.\.runtime\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 
 # 2. Start Next.js frontend (port 3000)
-Set-Location apps\web
+Set-Location frontend\web
 npm.cmd install
 npm.cmd run build
 npm.cmd run start -- -H 127.0.0.1 -p 3000

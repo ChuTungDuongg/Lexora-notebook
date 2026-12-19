@@ -3,7 +3,7 @@
 ## 1. Mission & Scope
 Day 03 implements **Personal Library Isolation, Resource-Level Authorization, Document & Version Ownership, Private PDF Storage, Active-Session Permission Revocation, Audit Evidence**, and a **complete Lexora Emerald Green UI/UX Redesign** across all three workspaces (`/app`, `/app/notebooks/[notebookId]/documents/[documentId]`, `/admin`, `/staff`) while preserving 100% of Day 01 Desktop and Day 02 Web functionality.
 
-## 2. Backend Architecture (`lexora_web/library/`)
+## 2. Backend Architecture (`backend/library/`)
 - **Layered Separation**:
   - `schema.py`: Additive, idempotent SQLite DDL (PostgreSQL-ready) with `PRAGMA foreign_keys = ON`.
   - `models.py` / `schemas.py`: Strict Pydantic public allowlists — `storage_key` and filesystem paths are never serialized in any API response.
@@ -11,7 +11,7 @@ Day 03 implements **Personal Library Isolation, Resource-Level Authorization, Do
   - `repository.py`: Ownership-scoped SQLite queries where visibility predicates precede `SEARCH`, `COUNT`, and `LIMIT/OFFSET` pagination.
   - `policy.py`: Centralized `LibraryPolicy` invoked on every request (never cached across requests) with independent committed audit denial logging (`audit_logs`).
   - `service.py`: Use cases (`create_notebook`, `patch_notebook`, `document_detail`), operational metadata telemetry (`telemetry`), and idempotent dev/test fixture seeding (strictly disabled in `staging`/`production`).
-  - `router.py`: REST API mounted in `lexora_web/app.py` with `X-Request-ID` correlation middleware and preserved security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy`).
+  - `router.py`: REST API mounted in `backend/app.py` with `X-Request-ID` correlation middleware and preserved security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy`).
 
 ## 3. Database Schema & Composite Ownership Integrity
 Aligned with Engineering Report Figure 25 (`User -> Notebook -> Document -> DocumentVersion -> ProcessingProgress & Citations`):
@@ -44,7 +44,7 @@ Composite foreign keys enforce at the SQLite engine level that a document, versi
 - `GET /api/admin/resource-grants`, `POST /api/admin/resource-grants/{grant_id}/revoke` (Admin + CSRF)
 - `POST /api/admin/users/{user_id}/revoke-sessions` (Admin + CSRF)
 
-## 5. Frontend Workspace Redesign (`apps/web/`)
+## 5. Frontend Workspace Redesign (`frontend/web/`)
 All workspaces retain Lexora's emerald green identity (`#165B52`, `#0D8E85`, `#E0F2EC`, `#F2F8F4`, obsidian dark `#091311`/`#12231F`), Lexend + JetBrains Mono typography, dark/light mode, and VI/EN switcher:
 - **User Library (`/app`)**: 3-column Kintsugi-inspired folder workspace (`LibrarySidebar`, `NotebookFolder` with sculpted folder tab + peeking paper layers + emerald selected state, `DocumentList` grid/list views, collapsible `DocumentInfoPanel` + mobile `Sheet`).
 - **User PDF Reader (`/app/notebooks/[notebookId]/documents/[documentId]`)**: Reference-03-inspired layout strictly in Lexora emerald green (zero orange): 56px tool rail with tooltips, top document tab bar, `pdfjs-dist` DPR-scaled canvas renderer (`PdfCanvasViewer`) fetching protected bytes without weakening `X-Frame-Options: DENY`, `ResizableSplit` handle, real version switcher (`v2`/`v1`), real authorized progress & citations (`AssistantPanel`), BFCache `pageshow` + `Cache-Control: no-store` guard, and dedicated Access Denied/Revoked view.
@@ -57,10 +57,10 @@ All workspaces retain Lexora's emerald green identity (`#165B52`, `#0D8E85`, `#E
 
 ```powershell
 # 1. Start FastAPI backend (port 8000)
-.\.runtime\Scripts\python.exe -m uvicorn lexora_web.app:app --host 127.0.0.1 --port 8000
+.\.runtime\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 
 # 2. Build & start Next.js frontend (port 3000)
-Set-Location apps\web
+Set-Location frontend\web
 npm.cmd run build
 npm.cmd run start -- -H 127.0.0.1 -p 3000
 ```

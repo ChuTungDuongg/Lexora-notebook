@@ -10,12 +10,12 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
-from lexora_web.library.service import seed_dev_fixtures
-from lexora_web.library.storage import LocalPrivateStorage
-from lexora_web.security import SESSION_COOKIE_NAME
+from backend.app import create_web_app
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
+from backend.library.service import seed_dev_fixtures
+from backend.library.storage import LocalPrivateStorage
+from backend.security import SESSION_COOKIE_NAME
 
 ROOT = Path(__file__).resolve().parents[1]
 V1 = '/api/document-versions/ver_minh_light_v1'
@@ -64,7 +64,7 @@ def test_fresh_schema_and_idempotent_fixture(client):
     assert db.get_user_by_id('usr_lan').display_name == 'Võ Lan (Nghiên cứu sinh)'
 
 def test_day02_database_upgrade(tmp_path):
-    from lexora_web.migrations import migrate
+    from backend.migrations import migrate
     path = WebSettings.from_env().database_url
     with psycopg.connect(path) as conn:
         conn.execute("INSERT INTO users VALUES('legacy','issuer','subject','old@example.test','Legacy','user','active','free',7,1,1)")

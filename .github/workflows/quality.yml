@@ -50,7 +50,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pre_commit run --all-files
           python -m mypy
-          node --check web/app.js
+          node --check frontend/desktop/app.js
           python -m pip check
       - uses: actions/cache@v4
         with:
@@ -104,7 +104,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: apps/web
+        working-directory: frontend/web
     env:
       EXPECTED_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -126,7 +126,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: frontend/web/package-lock.json
       - name: Install frontend dependencies
         run: npm ci
       - name: Lint frontend

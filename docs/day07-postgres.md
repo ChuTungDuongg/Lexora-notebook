@@ -20,7 +20,7 @@ $env:LEXORA_AI_PROVIDER_MODE = 'mock'
 $env:LEXORA_AI_ONLINE_BUDGET_TOKENS = '0'
 $env:LEXORA_DATABASE_URL = 'postgresql://lexora:' + [uri]::EscapeDataString($env:LEXORA_PG_PASSWORD) + '@127.0.0.1:' + $env:LEXORA_PG_PORT + '/lexora_dev'
 $env:LEXORA_PRIVATE_STORAGE_DIR = (Read-Host 'Đường dẫn tuyệt đối tới kho PDF Web')
-python -m lexora_web.postgres migrate
+python -m backend.postgres migrate
 ```
 
 Compose chỉ mở loopback. Tên volume có hậu tố `_pgdata`. Giữ cùng thư mục hoặc cùng tên project Compose khi khởi động lại. Không đưa biến server vào client, tệp ví dụ, lệnh có giá trị bí mật, log hay ảnh chụp. Tránh in `docker compose config`. Giữ cố định `LEXORA_SESSION_SECRET` bên ngoài Git khi chạy nhiều tiến trình. Tài khoản khởi tạo của Compose chỉ dành cho dev cô lập.
@@ -39,7 +39,7 @@ $env:LEXORA_ENV = 'test'
 python -m pytest -q tests/test_day07_postgres.py
 ```
 
-Pytest tạo schema ngẫu nhiên, truyền search_path cho cả tiến trình con, rồi dọn chính schema đó. Tên DB phải kết thúc bằng `_test`. Chỉ dùng `python -m lexora_web.postgres seed` với dev/test mới cần mẫu và đã migrate. Lệnh tạo tài khoản, quyền, bản phát hành, thư viện mẫu và PDF. Không seed sau import.
+Pytest tạo schema ngẫu nhiên, truyền search_path cho cả tiến trình con, rồi dọn chính schema đó. Tên DB phải kết thúc bằng `_test`. Chỉ dùng `python -m backend.postgres seed` với dev/test mới cần mẫu và đã migrate. Lệnh tạo tài khoản, quyền, bản phát hành, thư viện mẫu và PDF. Không seed sau import.
 
 ## Từ SQLite sang PostgreSQL
 
@@ -56,14 +56,14 @@ $safe = New-Item -ItemType Directory -Path (Read-Host 'Thư mục backup mới n
 $frozen = Join-Path $safe.FullName 'web.sqlite3'
 $files = Join-Path $safe.FullName 'private_storage'
 Copy-Item -LiteralPath $root -Destination $files -Recurse
-python -m lexora_web.postgres --help
-python -m lexora_web.postgres dry-run --source $src --storage $files --snapshot $frozen
+python -m backend.postgres --help
+python -m backend.postgres dry-run --source $src --storage $files --snapshot $frozen
 if ($LASTEXITCODE) { throw 'Snapshot chưa hợp lệ' }
-python -m lexora_web.postgres migrate
+python -m backend.postgres migrate
 if ($LASTEXITCODE) { throw 'Migration lỗi' }
-python -m lexora_web.postgres import --source $frozen --storage $files
+python -m backend.postgres import --source $frozen --storage $files
 if ($LASTEXITCODE) { throw 'Import lỗi' }
-python -m lexora_web.postgres verify --source $frozen --storage $env:LEXORA_PRIVATE_STORAGE_DIR
+python -m backend.postgres verify --source $frozen --storage $env:LEXORA_PRIVATE_STORAGE_DIR
 if ($LASTEXITCODE) { throw 'Không chuyển cấu hình khi verify lỗi' }
 ```
 
@@ -73,9 +73,9 @@ Công cụ đọc nguồn chỉ đọc, kiểm integrity, FK, owner, version, tr
 
 ```powershell
 # Ba terminal riêng nạp cùng cấu hình dev
-python -m uvicorn lexora_web.app:create_web_app --factory --host 127.0.0.1 --port 8000 --no-access-log
-python -m lexora_web.ingestion.worker
-python -m lexora_web.translation.worker
+python -m uvicorn backend.app:create_web_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+python -m backend.ingestion.worker
+python -m backend.translation.worker
 ```
 
 Trên máy Day 07, chạy từ worktree backend và dùng một terminal riêng cho mỗi lệnh dịch vụ. Tệp dev.ps1 đã trỏ tới kho PDF của checkout cũ và khóa phiên lưu bằng DPAPI. Dùng lại container hiện có nếu đã tắt. Không chạy API hoặc worker từ checkout cũ. Không chạy seed sau cutover.
@@ -84,17 +84,17 @@ Trên máy Day 07, chạy từ worktree backend và dùng một terminal riêng 
 . "$env:LOCALAPPDATA\LexoraDay07\dev.ps1"
 $python = (Resolve-Path ..\SongNgu-Notebook\.runtime\Scripts\python.exe).Path
 docker compose -f compose.postgres.yaml up -d --wait
-& $python -m uvicorn lexora_web.app:app --host 127.0.0.1 --port 8000 --no-access-log
+& $python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000 --no-access-log
 # Terminal 2 và 3 nạp lại dev.ps1 và $python
-& $python -m lexora_web.ingestion.worker --poll-interval 1
-& $python -m lexora_web.translation.worker --poll-interval 1
+& $python -m backend.ingestion.worker --poll-interval 1
+& $python -m backend.translation.worker --poll-interval 1
 ```
 
 Khi đặt proxy, bỏ query string ở access log vì tham số context có thể chứa nhãn tự do. Nếu máy đã có tiến trình chạy thì chỉ kiểm tra GET /api/health và heartbeat. Chế độ local dùng mock với ngân sách online bằng 0.
 
 ## Đối chiếu schema và vận hành
 
-DDL chi tiết gồm cột, CHECK trạng thái, khóa, quan hệ xóa và chỉ mục trong [SQLite Day 06](../tests/fixtures/day06.sqlite.sql), [001](../lexora_web/migrations/001_day06.sql) và [002](../lexora_web/migrations/002_reader.sql). Không có view hay trigger nghiệp vụ ở nguồn. Revision 001 có 36 bảng và 23 chỉ mục tường minh. Bảng admin_model_mappings có thể vắng trên nguồn chưa mở màn quản trị. Các bảng khác phải đủ. Cột TEXT giữ nguyên cả ID, giá trị JSON, dấu tiếng Việt và fingerprint. INTEGER thành BIGINT kể cả cờ 0/1, số byte, token và epoch giây. REAL thành DOUBLE PRECISION. Giữ kỳ thanh toán YYYY-MM UTC. Không đổi chuỗi ISO của release. Không có chính sách xóa mới.
+DDL chi tiết gồm cột, CHECK trạng thái, khóa, quan hệ xóa và chỉ mục trong [SQLite Day 06](../tests/fixtures/day06.sqlite.sql), [001](../backend/migrations/001_day06.sql) và [002](../backend/migrations/002_reader.sql). Không có view hay trigger nghiệp vụ ở nguồn. Revision 001 có 36 bảng và 23 chỉ mục tường minh. Bảng admin_model_mappings có thể vắng trên nguồn chưa mở màn quản trị. Các bảng khác phải đủ. Cột TEXT giữ nguyên cả ID, giá trị JSON, dấu tiếng Việt và fingerprint. INTEGER thành BIGINT kể cả cờ 0/1, số byte, token và epoch giây. REAL thành DOUBLE PRECISION. Giữ kỳ thanh toán YYYY-MM UTC. Không đổi chuỗi ISO của release. Không có chính sách xóa mới.
 
 | Nguồn và đích cùng tên | Xử lý bổ sung ở 002 |
 |---|---|

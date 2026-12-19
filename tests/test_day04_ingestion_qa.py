@@ -27,8 +27,8 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
+from backend.app import create_web_app
+from backend.config import WebSettings
 
 A = "minh.nguyen@lexora.local"
 B = "lan.vo@lexora.local"
@@ -129,7 +129,7 @@ class World:
             return [dict(row) for row in conn.execute(sql, args)]
 
     def worker(self, pages: int | None = None) -> subprocess.CompletedProcess:
-        command = [sys.executable, "-m", "lexora_web.ingestion.worker", "--storage-dir", str(self.storage), "--once"]
+        command = [sys.executable, "-m", "backend.ingestion.worker", "--storage-dir", str(self.storage), "--once"]
         if pages is not None:
             command += ["--max-pages-per-run", str(pages)]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=90)
@@ -340,7 +340,7 @@ def test_real_worker_resume_zero_duplicate_pages_blocks(world: World, stop_after
     job = world.job(ids)
     assert job["status"] != "completed"
     # Repository is read directly to prove durable committed state before restart.
-    from lexora_web.ingestion.repository import IngestionRepository
+    from backend.ingestion.repository import IngestionRepository
 
     repo = IngestionRepository(world.clients[A].app.state.db)
     assert set(repo.completed_page_numbers(ids["version_id"])) == set(range(1, stop_after + 1))
@@ -381,7 +381,7 @@ def test_real_worker_resume_zero_duplicate_pages_blocks(world: World, stop_after
 
 
 def test_competing_repository_claims_expiry_and_fencing(world: World) -> None:
-    from lexora_web.ingestion.repository import IngestionRepository
+    from backend.ingestion.repository import IngestionRepository
 
     ids = accepted(world.upload(make_pdf(3)))
     repo = IngestionRepository(world.clients[A].app.state.db)
@@ -418,8 +418,8 @@ def test_competing_repository_claims_expiry_and_fencing(world: World) -> None:
 @pytest.mark.parametrize("permanent", [False, True])
 def test_real_worker_error_classification(world: World, monkeypatch: pytest.MonkeyPatch,
                                          permanent: bool) -> None:
-    from lexora_web.ingestion.extraction import DesktopPdfExtractionAdapter, ExtractionError
-    from lexora_web.ingestion.worker import IngestionWorker
+    from backend.ingestion.extraction import DesktopPdfExtractionAdapter, ExtractionError
+    from backend.ingestion.worker import IngestionWorker
 
     ids = accepted(world.upload(make_pdf()))
     calls = []
@@ -448,7 +448,7 @@ def test_real_worker_error_classification(world: World, monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize("retryable", [True, False])
 def test_retry_bounded_and_permanent_terminal(world: World, retryable: bool) -> None:
-    from lexora_web.ingestion.repository import IngestionRepository
+    from backend.ingestion.repository import IngestionRepository
 
     ids = accepted(world.upload(make_pdf()))
     repo = IngestionRepository(world.clients[A].app.state.db)
@@ -508,7 +508,7 @@ def test_read_grant_cannot_upload_and_revoked_session(world: World) -> None:
 
 
 def test_storage_failure_never_ready_or_charged(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    from lexora_web.library.storage import LocalPrivateStorage
+    from backend.library.storage import LocalPrivateStorage
 
     calls = []
 

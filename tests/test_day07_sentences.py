@@ -5,9 +5,9 @@ from pathlib import Path
 import pymupdf as pdf
 import pytest
 
-from lexora_web.ingestion.extraction import DesktopPdfExtractionAdapter
-from lexora_web.translation.quality import quality_warnings
-from lexora_web.translation.sentences import source_sentences, split_sentences
+from backend.ingestion.extraction import DesktopPdfExtractionAdapter
+from backend.translation.quality import quality_warnings
+from backend.translation.sentences import source_sentences, split_sentences
 from scripts.day07_fixture import REPEATED, make_fixture
 from songngu.pdf import pages
 

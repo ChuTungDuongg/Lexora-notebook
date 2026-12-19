@@ -11,10 +11,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from lexora_web.admin_ops.service import resolve_key_reference
-from lexora_web.ai.repository import TokenLedgerRepository
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
+from backend.admin_ops.service import resolve_key_reference
+from backend.ai.repository import TokenLedgerRepository
+from backend.app import create_web_app
+from backend.config import WebSettings
 
 PATHS = ('finops', 'monitoring', 'mlops', 'provider-keys')
 

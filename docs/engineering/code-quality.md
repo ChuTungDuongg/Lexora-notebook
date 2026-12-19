@@ -11,7 +11,7 @@ uv pip install --python $py -r requirements-dev.txt
 & $py scripts/fetch_model.py
 & $py -m pre_commit run --all-files
 & $py -m mypy
-node --check web/app.js
+node --check frontend/desktop/app.js
 & $py -m coverage run -m pytest
 & $py -m coverage report
 & $py -m coverage xml

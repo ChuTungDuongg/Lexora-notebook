@@ -45,7 +45,7 @@ sequenceDiagram
 - **P0 Fit**: `db.begin_immediate()` serializes read-check-write balance admissions across API threads and background worker processes on a single host with zero external brokers (no Redis/Kafka/billing services).
 - **Limits vs PostgreSQL Target**: Single-writer SQLite serializes concurrent token reservations globally across users; migrating to PostgreSQL in post-P0 replaces `BEGIN IMMEDIATE` with per-account row locks (`SELECT ... FROM token_buckets WHERE user_id=$1 AND billing_period=$2 FOR UPDATE`) behind `TokenLedgerRepository`.
 
-## 3. Plan Policy & Token Ledger Invariants (`lexora_web/ai/`)
+## 3. Plan Policy & Token Ledger Invariants (`backend/ai/`)
 | Plan | Monthly Total (`total`) | Lexora AI Pro (`pro`) | Lexora AI Ultra (`ultra`) | Free PDF Limit |
 | --- | ---: | ---: | ---: | ---: |
 | `free` | 200,000 | 0 | 0 | 3 / month |
@@ -68,17 +68,17 @@ sequenceDiagram
 ## 4. Module Ownership & Day 04 Integration Points
 | File | Responsibility |
 | --- | --- |
-| `lexora_web/ai/schema.py` | Additive idempotent migration (`user_plan_states`, `token_buckets`, `ai_operations`, `ai_attempts`, `ai_usage_events`, `token_ledger_entries`, `free_translation_subsidies`, `subsidy_budget_caps`). |
-| `lexora_web/ai/policy.py` | Plan & model specs, VinAI offline guard, Vietnamese number & exact C11 summary formatter. |
-| `lexora_web/ai/schemas.py` | Strict `extra='forbid'` request validation (blocks client-spoofed `used_tokens`, `subsidized_tokens`, `plan_code`, `actual_tokens`). |
-| `lexora_web/ai/repository.py` | `TokenLedgerRepository`: atomic reserve/dispatch/unknown/settle/release/cancel, cumulative usage dedup, period rollover settlement into original period, plan upgrade without clawback, invariant verification. |
-| `lexora_web/ai/adapter.py` | `TokenLedgerAllowanceAdapter`: replaces `DevSampleTokenAllowanceAdapter` inside `IngestionService`, reads live `token_buckets` on the caller's existing `conn` transaction (no nested SQLite locks), fails closed. |
-| `lexora_web/ai/provider.py` | `MockAiProvider`: deterministic offline scenarios + per-operation/attempt call counters. |
-| `lexora_web/ai/service.py` | `AiGatewayService`: authorization via `LibraryPolicy`, out-of-transaction dispatch, disconnect->`UNKNOWN`, late reconciliation, cancellation. |
-| `lexora_web/ai/router.py` | `GET /api/user/quota`, `GET /api/user/usage`, `GET /api/ai/operations`, `POST /api/ai/operations`, `GET /api/ai/operations/{id}`, `POST /api/ai/operations/{id}/cancel`. |
-| `lexora_web/workspaces_router.py` | Removed hardcoded `used_tokens = 24_000`; reads live `TokenLedgerRepository` (`is_sample_data = False`). |
-| `lexora_web/ingestion/service.py` & `router.py` | Keeps default upload read-only (`auto_translate=false`); optional `auto_translate=true` serializes Free subsidy & C19 cap check BEFORE charging `upload_usage`. |
-| `apps/web/src/...` | Live Token Ledger UI in Library, Upload Dialog, Account & Quota (usage history table), and Reader AI Gateway panel (simulated Translate & Q&A, stable `Idempotency-Key` retry, two-window focus sync, logout wipe, top-center Toast fix). |
+| `backend/ai/schema.py` | Additive idempotent migration (`user_plan_states`, `token_buckets`, `ai_operations`, `ai_attempts`, `ai_usage_events`, `token_ledger_entries`, `free_translation_subsidies`, `subsidy_budget_caps`). |
+| `backend/ai/policy.py` | Plan & model specs, VinAI offline guard, Vietnamese number & exact C11 summary formatter. |
+| `backend/ai/schemas.py` | Strict `extra='forbid'` request validation (blocks client-spoofed `used_tokens`, `subsidized_tokens`, `plan_code`, `actual_tokens`). |
+| `backend/ai/repository.py` | `TokenLedgerRepository`: atomic reserve/dispatch/unknown/settle/release/cancel, cumulative usage dedup, period rollover settlement into original period, plan upgrade without clawback, invariant verification. |
+| `backend/ai/adapter.py` | `TokenLedgerAllowanceAdapter`: replaces `DevSampleTokenAllowanceAdapter` inside `IngestionService`, reads live `token_buckets` on the caller's existing `conn` transaction (no nested SQLite locks), fails closed. |
+| `backend/ai/provider.py` | `MockAiProvider`: deterministic offline scenarios + per-operation/attempt call counters. |
+| `backend/ai/service.py` | `AiGatewayService`: authorization via `LibraryPolicy`, out-of-transaction dispatch, disconnect->`UNKNOWN`, late reconciliation, cancellation. |
+| `backend/ai/router.py` | `GET /api/user/quota`, `GET /api/user/usage`, `GET /api/ai/operations`, `POST /api/ai/operations`, `GET /api/ai/operations/{id}`, `POST /api/ai/operations/{id}/cancel`. |
+| `backend/workspaces_router.py` | Removed hardcoded `used_tokens = 24_000`; reads live `TokenLedgerRepository` (`is_sample_data = False`). |
+| `backend/ingestion/service.py` & `router.py` | Keeps default upload read-only (`auto_translate=false`); optional `auto_translate=true` serializes Free subsidy & C19 cap check BEFORE charging `upload_usage`. |
+| `frontend/web/src/...` | Live Token Ledger UI in Library, Upload Dialog, Account & Quota (usage history table), and Reader AI Gateway panel (simulated Translate & Q&A, stable `Idempotency-Key` retry, two-window focus sync, logout wipe, top-center Toast fix). |
 
 ## 5. Sprint 1 Exit Evidence (C1, C3, C7, C9, C11, C19 + A/B Isolation)
 Verified directly via live SQLite transactions, `threading.Barrier` concurrency, and real standalone worker subprocess stop/restart (`scratch/day05_sprint1_evidence.json`):
@@ -99,13 +99,13 @@ Exact verified C11 Vietnamese summary string:
 ## 6. Local Run & Mentor Demo Script (3 Minutes)
 ```powershell
 # Terminal 1 — FastAPI backend (port 8000)
-.\.runtime\Scripts\python.exe -m uvicorn lexora_web.app:app --host 127.0.0.1 --port 8000
+.\.runtime\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 
 # Terminal 2 — Standalone Persistent Worker
-.\.runtime\Scripts\python.exe -m lexora_web.ingestion.worker --poll-interval 0.5
+.\.runtime\Scripts\python.exe -m backend.ingestion.worker --poll-interval 0.5
 
 # Terminal 3 — Next.js frontend (port 3000)
-Set-Location apps\web
+Set-Location frontend\web
 npm.cmd run start -- -H 127.0.0.1 -p 3000
 ```
 1. Open `http://127.0.0.1:3000/login` in **two windows** with `minh.nguyen@lexora.local` (Free, 200,000 tokens).

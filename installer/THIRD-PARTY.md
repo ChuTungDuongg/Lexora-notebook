@@ -16,7 +16,7 @@ Mã của dự án Lexora do Chu Nguyen Tung Duong phát hành theo giấy phép
 | [SentencePiece](https://github.com/google/sentencepiece) và [dữ liệu tiếng Anh của Tesseract](https://github.com/tesseract-ocr/tessdata_fast) | Apache 2.0, toàn văn trong `tessdata/LICENSE`. |
 | [Montserrat](https://github.com/JulietaUla/Montserrat) | SIL Open Font License 1.1, xem `fonts/OFL.txt`. |
 | [Roboto Condensed](https://github.com/google/fonts/tree/main/ofl/robotocondensed) | SIL Open Font License 1.1, xem `fonts/RobotoCondensed-OFL.txt`. Hai kiểu Regular và Bold được tạo từ phông biến thiên với trọng lượng 400 và 700. |
-| [Lucide](https://lucide.dev/) và Feather | ISC và MIT, xem `web/LUCIDE-LICENSE.txt`. |
+| [Lucide](https://lucide.dev/) và Feather | ISC và MIT, xem `frontend/desktop/LUCIDE-LICENSE.txt`. |
 | Python 3.12 và bộ khởi chạy PyInstaller | Giấy phép Python Software Foundation và các điều khoản đi kèm Python. PyInstaller dùng GPL với ngoại lệ cho ứng dụng đóng gói. |
 | FastAPI, fontTools, Pydantic, PyYAML | MIT. |
 | Starlette, Uvicorn, NumPy, Pillow và các thư viện phụ thuộc | Xem thông báo bản quyền và giấy phép riêng của từng gói, gồm các thành phần được tích hợp trong thư viện. |

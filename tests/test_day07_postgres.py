@@ -12,11 +12,11 @@ from threading import Barrier
 import psycopg
 import pytest
 
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
-from lexora_web.migrations import migrate
-from lexora_web.migrations import transfer as importer
-from lexora_web.migrations.transfer import TransferError, transfer
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
+from backend.migrations import REVISIONS, migrate
+from backend.migrations import transfer as importer
+from backend.migrations.transfer import TransferError, transfer
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_revisions_and_pool(web_database):
         conn.execute("SELECT 1/0")
     with db.connect() as conn:
         assert tuple(conn.execute("SELECT 7,8").fetchone()) == (7, 8)
-        assert conn.execute("SELECT count(*) FROM schema_revisions").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM schema_revisions").fetchone()[0] == len(REVISIONS)
         assert conn.execute("SELECT count(*) FROM users").fetchone()[0] == 0
         conn.execute("UPDATE schema_revisions SET checksum='invalid' WHERE revision LIKE '001%'")
     with pytest.raises(RuntimeError, match="checksum"):
@@ -174,7 +174,7 @@ def test_read_imported_translation_through_api(legacy, web_database):
 
     from fastapi.testclient import TestClient
 
-    from lexora_web.app import create_web_app
+    from backend.app import create_web_app
 
     source, storage = legacy
     transfer(source, storage, web_database, apply=True)
