@@ -178,54 +178,82 @@
   fill: #167266;
 }
 
-/* Dark Mode Folder & Badge Tuning */
+/* Dark Mode Folder & Badge Tuning (Warm Charcoal & Muted Sage) */
 [data-theme="dark"] .lx-folder-default .lx-folder-back {
-  background: linear-gradient(180deg, #162b26 0%, #122420 100%);
+  background: linear-gradient(180deg, #252828 0%, #1f2121 100%);
   border-color: var(--color-border);
 }
 
 [data-theme="dark"] .lx-folder-default .lx-folder-paper-rear {
-  background: #1b342e;
+  background: #2b2f2f;
   border-color: var(--color-border);
 }
 
 [data-theme="dark"] .lx-folder-default .lx-folder-paper-front {
-  background: #203c35;
+  background: #323736;
   border-color: var(--color-border-strong);
 }
 
 [data-theme="dark"] .lx-folder-default .lx-folder-flap {
-  background: linear-gradient(180deg, #172f29 0%, #122520 100%);
-  border-top-color: rgba(94, 234, 212, 0.14);
+  background: linear-gradient(180deg, #262929 0%, #202222 100%);
+  border-top-color: rgba(228, 230, 228, 0.07);
 }
 
 [data-theme="dark"] .lx-folder-default .lx-folder-notch path {
-  fill: #172f29;
+  fill: #262929;
 }
 
 [data-theme="dark"] .lx-folder-selected .lx-folder-back {
-  background: linear-gradient(160deg, #218b7a 0%, #165b52 100%);
-  border-color: #2dd4bf;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  background: linear-gradient(160deg, #296b5e 0%, #1f5349 100%);
+  border-color: #4d9989;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
+}
+
+[data-theme="dark"] .lx-folder-selected .lx-folder-paper-rear {
+  background: rgba(212, 224, 220, 0.35);
+  border-color: rgba(212, 224, 220, 0.25);
 }
 
 [data-theme="dark"] .lx-folder-selected .lx-folder-paper-front {
-  background: #eaf6f2;
-  color: #111a17;
+  background: #cdd9d5;
+  color: #181c1b;
+}
+
+[data-theme="dark"] .lx-folder-selected .lx-folder-paper-front p {
+  color: #1f2826;
 }
 
 [data-theme="dark"] .lx-folder-selected .lx-folder-flap {
-  background: linear-gradient(165deg, #1d7d6e 0%, #155950 100%);
+  background: linear-gradient(165deg, #266458 0%, #1d4e45 100%);
 }
 
 [data-theme="dark"] .lx-folder-selected .lx-folder-notch path {
-  fill: #1d7d6e;
+  fill: #266458;
+}
+
+.lx-folder-open-selected {
+  background: #ffffff;
+  color: #165b52;
+}
+
+.lx-folder-open-selected:hover {
+  background: #e0f2ec;
+}
+
+[data-theme="dark"] .lx-folder-open-selected {
+  background: rgba(22, 23, 23, 0.82);
+  color: #e4e6e4;
+  border: 1px solid rgba(228, 230, 228, 0.14);
+}
+
+[data-theme="dark"] .lx-folder-open-selected:hover {
+  background: #161717;
 }
 
 [data-theme="dark"] .lx-badge,
 [data-theme="dark"] .lx-secondary,
 [data-theme="dark"] .lx-mark {
-  color: #5eead4;
+  color: #7cc0b1;
 }
 
 [data-theme="dark"] .lx-badge-warning {

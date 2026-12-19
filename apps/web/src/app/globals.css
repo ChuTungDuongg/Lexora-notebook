@@ -85,7 +85,7 @@ body {
   display: none;
 }
 
-/* Ensure high WCAG contrast for accent text/icons in Dark Mode */
+/* Eye-friendly muted sage accent for text/icons in Dark Mode (WCAG AA) */
 [data-theme="dark"] .text-primary {
-  color: #5eead4;
+  color: #7cc0b1;
 }

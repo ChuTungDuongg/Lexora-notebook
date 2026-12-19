@@ -109,7 +109,35 @@ export function DocumentInfoPanel({
                 <div className="flex items-center justify-between gap-2">
                   <dt className="text-ink-muted">{locale === "vi" ? "Trạng thái" : "Status"}</dt>
                   <dd>
-                    <Badge>{selectedDocument.status === "ready" ? (locale === "vi" ? "Sẵn sàng" : "Ready") : selectedDocument.status}</Badge>
+                    <Badge
+                      tone={
+                        selectedDocument.status === "failed"
+                          ? "danger"
+                          : selectedDocument.status === "processing"
+                            ? "warning"
+                            : selectedDocument.status === "pending"
+                              ? "muted"
+                              : "default"
+                      }
+                    >
+                      {selectedDocument.status === "ready"
+                        ? locale === "vi"
+                          ? "Sẵn sàng"
+                          : "Ready"
+                        : selectedDocument.status === "processing"
+                          ? locale === "vi"
+                            ? `Đang trích xuất (${selectedDocument.progress_percent ?? 0}%)`
+                            : `Extracting (${selectedDocument.progress_percent ?? 0}%)`
+                          : selectedDocument.status === "pending"
+                            ? locale === "vi"
+                              ? "Đang chờ xử lý"
+                              : "Queued"
+                            : selectedDocument.status === "failed"
+                              ? locale === "vi"
+                                ? "Thất bại"
+                                : "Failed"
+                              : selectedDocument.status}
+                    </Badge>
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-2">

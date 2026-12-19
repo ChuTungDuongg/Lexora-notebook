@@ -50,6 +50,14 @@ class WebSettings:
     allowed_download_hosts: tuple[str, ...]
     service_mode: Literal["demo", "production"] = "demo"
 
+    # Configurable Day 04 proposals; tune these development defaults per deployment.
+    upload_max_bytes: int = 25 * 1024 * 1024
+    upload_max_pages: int = 200
+    free_upload_limit: int = 3
+    job_lease_seconds: int = 60
+    job_max_attempts: int = 3
+    extraction_timeout_seconds: int = 60
+
     def validate(self) -> None:
         """Fail closed when unsafe configurations are requested in production."""
         if self.env == "production" and self.auth_mode != "oidc":
@@ -123,7 +131,17 @@ class WebSettings:
             "production" if raw_service_mode == "production" else "demo"
         )
 
+        ingestion_settings = {
+            name: int(os.environ.get('LEXORA_' + name.upper(), str(default)))
+            for name, default in (
+                ('upload_max_bytes', 25 * 1024 * 1024), ('upload_max_pages', 200),
+                ('free_upload_limit', 3), ('job_lease_seconds', 60),
+                ('job_max_attempts', 3), ('extraction_timeout_seconds', 60))
+        }
+        if any(value < 1 for value in ingestion_settings.values()):
+            raise RuntimeError('Day 04 limits and timeouts must be positive integers.')
         settings = cls(
+            **ingestion_settings,
             env=env,
             auth_mode=auth_mode,
             db_path=db_path,

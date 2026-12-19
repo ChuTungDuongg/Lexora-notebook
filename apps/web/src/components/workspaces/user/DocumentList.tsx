@@ -1,11 +1,63 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, BookOpen, CheckCircle2, FileText } from "lucide-react";
-import { Badge, EmptyState } from "@/components/ui";
+import { AlertTriangle, ArrowUpRight, BookOpen, CheckCircle2, FileText, Loader2 } from "lucide-react";
+import { Badge, BadgeTone, EmptyState } from "@/components/ui";
 import { DocumentItem } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { cn, formatBytes, formatDateShort } from "@/lib/utils";
+
+function statusMeta(
+  doc: DocumentItem,
+  locale: "vi" | "en",
+): { label: string; tone: BadgeTone; isWorking: boolean; detail?: string } {
+  const totalPages = doc.page_count ?? doc.pages ?? 0;
+  const processed = doc.pages_processed ?? 0;
+  const pStatus = doc.progress_status;
+
+  if (doc.status === "failed" || pStatus === "failed") {
+    return {
+      label: locale === "vi" ? "Xử lý thất bại" : "Failed",
+      tone: "danger",
+      isWorking: false,
+    };
+  }
+  if (pStatus === "retry_wait") {
+    return {
+      label: locale === "vi" ? "Đang thử lại" : "Retrying",
+      tone: "warning",
+      isWorking: true,
+      detail: totalPages ? `${processed}/${totalPages} ${locale === "vi" ? "trang" : "pages"}` : undefined,
+    };
+  }
+  if (doc.status === "processing" || pStatus === "running") {
+    return {
+      label:
+        totalPages > 0
+          ? locale === "vi"
+            ? `Đang trích xuất · ${processed}/${totalPages}`
+            : `Extracting · ${processed}/${totalPages}`
+          : locale === "vi"
+            ? "Đang trích xuất"
+            : "Extracting",
+      tone: "warning",
+      isWorking: true,
+      detail: `${doc.progress_percent ?? 0}%`,
+    };
+  }
+  if (doc.status === "pending" || pStatus === "queued") {
+    return {
+      label: locale === "vi" ? "Đang chờ xử lý" : "Queued",
+      tone: "muted",
+      isWorking: true,
+    };
+  }
+  return {
+    label: locale === "vi" ? "Sẵn sàng" : "Ready",
+    tone: "default",
+    isWorking: false,
+  };
+}
 
 export function DocumentList({
   documents,
@@ -53,6 +105,7 @@ export function DocumentList({
           <tbody className="divide-y divide-border">
             {documents.map((doc) => {
               const selected = selectedDocumentId === doc.id;
+              const st = statusMeta(doc, locale);
               return (
                 <tr
                   key={doc.id}
@@ -65,11 +118,19 @@ export function DocumentList({
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                        <FileText className="h-4 w-4" aria-hidden="true" />
+                        {st.isWorking ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : doc.status === "failed" ? (
+                          <AlertTriangle className="h-4 w-4 text-danger" aria-hidden="true" />
+                        ) : (
+                          <FileText className="h-4 w-4" aria-hidden="true" />
+                        )}
                       </span>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-ink">{doc.title}</p>
-                        <p className="truncate font-mono text-[10.5px] text-ink-muted">
+                      <div className="min-w-0 max-w-[260px]">
+                        <p className="truncate font-semibold text-ink" title={doc.title}>
+                          {doc.title}
+                        </p>
+                        <p className="truncate font-mono text-[10.5px] text-ink-muted" title={doc.original_filename}>
                           {doc.original_filename}
                         </p>
                       </div>
@@ -85,7 +146,17 @@ export function DocumentList({
                     {formatBytes(doc.file_size)}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge>{doc.status === "ready" ? (locale === "vi" ? "Sẵn sàng" : "Ready") : doc.status}</Badge>
+                    <div className="space-y-1">
+                      <Badge tone={st.tone}>{st.label}</Badge>
+                      {st.isWorking ? (
+                        <div className="h-1.5 w-28 overflow-hidden rounded-full bg-canvas-subtle">
+                          <div
+                            className="h-full rounded-full bg-primary transition-all duration-300"
+                            style={{ width: `${Math.max(6, doc.progress_percent ?? 0)}%` }}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-ink-muted">
                     {formatDateShort(doc.updated_at, locale)}
@@ -113,6 +184,7 @@ export function DocumentList({
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {documents.map((doc) => {
         const selected = selectedDocumentId === doc.id;
+        const st = statusMeta(doc, locale);
         return (
           <article
             key={doc.id}
@@ -127,22 +199,24 @@ export function DocumentList({
             <div>
               <div className="flex items-start justify-between gap-2">
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
-                  <FileText className="h-5 w-5" aria-hidden="true" />
+                  {st.isWorking ? (
+                    <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                  ) : doc.status === "failed" ? (
+                    <AlertTriangle className="h-5 w-5 text-danger" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-5 w-5" aria-hidden="true" />
+                  )}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <Badge tone="muted">v{doc.latest_version_number ?? 1}</Badge>
-                  <Badge>
-                    {doc.progress_percent === 100 || doc.status === "ready"
-                      ? locale === "vi"
-                        ? "Sẵn sàng"
-                        : "Ready"
-                      : doc.status}
-                  </Badge>
+                  <Badge tone={st.tone}>{st.label}</Badge>
                 </div>
               </div>
 
-              <h3 className="mt-3.5 text-[15px] font-semibold text-ink">{doc.title}</h3>
-              <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
+              <h3 className="mt-3.5 truncate text-[15px] font-semibold text-ink" title={doc.title}>
+                {doc.title}
+              </h3>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted" title={doc.original_filename}>
                 {doc.original_filename}
               </p>
 
@@ -162,6 +236,17 @@ export function DocumentList({
                   </>
                 ) : null}
               </div>
+
+              {st.isWorking ? (
+                <div className="mt-3 space-y-1">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas-subtle">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-300"
+                      style={{ width: `${Math.max(6, doc.progress_percent ?? 0)}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3">

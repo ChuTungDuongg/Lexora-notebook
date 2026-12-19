@@ -31,11 +31,15 @@ import {
   AuthMeResponse,
   DocumentItem,
   NotebookItem,
+  UploadDocumentResponse,
+  UploadUsageSummary,
   UserWorkspaceResponse,
   apiFetch,
   createNotebook,
   fetchNotebookDocuments,
   fetchNotebooks,
+  fetchUploadUsage,
+  fetchVersionProgress,
   renameNotebook,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
@@ -45,6 +49,7 @@ import { DocumentList } from "./DocumentList";
 import { LibrarySidebar, UserNavSection } from "./LibrarySidebar";
 import { NotebookFolder } from "./NotebookFolder";
 import { ReleaseCheck } from "./ReleaseCheck";
+import { UploadPdfDialog } from "./UploadPdfDialog";
 
 type SortKey = "updated_desc" | "title_asc" | "docs_desc";
 
@@ -90,6 +95,7 @@ export function UserWorkspace({
   const [addPdfOpen, setAddPdfOpen] = useState(false);
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState("Lexora AI");
+  const [uploadUsage, setUploadUsage] = useState<UploadUsageSummary | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -102,6 +108,7 @@ export function UserWorkspace({
     setActiveNotebookId(null);
     setSelectedNotebookId(null);
     setSelectedDocument(null);
+    setUploadUsage(null);
     setSearch("");
   }, []);
 
@@ -112,14 +119,16 @@ export function UserWorkspace({
     setLoading(true);
     setError("");
     try {
-      const [ws, nbRes] = await Promise.all([
+      const [ws, nbRes, usageRes] = await Promise.all([
         apiFetch<UserWorkspaceResponse>("/api/user/workspace", { signal: controller.signal }),
         fetchNotebooks({ limit: 100 }, controller.signal),
+        fetchUploadUsage(controller.signal).catch(() => null),
       ]);
       if (controller.signal.aborted) return;
       setWorkspaceData(ws);
       setNotebooks(nbRes.notebooks);
       setAllDocuments(ws.documents ?? []);
+      setUploadUsage(usageRes);
       setSelectedNotebookId((prev) =>
         prev && nbRes.notebooks.some((n) => n.id === prev)
           ? prev
@@ -196,6 +205,130 @@ export function UserWorkspace({
       controller.abort();
     };
   }, [activeNotebookId]);
+
+  // Controlled background polling for any pending/processing documents (single loop, slows when tab hidden).
+  const activeVersionIdsKey = useMemo(() => {
+    const combined = [...allDocuments, ...notebookDocs];
+    const seen = new Set<string>();
+    for (const d of combined) {
+      if (
+        d.latest_version_id &&
+        (d.status === "pending" ||
+          d.status === "processing" ||
+          d.progress_status === "queued" ||
+          d.progress_status === "running" ||
+          d.progress_status === "retry_wait")
+      ) {
+        seen.add(d.latest_version_id);
+      }
+    }
+    return [...seen].sort().join(",");
+  }, [allDocuments, notebookDocs]);
+
+  useEffect(() => {
+    if (!activeVersionIdsKey) return;
+    const versionIds = activeVersionIdsKey.split(",").filter(Boolean);
+    if (!versionIds.length) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const controller = new AbortController();
+
+    const pollOnce = async () => {
+      let anyFinished = false;
+      for (const vid of versionIds) {
+        if (cancelled) return;
+        try {
+          const prog = await fetchVersionProgress(vid, controller.signal);
+          if (cancelled) return;
+          const mappedDocStatus =
+            prog.status === "completed"
+              ? "ready"
+              : prog.status === "failed"
+                ? "failed"
+                : prog.status === "running" || prog.status === "retry_wait"
+                  ? "processing"
+                  : "pending";
+          if (prog.status === "completed" || prog.status === "failed") {
+            anyFinished = true;
+          }
+          const applyPatch = (list: DocumentItem[]) =>
+            list.map((doc) =>
+              doc.latest_version_id === vid
+                ? {
+                    ...doc,
+                    status: mappedDocStatus as DocumentItem["status"],
+                    progress_status: prog.status,
+                    progress_percent: prog.progress,
+                    pages_processed: prog.pages_processed,
+                    page_count: prog.total_pages || doc.page_count,
+                  }
+                : doc,
+            );
+          setAllDocuments(applyPatch);
+          setNotebookDocs(applyPatch);
+          setSelectedDocument((prev) =>
+            prev && prev.latest_version_id === vid
+              ? {
+                  ...prev,
+                  status: mappedDocStatus as DocumentItem["status"],
+                  progress_status: prog.status,
+                  progress_percent: prog.progress,
+                  pages_processed: prog.pages_processed,
+                }
+              : prev,
+          );
+        } catch (err: unknown) {
+          if (err instanceof ApiError && err.status === 401) {
+            clearAccountState();
+            window.location.replace("/login?reason=session_revoked");
+            return;
+          }
+        }
+      }
+      if (!cancelled) {
+        if (anyFinished) {
+          void loadLibrary();
+          return;
+        }
+        const delay = typeof document !== "undefined" && document.hidden ? 5000 : 1500;
+        timer = setTimeout(() => void pollOnce(), delay);
+      }
+    };
+
+    timer = setTimeout(() => void pollOnce(), 1200);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeVersionIdsKey, clearAccountState, loadLibrary]);
+
+  const handleUploaded = useCallback(
+    (result: UploadDocumentResponse) => {
+      setSection("library");
+      setActiveNotebookId(result.notebook_id);
+      setSelectedNotebookId(result.notebook_id);
+      setToast(
+        result.reused
+          ? locale === "vi"
+            ? `Đã tái sử dụng bản PDF "${result.title}" (${result.job_id}) — không tạo bản trùng.`
+            : `Reused existing PDF "${result.title}" (${result.job_id}) — no duplicate created.`
+          : locale === "vi"
+            ? `Đã tiếp nhận "${result.title}" (${result.page_count} trang · ${result.job_id}). Đang xử lý nền.`
+            : `Accepted "${result.title}" (${result.page_count} pages · ${result.job_id}). Processing in background.`,
+      );
+      void loadLibrary();
+      fetchNotebookDocuments(result.notebook_id, { limit: 100 })
+        .then((res) => {
+          setNotebookDocs(res.documents);
+          const created = res.documents.find((d) => d.id === result.document_id);
+          if (created) setSelectedDocument(created);
+        })
+        .catch(() => {});
+    },
+    [loadLibrary, locale],
+  );
 
   const handleLogout = useCallback(async () => {
     clearAccountState();
@@ -949,26 +1082,16 @@ export function UserWorkspace({
         </form>
       </Dialog>
 
-      {/* Honest Day 04 PDF Upload Notice */}
-      <Dialog
+      {/* Real Day 04 PDF Upload Dialog */}
+      <UploadPdfDialog
         open={addPdfOpen}
-        title={locale === "vi" ? "Thêm tài liệu PDF" : "Add PDF document"}
+        notebooks={notebooks}
+        defaultNotebookId={activeNotebookId ?? selectedNotebookId}
+        csrfToken={session.csrf_token}
+        usage={uploadUsage}
         onClose={() => setAddPdfOpen(false)}
-      >
-        <div className="space-y-3 pt-1 text-sm text-ink-secondary">
-          <Badge>P0 · Day 04</Badge>
-          <p className="leading-relaxed">
-            {locale === "vi"
-              ? "Quy trình nhập PDF đầy đủ (kiểm loại tệp, tách chữ và khôi phục sau gián đoạn) sẽ được triển khai vào Day 04. Hiện tại chưa có tệp nào được tải lên; bạn có thể tạo notebook và mở các tài liệu PDF riêng tư đã bảo vệ trong thư viện của mình."
-              : "Full resumable PDF import (validation, extraction, and recovery) is scheduled for Day 04. No file has been uploaded; you can create notebooks and open your private protected PDFs."}
-          </p>
-          <div className="pt-2">
-            <Button onClick={() => setAddPdfOpen(false)}>
-              {locale === "vi" ? "Quay lại thư viện" : "Back to library"}
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+        onUploaded={handleUploaded}
+      />
 
       {/* Desktop Release Check Dialog */}
       <Dialog

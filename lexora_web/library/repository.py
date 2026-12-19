@@ -62,7 +62,13 @@ class LibraryRepository:
     def progress(self, version):
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM document_processing_progress WHERE owner_id=? AND document_version_id=? ORDER BY updated_at DESC,id LIMIT 1", (version['owner_id'], version['id'])).fetchone()
-        return ProgressResponse.model_validate(dict(row)).model_dump() if row else None
+            job = conn.execute('SELECT * FROM ingestion_jobs WHERE owner_id=? AND document_version_id=?', (version['owner_id'],version['id'])).fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        if job:
+            data.update(job_id=job['id'],retryable=job['status']=='retry_wait' and job['attempts']<job['max_attempts'],error_code=job['error_code'],error_message=job['error_message'])
+        return ProgressResponse.model_validate(data).model_dump()
 
     def citations(self, version):
         with self.db.connect() as conn:
@@ -89,6 +95,9 @@ class LibraryRepository:
             versions = self.versions(row)
             latest = versions[0] if versions else None
             progress = self.progress(latest) if latest else None
+            ready = next((v for v in versions if v['status']=='ready'),None)
+            data.update(job_id=progress.get('job_id') if progress else None,
+                        latest_ready_version=self.public('document_version',ready) if ready else None)
             data.update(
                 version_count=len(versions),
                 page_count=latest['page_count'] if latest else 0,

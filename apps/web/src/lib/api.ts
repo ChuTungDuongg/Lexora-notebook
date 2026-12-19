@@ -101,8 +101,10 @@ export interface DocumentItem {
   latest_version_id?: string | null;
   latest_version_number?: number | null;
   version_count?: number;
+  job_id?: string | null;
   progress_status?: string | null;
   progress_percent?: number | null;
+  pages_processed?: number | null;
   created_at?: number;
   updated_at?: number;
   is_sample_data?: boolean;
@@ -130,11 +132,15 @@ export interface DocumentVersionItem {
 export interface ProcessingProgressItem {
   id: string;
   document_version_id: string;
+  job_id?: string | null;
   stage: string;
-  status: "queued" | "running" | "completed" | "failed";
+  status: "queued" | "running" | "retry_wait" | "completed" | "failed";
   progress: number;
   pages_processed: number;
   total_pages: number;
+  retryable?: boolean;
+  error_code?: string | null;
+  error_message?: string | null;
   updated_at: number;
 }
 
@@ -156,8 +162,84 @@ export interface DocumentDetailResponse {
   notebook: NotebookItem | null;
   versions: DocumentVersionItem[];
   latest_version: DocumentVersionItem | null;
+  latest_ready_version?: DocumentVersionItem | null;
   latest_progress: ProcessingProgressItem | null;
   citations: CitationItem[];
+}
+
+/* Day 04 Reliable PDF Ingestion API Contracts */
+
+export interface UploadDocumentResponse {
+  operation_id: string;
+  document_id: string;
+  version_id: string;
+  job_id: string;
+  notebook_id: string;
+  title: string;
+  original_filename: string;
+  status: "queued" | "running" | "retry_wait" | "completed" | "failed";
+  stage: string;
+  page_count: number;
+  pages_processed: number;
+  file_size: number;
+  progress: number;
+  reused: boolean;
+}
+
+export interface IngestionJobItem {
+  job_id: string;
+  version_id: string;
+  document_id: string;
+  notebook_id: string;
+  status: "queued" | "running" | "retry_wait" | "completed" | "failed";
+  stage: string;
+  pages_processed: number;
+  total_pages: number;
+  progress: number;
+  attempts: number;
+  max_attempts: number;
+  retryable: boolean;
+  error_code: string | null;
+  error_message: string | null;
+  updated_at: number;
+}
+
+export interface ExtractedBlockItem {
+  id: string;
+  block_index: number;
+  text: string;
+  bbox: number[];
+  normalized_bbox: number[];
+  block_type: string;
+  font_size: number;
+}
+
+export interface ExtractedPageItem {
+  id: string;
+  page_number: number;
+  width: number;
+  height: number;
+  rotation: number;
+  extraction_status: "extracted" | "empty" | "needs_ocr" | "failed";
+  block_count: number;
+  extracted_at: number;
+  blocks: ExtractedBlockItem[];
+}
+
+export interface VersionPagesResponse {
+  document_version_id: string;
+  page_count: number;
+  pages: ExtractedPageItem[];
+}
+
+export interface UploadUsageSummary {
+  billing_period: string;
+  plan_code: string;
+  used_uploads: number;
+  upload_limit: number | null;
+  remaining_uploads: number | null;
+  token_allowance_available: boolean;
+  token_allowance_is_sample_data: boolean;
 }
 
 export interface UserWorkspaceResponse {
@@ -241,7 +323,8 @@ export async function apiFetch<T>(
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
   }
-  if (options.body && !headers.has("Content-Type")) {
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
@@ -413,4 +496,56 @@ export async function fetchProtectedPdfBytes(
   }
   const buf = await response.arrayBuffer();
   return new Uint8Array(buf);
+}
+
+export async function uploadNotebookPdf(
+  notebookId: string,
+  file: File,
+  options: {
+    title?: string;
+    idempotencyKey: string;
+    csrfToken?: string;
+    signal?: AbortSignal;
+  },
+): Promise<UploadDocumentResponse> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  if (options.title?.trim()) {
+    form.append("title", options.title.trim());
+  }
+  return apiFetch<UploadDocumentResponse>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/documents`,
+    {
+      method: "POST",
+      body: form,
+      headers: {
+        "Idempotency-Key": options.idempotencyKey,
+      },
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+    },
+  );
+}
+
+export async function fetchIngestionJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<IngestionJobItem> {
+  return apiFetch<IngestionJobItem>(`/api/ingestion-jobs/${encodeURIComponent(jobId)}`, {
+    signal,
+  });
+}
+
+export async function fetchVersionPages(
+  versionId: string,
+  signal?: AbortSignal,
+): Promise<VersionPagesResponse> {
+  return apiFetch<VersionPagesResponse>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/pages`,
+    { signal },
+  );
+}
+
+export async function fetchUploadUsage(signal?: AbortSignal): Promise<UploadUsageSummary> {
+  return apiFetch<UploadUsageSummary>("/api/user/upload-usage", { signal });
 }
