@@ -126,7 +126,6 @@ export function TickBarMetric({
   sublabel,
   ratio,
   accentColor = "#22C55E",
-  warnColor = "#EAB308",
   ticks = 24,
 }: {
   title: string;
@@ -134,7 +133,6 @@ export function TickBarMetric({
   sublabel?: string;
   ratio: number;
   accentColor?: string;
-  warnColor?: string;
   ticks?: number;
 }) {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
@@ -162,11 +160,7 @@ export function TickBarMetric({
         {Array.from({ length: ticks }).map((_, idx) => {
           const filled = idx < activeCount;
           const heightPct = 52 + ((idx * 17) % 48);
-          const color = !filled
-            ? "var(--color-border)"
-            : idx > ticks * 0.25 && idx < ticks * 0.42
-              ? warnColor
-              : accentColor;
+          const color = !filled ? "var(--color-border)" : accentColor;
           return (
             <span
               key={idx}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Calendar, RefreshCw } from "lucide-react";
 import {
   Badge,
   Button,
@@ -130,33 +131,60 @@ export function AdminOpsPanel({
       setBusy(false);
     }
   };
+  const viewTitle =
+    view === "monitoring"
+      ? "Monitoring"
+      : view === "mlops"
+        ? "MLOps"
+        : view === "provider-keys"
+          ? "API Keys"
+          : view;
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-3 text-xs">
-        <label className="grid gap-1 text-ink-muted">
-          {copy("Khoảng đo", locale)}
-          <select
-            className="rounded-lg border border-border bg-surface p-2 text-ink"
-            value={days}
-            onChange={(e) => {
-              setDays(e.target.value);
-              setOffset(0);
-            }}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
+            {viewTitle}
+          </h1>
+          {data ? (
+            <span className="text-xs text-ink-muted">
+              {locale === "vi" ? "Cập nhật" : "Updated"}:{" "}
+              {formatTimestamp(data.updated_at, locale)}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink shadow-2xs">
+            <Calendar className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+            <select
+              aria-label={copy("Khoảng đo", locale)}
+              className="bg-transparent text-xs font-medium text-ink outline-none"
+              value={days}
+              onChange={(e) => {
+                setDays(e.target.value);
+                setOffset(0);
+              }}
+            >
+              <option value="1">{copy("24 giờ qua", locale)}</option>
+              <option value="7">{copy("7 ngày qua", locale)}</option>
+              <option value="30">{copy("30 ngày qua", locale)}</option>
+              <option value="365">{copy("365 ngày qua", locale)}</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void load()}
+            aria-label={copy("Làm mới dữ liệu", locale)}
+            title={copy("Làm mới dữ liệu", locale)}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface text-ink-secondary shadow-2xs transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50"
           >
-            <option value="1">{copy("24 giờ qua", locale)}</option>
-            <option value="7">{copy("7 ngày qua", locale)}</option>
-            <option value="30">{copy("30 ngày qua", locale)}</option>
-            <option value="365">{copy("365 ngày qua", locale)}</option>
-          </select>
-        </label>
-        <Button variant="secondary" disabled={busy} onClick={() => void load()}>
-          {copy("Làm mới dữ liệu", locale)}
-        </Button>
-        <span className="text-ink-muted">
-          {data
-            ? `${locale === "vi" ? "Cập nhật" : "Updated"}: ${formatTimestamp(data.updated_at, locale)}`
-            : copy("Đang đọc dữ liệu máy chủ…", locale)}
-        </span>
+            <RefreshCw
+              className={`h-4 w-4 ${busy ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
       </div>
       {error ? (
         <ErrorState message={error} onRetry={() => void load()} />
@@ -273,6 +301,27 @@ export function AdminOpsPanel({
                         </div>
                       </div>
                     </div>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-border bg-surface px-4 py-2.5 text-[11px] text-ink-secondary">
+                      <span className="font-semibold text-ink">
+                        {locale === "vi" ? "Chú thích màu:" : "Color legend:"}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                        <span>{locale === "vi" ? "Xanh lá: Hoàn tất / Đã chốt" : "Green: Completed / Settled"}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-primary" />
+                        <span>{locale === "vi" ? "Xanh dương: Đang xử lý / Đang giữ" : "Blue: Running / Held"}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-violet-500" />
+                        <span>{locale === "vi" ? "Tím: Đã hoàn giữ chỗ (không trừ user)" : "Purple: Released (refunded)"}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                        <span>{locale === "vi" ? "Đỏ: Lỗi / UNKNOWN cần đối soát" : "Red: Failed / UNKNOWN"}</span>
+                      </span>
+                    </div>
                   </>
                 );
               })()}
@@ -304,15 +353,28 @@ export function AdminOpsPanel({
                   acc[key] = (acc[key] ?? 0) + 1;
                   return acc;
                 }, {});
-                const statusItems = Object.entries(statusBuckets).map(([k, v], i) => ({
-                  label: label(k, locale),
+                const statusLabelsVi: Record<string, string> = {
+                  completed: "Hoàn tất (completed)",
+                  settled: "Đã chốt token (settled)",
+                  running: "Đang xử lý (running)",
+                  queued: "Đang chờ (queued)",
+                  held: "Đang giữ token (held)",
+                  released: "Đã hoàn giữ chỗ (released)",
+                  unknown: "Chờ đối soát (unknown)",
+                  failed: "Thất bại (failed)",
+                };
+                const statusColor = (k: string) =>
+                  k === "completed" || k === "settled"
+                    ? "#10B981"
+                    : k === "unknown" || k === "failed"
+                      ? "#EF4444"
+                      : k === "released"
+                        ? "#8B5CF6"
+                        : "#2563EB";
+                const statusItems = Object.entries(statusBuckets).map(([k, v]) => ({
+                  label: locale === "vi" ? (statusLabelsVi[k] ?? label(k, locale)) : label(k, locale),
                   value: v,
-                  color:
-                    k === "completed" || k === "settled"
-                      ? "#10B981"
-                      : k === "unknown" || k === "failed"
-                        ? "#EF4444"
-                        : CHART_COLORS[i % CHART_COLORS.length],
+                  color: statusColor(k),
                 }));
                 return (
                   <>
@@ -365,6 +427,27 @@ export function AdminOpsPanel({
                         />
                       </div>
                     </div>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-border bg-surface px-4 py-2.5 text-[11px] text-ink-secondary">
+                      <span className="font-semibold text-ink">
+                        {locale === "vi" ? "Chú thích màu:" : "Color legend:"}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                        <span>{locale === "vi" ? "Xanh lá: Hoàn tất / Đã chốt" : "Green: Completed / Settled"}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-primary" />
+                        <span>{locale === "vi" ? "Xanh dương: Đang xử lý / Đang giữ" : "Blue: Running / Held"}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-violet-500" />
+                        <span>{locale === "vi" ? "Tím: Đã hoàn giữ chỗ (không trừ user)" : "Purple: Released (refunded)"}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                        <span>{locale === "vi" ? "Đỏ: Lỗi / UNKNOWN cần đối soát" : "Red: Failed / UNKNOWN"}</span>
+                      </span>
+                    </div>
                   </>
                 );
               })()}
@@ -410,21 +493,33 @@ export function AdminOpsPanel({
                 ))}
                 <Card title={copy("Gateway · độ trễ", locale)}>
                   <div className="space-y-2 p-4 text-xs">
-                    {Object.entries(data.gateway?.counts ?? {}).map(
-                      ([k, v]) => (
-                        <p key={k}>
-                          {label(k, locale)}: {cell(v, locale)}
-                        </p>
-                      ),
-                    )}
-                    {Object.entries(data.gateway?.latency ?? {}).map(
-                      ([k, v]) => (
-                        <p key={k}>
-                          {label(k, locale)}: {cell(v, locale)}
-                        </p>
-                      ),
-                    )}
-                    <p>{copy("Khoảng đo theo bộ lọc phía trên.", locale)}</p>
+                    {[
+                      [locale === "vi" ? "Đã chốt (settled)" : "Settled", data.gateway?.counts?.settled ?? 0],
+                      [locale === "vi" ? "Đang giữ (held)" : "Held", data.gateway?.counts?.held ?? 0],
+                      [locale === "vi" ? "Đã hoàn (released)" : "Released", data.gateway?.counts?.released ?? 0],
+                      [locale === "vi" ? "Chờ đối soát (unknown)" : "Unknown", data.gateway?.counts?.unknown ?? 0],
+                    ].map(([k, v]) => (
+                      <div key={String(k)} className="flex justify-between gap-2">
+                        <span className="text-ink-secondary">{String(k)}</span>
+                        <strong className="font-mono text-ink">{cell(v, locale)}</strong>
+                      </div>
+                    ))}
+                    <div className="space-y-1.5 border-t border-border pt-2">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-ink-secondary">p50 / p95 / p99</span>
+                        <strong className="font-mono text-ink">
+                          {cell(data.gateway?.latency?.p50_ms, locale)} / {cell(data.gateway?.latency?.p95_ms, locale)} / {cell(data.gateway?.latency?.p99_ms, locale)} ms
+                        </strong>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-ink-secondary">
+                          {locale === "vi" ? "Số mẫu đo độ trễ" : "Latency samples"}
+                        </span>
+                        <strong className="font-mono text-ink">
+                          {cell(data.gateway?.latency?.sample_count ?? 0, locale)}
+                        </strong>
+                      </div>
+                    </div>
                   </div>
                 </Card>
               </div>

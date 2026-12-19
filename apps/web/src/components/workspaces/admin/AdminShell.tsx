@@ -233,7 +233,8 @@ export function AdminShell({
           id="main-content"
           className="mx-auto max-w-[1440px] space-y-5 p-4 lg:p-6"
         >
-          {!view.startsWith("finops") ? (
+          {!view.startsWith("finops") &&
+          !["monitoring", "mlops", "provider-keys"].includes(view) ? (
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-xl font-semibold tracking-tight">
                 {t(active.label)}
