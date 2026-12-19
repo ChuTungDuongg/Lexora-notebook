@@ -3,7 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 import hashlib
 import json
-import sqlite3
+import psycopg
 import time
 import uuid
 
@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from lexora_web.app import create_web_app
 from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase, SCHEMA_SQL
+from lexora_web.database import LexoraDatabase
 from lexora_web.library.service import seed_dev_fixtures
 from lexora_web.library.storage import LocalPrivateStorage
 from lexora_web.security import SESSION_COOKIE_NAME
@@ -27,8 +27,8 @@ PRIVATE = [NB, NB+'/documents', DOC, DOC+'/versions', V1, V1+'/content', V1+'/pr
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv('LEXORA_PRIVATE_STORAGE_DIR',str(tmp_path/'objects'))
-    settings = replace(WebSettings.from_env(),env='test',auth_mode='dev_idp',cookie_secure=False,db_path=tmp_path/'library.sqlite3')
-    with TestClient(create_web_app(settings)) as browser:
+    settings = replace(WebSettings.from_env(),env='test',auth_mode='dev_idp',cookie_secure=False,)
+    with TestClient(create_web_app(settings, seed_dev_data=True)) as browser:
         yield browser
 
 def login(client, uid='usr_minh'):
@@ -42,7 +42,7 @@ def login(client, uid='usr_minh'):
 
 def grant(client, kind='notebook', resource='nb_minh_science', expires=None, revoked=None, gid='g_test'):
     with client.app.state.db.connect() as conn:
-        conn.execute("INSERT INTO resource_access_grants(id,resource_type,resource_id,owner_id,grantee_user_id,expires_at,revoked_at,created_at) VALUES(?,?,?,'usr_minh','usr_lan',?,?,?)",(gid,kind,resource,expires,revoked,int(time.time())))
+        conn.execute("INSERT INTO resource_access_grants(id,resource_type,resource_id,owner_id,grantee_user_id,expires_at,revoked_at,created_at) VALUES(%s,%s,%s,'usr_minh','usr_lan',%s,%s,%s)",(gid,kind,resource,expires,revoked,int(time.time())))
 
 def denied(response, status, code):
     assert response.status_code == status, response.text
@@ -52,7 +52,7 @@ def test_fresh_schema_and_idempotent_fixture(client):
     db = client.app.state.db
     def snapshot():
         with db.connect() as conn:
-            assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+            assert conn.execute('SHOW session_replication_role').fetchone()[0] == 'origin'
             return {table:[tuple(r) for r in conn.execute('SELECT * FROM '+table+' ORDER BY id')] for table in ('users','notebooks','documents','document_versions','document_processing_progress','citations','resource_access_grants')}
     before = snapshot()
     seed_dev_fixtures(db,client.app.state.library.storage,client.app.state.settings)
@@ -64,16 +64,18 @@ def test_fresh_schema_and_idempotent_fixture(client):
     assert db.get_user_by_id('usr_lan').display_name == 'Võ Lan (Nghiên cứu sinh)'
 
 def test_day02_database_upgrade(tmp_path):
-    path = tmp_path/'old.sqlite3'
-    with sqlite3.connect(path) as conn:
-        conn.executescript(SCHEMA_SQL)
+    from lexora_web.migrations import migrate
+    path = WebSettings.from_env().database_url
+    with psycopg.connect(path) as conn:
         conn.execute("INSERT INTO users VALUES('legacy','issuer','subject','old@example.test','Legacy','user','active','free',7,1,1)")
+    migrate(path)
+    migrate(path)
     db = LexoraDatabase(path)
     assert db.get_user_by_id('legacy').permission_version == 7
     LexoraDatabase(path)
     with db.connect() as conn:
         assert conn.execute('SELECT COUNT(*) FROM notebooks').fetchone()[0] == 0
-        assert len(conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'").fetchall()) >= 6
+        assert len(conn.execute("SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() AND indexname LIKE 'idx_%'").fetchall()) >= 6
 
 def test_no_fixtures_in_staging_or_production(client):
     db = client.app.state.db
@@ -91,7 +93,7 @@ def test_no_fixtures_in_staging_or_production(client):
     "UPDATE document_processing_progress SET document_version_id='ver_lan_market_v1' WHERE id='prog_minh_light_v1'",
 ])
 def test_composite_foreign_keys(client,sql):
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(psycopg.IntegrityError):
         with client.app.state.db.connect() as conn:
             conn.execute(sql)
 
@@ -288,7 +290,7 @@ def test_authentication_denial_audit(client,mode,code,reason):
 def test_audit_persistence_no_sensitive_leakage_and_telemetry(client):
     login(client,'usr_lan')
     denied(client.get(V1+'/content',headers={'X-Request-ID':'audit-test'}),404,'RESOURCE_NOT_FOUND')
-    db = LexoraDatabase(client.app.state.db.db_path)
+    db = LexoraDatabase(client.app.state.db.database_url)
     logs = db.list_audit_logs()
     assert logs[0]['metadata']['request_id'] == 'audit-test'
     serialized = json.dumps(logs)
@@ -331,7 +333,7 @@ def test_seed_pdfs_are_valid(client):
 def test_disabled_seeding_and_staging_app(tmp_path,monkeypatch):
     monkeypatch.setenv('LEXORA_PRIVATE_STORAGE_DIR',str(tmp_path/'private'))
     for env in ('test','staging'):
-        settings = replace(WebSettings.from_env(),env=env,db_path=tmp_path/(env+'.sqlite3'))
+        settings = replace(WebSettings.from_env(),env=env,)
         app = create_web_app(settings,seed_dev_data=(env=='staging'))
         with app.state.db.connect() as conn:
             for table in ('users','notebooks','documents','document_versions'):

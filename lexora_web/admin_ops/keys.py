@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
+
+import psycopg
 
 KEY_ALIASES = MappingProxyType({
     'luna-primary': 'LEXORA_SERVER_LUNA_API_KEY',
@@ -21,7 +22,7 @@ class KeyReference:
     configured: bool
 
 
-def resolve_key_reference(db: Any, settings: Any, *, conn: sqlite3.Connection | None = None) -> KeyReference:
+def resolve_key_reference(db: Any, settings: Any, *, conn: psycopg.Connection | None = None) -> KeyReference:
     """Resolve policy afresh before new dispatch; reconciliation needs no credential.
 
     Only configuration presence is inspected here. The Gateway alone retrieves

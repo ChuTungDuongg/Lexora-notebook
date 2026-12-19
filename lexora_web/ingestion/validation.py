@@ -1,9 +1,11 @@
 """PDF admission through the Desktop validator, with bounded text probing."""
-from dataclasses import dataclass
 import hashlib
-from pathlib import Path
 import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+
 import pymupdf
+
 from songngu.pdf import pages
 
 

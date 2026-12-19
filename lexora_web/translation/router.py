@@ -15,7 +15,7 @@ from lexora_web.ingestion.validation import PdfValidationError, validate_staged_
 from lexora_web.library.storage import FileTooLargeError
 from lexora_web.security import AuthCtxDep, verify_csrf
 
-from .service import estimate_pdf
+from .service import configuration, estimate_pdf
 
 translation_router = APIRouter(prefix="/api", tags=["translation"])
 
@@ -30,11 +30,14 @@ class TranslationRequest(BaseModel):
     page_number: int | None = Field(default=None, ge=1)
     block_ids: list[str] = Field(default_factory=list, max_length=500)
     confirmed: bool = False
+    estimate_id: str | None = None
 
 
 @translation_router.get("/document-versions/{version_id}/translation")
-def read(version_id: str, request: Request, ctx: AuthCtxDep):
-    return request.app.state.translation.read(ctx.user, version_id)
+def read(
+    version_id: str, request: Request, ctx: AuthCtxDep, context: str | None = None, job_id: str | None = None
+):
+    return request.app.state.translation.read(ctx.user, version_id, context, job_id)
 
 
 @translation_router.get("/document-versions/{version_id}/translation-estimate")
@@ -45,11 +48,13 @@ def estimate(
     scope: str = "full_document",
     page_number: int | None = None,
     block_ids: str = "",
+    context: str = "general",
 ):
     return request.app.state.translation.estimate(
         ctx.user,
         version_id,
         scope=scope,
+        context=context,
         page_number=page_number,
         block_ids=block_ids.split(",") if block_ids else [],
     )
@@ -124,10 +129,13 @@ async def preflight(request: Request, ctx: AuthCtxDep):
                 service.settings.upload_max_pages,
                 file.content_type,
             )
-            return estimate_pdf(path, valid.page_count)
+            return estimate_pdf(path, valid.page_count, config), valid.content_hash
 
-        total = await run_in_threadpool(work)
-        return request.app.state.translation.estimate_response(total)
+        config = configuration(context=form.get("translation_context", "general"))
+        total, source = await run_in_threadpool(work)
+        return await run_in_threadpool(
+            request.app.state.translation.estimate_response, total, config, source, ctx.user.id
+        )
     except (PdfValidationError, FileTooLargeError) as exc:
         raise HTTPException(exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
     finally:

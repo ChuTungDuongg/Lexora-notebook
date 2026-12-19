@@ -1,4 +1,4 @@
-"""Independent admin API tests using real SQLite and role/session dependencies."""
+"""Independent admin API tests using real PostgreSQL and role/session dependencies."""
 from __future__ import annotations
 
 import json
@@ -40,8 +40,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.delenv('LEXORA_SERVER_LUNA_API_KEY', raising=False)
     monkeypatch.delenv('LEXORA_SERVER_LUNA_API_KEY_NEXT', raising=False)
     settings = replace(WebSettings.from_env(), env='test', auth_mode='dev_idp', cookie_secure=False,
-                       db_path=tmp_path / 'ops.sqlite3', session_secret='ops-test-only')
-    app = create_web_app(settings)
+                        session_secret='ops-test-only')
+    app = create_web_app(settings, seed_dev_data=True)
     with ExitStack() as stack:
         clients = {role: stack.enter_context(TestClient(app)) for role in ('guest', 'user', 'staff', 'admin')}
         csrf = {role: login(clients[role], email + '@lexora.local') for role, email in (
@@ -105,7 +105,11 @@ def test_keys_alias_switch_disable_and_sentinel_never_serialized(world, monkeypa
     assert len(logs) == 2 and all(row['decision'] == 'allow' for row in logs)
     for serialized in (json.dumps(body), response.text, disabled.text, json.dumps(logs), caplog.text):
         assert sentinel not in serialized
-    assert sentinel.encode() not in world.settings.db_path.read_bytes()
+    with world.db.connect() as conn:
+        for table, in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()"):
+            from psycopg import sql
+            query = sql.SQL("SELECT row_to_json(t)::text FROM {} t").format(sql.Identifier(table))
+            assert all(sentinel not in row[0] for row in conn.execute(query))
 
 
 def test_keys_missing_and_unallowed_alias_fail_without_echo_or_state(world):
@@ -166,8 +170,8 @@ def test_finops_separates_real_measurement_from_user_charge(world):
     op = reserve(world)
     attempt = world.repo.mark_dispatched('usr_minh', op['id'])
     world.repo.record_usage_event_and_settle('usr_minh', op['id'], attempt['id'], event_id='usage', reported_tokens=40)
-    with world.db.begin_immediate() as conn:
-        conn.execute('UPDATE ai_operations SET is_simulated=0,provider_reported_tokens=70,usage_overrun_tokens=30 WHERE id=?',
+    with world.db.transaction() as conn:
+        conn.execute('UPDATE ai_operations SET is_simulated=0,provider_reported_tokens=70,usage_overrun_tokens=30 WHERE id=%s',
                      (op['id'],))
     report = world.clients['admin'].get('/api/admin/finops').json()
     assert report['summary']['provider_tokens'] == report['summary']['real_provider_tokens'] == 70

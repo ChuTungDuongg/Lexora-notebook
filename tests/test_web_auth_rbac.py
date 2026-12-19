@@ -1,4 +1,4 @@
-"""Independent Day 02 AUTH/RBAC HTTP integration checks with disposable SQLite."""
+"""Independent Day 02 AUTH/RBAC HTTP integration checks with disposable PostgreSQL."""
 
 from __future__ import annotations
 
@@ -37,12 +37,11 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         env="test",
         auth_mode="dev_idp",
         cookie_secure=False,
-        db_path=tmp_path / "auth.sqlite3",
         oidc_issuer="https://dev-idp.lexora.local",
         oidc_client_id="lexora-web-dev",
         session_secret="qa-isolated-secret",
     )
-    with TestClient(create_web_app(settings)) as browser:
+    with TestClient(create_web_app(settings, seed_dev_data=True)) as browser:
         yield browser
 
 
@@ -208,7 +207,7 @@ def test_AUTH_05_logout(client: TestClient) -> None:
     me = login(client)
     with database(client).connect() as conn:
         conn.execute(
-            "UPDATE users SET permission_version = permission_version + 1 WHERE id = ?", (me["user"]["id"],)
+            "UPDATE users SET permission_version = permission_version + 1 WHERE id = %s", (me["user"]["id"],)
         )
     denied(client.get("/api/auth/me"), 401, "session_revoked")
 

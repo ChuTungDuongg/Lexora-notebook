@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
 import time
 from dataclasses import dataclass
+
+import psycopg
 
 from lexora_web.ingestion.extraction import ExtractionError
 
@@ -45,7 +46,7 @@ def classify_worker_error(exc: Exception, attempt: int) -> FailureDecision:
             retryable=retryable,
             retry_delay_seconds=backoff_seconds(attempt) if retryable else 0,
         )
-    if isinstance(exc, (sqlite3.OperationalError, TimeoutError, OSError)):
+    if isinstance(exc, (psycopg.OperationalError, TimeoutError, OSError)):
         return FailureDecision(
             error_code="TRANSIENT_RUNTIME_ERROR",
             error_message="Lỗi tài nguyên tạm thời khi xử lý tài liệu; hệ thống sẽ tự thử lại.",
@@ -71,7 +72,7 @@ def reconcile_staging_objects(storage: object, max_age_seconds: int = 3600) -> i
 def reconcile_private_storage(db, storage, *, max_age_seconds=3600, now=None):
     """Non-destructive recovery inventory. Never infer a missing document's metadata.
 
-    BEGIN IMMEDIATE fences the publish/commit boundary used by admission. Keep originals
+    The storage advisory lock fences the publish/commit boundary used by admission. Keep originals
     (including old staging and retired locks) in place: age alone cannot prove an upload
     is inactive. Operators can recover identified objects without any automatic deletion.
     """
@@ -80,11 +81,12 @@ def reconcile_private_storage(db, storage, *, max_age_seconds=3600, now=None):
     now = int(time.time() if now is None else now)
     counts = {'orphan_pdf': 0, 'stale_staging': 0, 'retired_publish_lock': 0}
     root = str(storage.root)
-    with db.begin_immediate() as conn:
+    with db.transaction() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(701,1)")
         referenced = {r[0] for r in conn.execute('SELECT storage_key FROM document_versions')}
         first_seen = {r['storage_key']: r['first_seen_at'] for r in conn.execute(
-            'SELECT storage_key,first_seen_at FROM storage_reconciliation WHERE storage_root=?', (root,))}
-        conn.execute('DELETE FROM storage_reconciliation WHERE storage_root=?', (root,))
+            'SELECT storage_key,first_seen_at FROM storage_reconciliation WHERE storage_root=%s', (root,))}
+        conn.execute('DELETE FROM storage_reconciliation WHERE storage_root=%s', (root,))
         # Fixed traversal patterns; _path rejects linked directories and objects.
         candidates = [(p, 'orphan_pdf') for p in storage.root.glob('owners/*/docs/*/v*/source.pdf')]
         candidates += [(p, 'stale_staging') for p in storage.root.glob('.staging/*.tmp')]
@@ -98,7 +100,7 @@ def reconcile_private_storage(db, storage, *, max_age_seconds=3600, now=None):
                     continue
                 if kind == 'orphan_pdf' and key in referenced:
                     continue
-                conn.execute('INSERT INTO storage_reconciliation VALUES(?,?,?,?,?,?)',
+                conn.execute('INSERT INTO storage_reconciliation VALUES(%s,%s,%s,%s,%s,%s)',
                              (root, key, kind, first_seen.get(key, now), now, stat.st_size))
                 counts[kind] += 1
             except (ValueError, FileNotFoundError):
@@ -115,7 +117,9 @@ def main():
     from lexora_web.library.storage import LocalPrivateStorage
 
     settings = WebSettings.from_env()
-    counts = reconcile_private_storage(LexoraDatabase(settings.db_path), LocalPrivateStorage.from_settings(settings))
+    from contextlib import closing
+    with closing(LexoraDatabase(settings.database_url)) as db:
+        counts = reconcile_private_storage(db, LocalPrivateStorage.from_settings(settings))
     print(json.dumps(counts))
 
 

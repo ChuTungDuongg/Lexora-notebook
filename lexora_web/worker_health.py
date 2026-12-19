@@ -28,7 +28,7 @@ class WorkerHeartbeat:
             return
         with self.db.connect() as conn:
             conn.execute(
-                'INSERT INTO worker_heartbeats VALUES(?,?,?,?) ON CONFLICT(worker_id) '
+                'INSERT INTO worker_heartbeats VALUES(%s,%s,%s,%s) ON CONFLICT(worker_id) '
                 'DO UPDATE SET last_seen_at=excluded.last_seen_at,interval_seconds=excluded.interval_seconds',
                 (self.worker_id, self.kind, int(time.time() if now is None else now), self.interval))
         self.last_write = monotonic
@@ -56,7 +56,7 @@ class WorkerHeartbeat:
 
 
 def health(conn, kind, now):
-    rows = conn.execute('SELECT * FROM worker_heartbeats WHERE kind=? ORDER BY last_seen_at DESC',
+    rows = conn.execute('SELECT * FROM worker_heartbeats WHERE kind=%s ORDER BY last_seen_at DESC',
                         (kind,)).fetchall()
     if not rows:
         return {'status': 'unknown', 'last_seen_at': None}

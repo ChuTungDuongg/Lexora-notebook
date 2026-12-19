@@ -39,8 +39,11 @@ def test_history_sql_is_bounded_and_contract_unchanged(app, client, limit, offse
     @contextmanager
     def traced():
         with original() as conn:
-            conn.set_trace_callback(statements.append)
-            yield conn
+            class Traced:
+                def execute(self, query, *args):
+                    statements.append(query)
+                    return conn.execute(query, *args)
+            yield Traced()
 
     app.state.db.connect = traced
     result = repo.list_operations(user.id, limit=limit, offset=offset, billing_period=period)
@@ -48,8 +51,8 @@ def test_history_sql_is_bounded_and_contract_unchanged(app, client, limit, offse
     selects = [s for s in statements if s.lstrip().upper().startswith('SELECT')]
     assert len(selects) == (3 if result['operations'] else 2)
     with original() as conn:
-        where, args = ('owner_id=?', [user.id]) if period is None else ('owner_id=? AND billing_period=?', [user.id, period])
-        ids = conn.execute(f'SELECT id FROM ai_operations WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
+        where, args = ('owner_id=%s', [user.id]) if period is None else ('owner_id=%s AND billing_period=%s', [user.id, period])
+        ids = conn.execute(f'SELECT id FROM ai_operations WHERE {where} ORDER BY created_at DESC,id LIMIT %s OFFSET %s', [*args, limit, offset]).fetchall()
         expected = [repo._operation(conn, user.id, row[0]) for row in ids]
     assert result == dict(operations=expected, total=55 if period is None else 0,
                           limit=limit, offset=offset, is_sample_data=False)
@@ -103,7 +106,7 @@ def test_heartbeat_pulses_during_work_and_stops_thread(app):
 
 @pytest.mark.parametrize('kind', ['ingestion', 'translation'])
 def test_worker_cli_reports_idle_heartbeat(app, kind):
-    env = dict(os.environ, LEXORA_DB_PATH=str(app.state.settings.db_path), LEXORA_AI_PROVIDER_MODE='mock')
+    env = dict(os.environ, LEXORA_DATABASE_URL=str(app.state.settings.database_url), LEXORA_AI_PROVIDER_MODE='mock')
     result = subprocess.run([sys.executable, '-m', f'lexora_web.{kind}.worker', '--once'], env=env, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr
     with app.state.db.connect() as conn:
@@ -112,9 +115,9 @@ def test_worker_cli_reports_idle_heartbeat(app, kind):
 
 @pytest.mark.parametrize('boundary,exit_code', [('after_publish', 73), ('inside_publish', 74)])
 def test_crash_publish_inventory_retains_every_byte(tmp_path, boundary, exit_code):
-    dbpath, root = tmp_path/'crash.sqlite3', tmp_path/'private'
+    dbpath, root = os.environ['LEXORA_DATABASE_URL'], tmp_path/'private'
     env = dict(os.environ, LEXORA_ENV='test', LEXORA_AI_PROVIDER_MODE='mock',
-               LEXORA_DB_PATH=str(dbpath), LEXORA_PRIVATE_STORAGE_DIR=str(root))
+               LEXORA_DATABASE_URL=str(dbpath), LEXORA_PRIVATE_STORAGE_DIR=str(root))
     code = '''
 import os,sys
 from pathlib import Path
@@ -131,7 +134,7 @@ if sys.argv[1]=='after_publish':
 else:
  def crash(*args):os._exit(74)
  os.replace=crash
-with TestClient(create_web_app()) as c:
+with TestClient(create_web_app(seed_dev_data=True)) as c:
  c.post('/api/notebooks/nb_minh_science/documents',headers={**login(c),'Idempotency-Key':'crash'},files={'file':('crash.pdf',pdf_bytes(1),'application/pdf')})
 '''
     result = subprocess.run([sys.executable, '-c', code, boundary], env=env, capture_output=True, timeout=30)
@@ -144,7 +147,7 @@ with TestClient(create_web_app()) as c:
                                env=env, capture_output=True, timeout=30)
     assert restarted.returncode == 0, restarted.stderr
     with db.connect() as conn:
-        assert conn.execute('SELECT COUNT(*) FROM storage_reconciliation WHERE kind=?',
+        assert conn.execute('SELECT COUNT(*) FROM storage_reconciliation WHERE kind=%s',
                             ('orphan_pdf' if boundary == 'after_publish' else 'stale_staging',)).fetchone()[0] == 1
     counts = reconcile_private_storage(db, storage, now=int(time.time())+3602)
     assert counts['orphan_pdf' if boundary == 'after_publish' else 'stale_staging'] == 1
@@ -175,7 +178,7 @@ def test_inventory_legacy_lock_fresh_files_and_db_references(app):
     assert storage._path(key).read_bytes() == b'orphan'
     # A recovered DB reference removes the inventory item, never the original PDF.
     with db.connect() as conn:
-        conn.execute('UPDATE document_versions SET storage_key=? WHERE id=(SELECT id FROM document_versions LIMIT 1)', (key,))
+        conn.execute('UPDATE document_versions SET storage_key=%s WHERE id=(SELECT id FROM document_versions LIMIT 1)', (key,))
     assert reconcile_private_storage(db, storage)['orphan_pdf'] == 0
     assert storage._path(key).read_bytes() == b'orphan'
 

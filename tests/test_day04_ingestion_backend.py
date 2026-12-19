@@ -5,7 +5,7 @@ from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
-import sqlite3
+import psycopg
 import time
 from threading import Barrier
 import uuid
@@ -17,8 +17,7 @@ from fastapi.testclient import TestClient
 
 from lexora_web.app import create_web_app
 from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase, SCHEMA_SQL
-from lexora_web.library.schema import SCHEMA_SQL as DAY03_SCHEMA
+from lexora_web.database import LexoraDatabase
 from lexora_web.library.storage import LocalPrivateStorage, FileTooLargeError
 from lexora_web.ingestion.accounting import UploadAccountingService, UploadQuotaError, current_billing_period
 from lexora_web.ingestion.repository import IngestionRepository
@@ -43,8 +42,8 @@ def pdf_bytes(count=1, text='Backend contract', password=False):
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv('LEXORA_PRIVATE_STORAGE_DIR',str(tmp_path/'private'))
-    settings = replace(WebSettings.from_env(),env='test',db_path=tmp_path/'db.sqlite3',cookie_secure=False)
-    return create_web_app(settings)
+    settings = replace(WebSettings.from_env(),env='test',cookie_secure=False)
+    return create_web_app(settings, seed_dev_data=True)
 
 
 @pytest.fixture
@@ -77,24 +76,26 @@ def counts(db):
 
 
 @pytest.mark.parametrize('upgrade',[False,True])
-def test_migration_and_sqlite_settings(tmp_path,upgrade):
-    path = tmp_path/'old.sqlite3'
+def test_migration_and_postgres_settings(tmp_path,upgrade):
+    from lexora_web.migrations import migrate
+    path = WebSettings.from_env().database_url
     if upgrade:
-        with sqlite3.connect(path) as conn:
-            conn.executescript(SCHEMA_SQL + DAY03_SCHEMA)
+        with psycopg.connect(path) as conn:
             conn.execute("INSERT INTO users VALUES('old','i','s','e','Legacy','user','active','free',7,1,1)")
             conn.execute("INSERT INTO notebooks(id,owner_id,title,created_at,updated_at) VALUES('old_nb','old','Old',1,1)")
+    migrate(path)
+    migrate(path)
     db = LexoraDatabase(path)
     LexoraDatabase(path)
     with db.connect() as conn:
-        assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
-        assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
-        assert conn.execute('PRAGMA busy_timeout').fetchone()[0] == 15000
-        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert conn.execute('SHOW wal_level').fetchone()[0] in ('replica','logical')
+        assert conn.execute('SHOW session_replication_role').fetchone()[0] == 'origin'
+        assert conn.execute('SHOW lock_timeout').fetchone()[0] == '5s'
+        names = {r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()")}
         assert set(TABLES) <= names
-        assert len(conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'").fetchall()) >= 12
-    with db.begin_immediate() as conn:
-        assert conn.in_transaction
+        assert len(conn.execute("SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() AND indexname LIKE 'idx_%'").fetchall()) >= 12
+    with db.transaction() as conn:
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
     if upgrade:
         assert db.get_user_by_id('old').permission_version == 7
         with db.connect() as conn:
@@ -237,7 +238,7 @@ def test_upload_contract_idempotency_dedup_and_conflict(client):
     for url in (f"/api/ingestion-jobs/{accepted['job_id']}",f"/api/document-versions/{accepted['version_id']}/progress",f"/api/documents/{accepted['document_id']}"):
         body=client.get(url)
         assert body.status_code==200
-        assert 'storage_key' not in body.text and str(client.app.state.settings.db_path.parent) not in body.text
+        assert 'storage_key' not in body.text and str(client.app.state.settings.private_storage_dir.parent) not in body.text
     with client.app.state.db.connect() as conn:
         actions={r[0] for r in conn.execute("SELECT action FROM audit_logs")}
     assert {'ingestion.upload.accepted','ingestion.upload.reused','ingestion.usage.committed'}<=actions
@@ -278,7 +279,7 @@ def test_free_limit_replay_and_delete_never_refunds(client):
     assert upload(client,data,key='0',headers=headers).status_code==200
     assert upload(client,data,key='dedup-full-quota',headers=headers).status_code==200
     with client.app.state.db.connect() as conn:
-        conn.execute('DELETE FROM documents WHERE id=?',(first['document_id'],))
+        conn.execute('DELETE FROM documents WHERE id=%s',(first['document_id'],))
     assert client.get('/api/user/upload-usage').json()['used_uploads']==3
     assert upload(client,pdf_bytes(),headers=headers).status_code==429
 
@@ -293,7 +294,7 @@ def test_token_gate_and_accounting_retry(app):
         direct(app,pdf_bytes())
     assert exc.value.detail['code']=='TOKEN_QUOTA_EXCEEDED'
     user=app.state.db.get_user_by_id('usr_lan')  # Paid plans bypass the Free gate.
-    with app.state.db.begin_immediate() as conn:
+    with app.state.db.transaction() as conn:
         accounting.check_and_record_upload_in_tx(conn,user,'op','v',0)
         accounting.check_and_record_upload_in_tx(conn,user,'op','v',0)
     assert accounting.get_usage_summary(user,0)['used_uploads']==1
@@ -305,7 +306,7 @@ def test_token_gate_and_accounting_retry(app):
 def test_concurrent_upload_admission_separate_connections(app,same_key):
     data=pdf_bytes(); barrier=Barrier(2)
     def run(index):
-        db=LexoraDatabase(app.state.settings.db_path)
+        db=LexoraDatabase(app.state.settings.database_url)
         service=IngestionService(db,app.state.library.storage,app.state.settings)
         barrier.wait(timeout=10)
         return service.upload(db.get_user_by_id('usr_minh'),NB,iter([data]),'a.pdf','same' if same_key else str(index),'Same')
@@ -321,7 +322,7 @@ def test_concurrent_last_quota_slot(app):
     direct(app,pdf_bytes(text='one')); direct(app,pdf_bytes(text='two'))
     blobs=[pdf_bytes(text='three'),pdf_bytes(text='four')]; barrier=Barrier(2)
     def run(index):
-        db=LexoraDatabase(app.state.settings.db_path)
+        db=LexoraDatabase(app.state.settings.database_url)
         service=IngestionService(db,app.state.library.storage,app.state.settings)
         barrier.wait(timeout=10)
         try:
@@ -339,22 +340,22 @@ def test_publish_rollback_cleans_unreferenced_object(app,monkeypatch):
     before=counts(app.state.db)
     objects={p for p in app.state.library.storage.root.rglob('*') if p.is_file()}
     def fail(*args):
-        raise sqlite3.OperationalError('forced failure after publish')
+        raise psycopg.OperationalError('forced failure after publish')
     monkeypatch.setattr(app.state.ingestion.repo,'record_operation_in_tx',fail)
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(psycopg.OperationalError):
         direct(app,pdf_bytes())
     assert counts(app.state.db)==before
     assert {p for p in app.state.library.storage.root.rglob('*') if p.is_file()}==objects
 
 
 def test_commit_failure_cleans_published_object(app,monkeypatch):
-    db=app.state.db; original=db.begin_immediate
+    db=app.state.db; original=db.transaction
     @contextmanager
     def fail_commit():
         with original() as conn:
             yield conn
             # The exception before the outer context commits exercises its rollback.
-            raise sqlite3.OperationalError('commit failed')
+            raise psycopg.OperationalError('commit failed')
     # Only admission fails; cleanup must still be able to acquire a transaction.
     calls=0
     @contextmanager
@@ -363,10 +364,10 @@ def test_commit_failure_cleans_published_object(app,monkeypatch):
         calls+=1
         with (fail_commit() if calls==1 else original()) as conn:
             yield conn
-    monkeypatch.setattr(db,'begin_immediate',fail_once)
+    monkeypatch.setattr(db,'transaction',fail_once)
     before=counts(db)
     objects={p for p in app.state.library.storage.root.rglob('*') if p.is_file()}
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(psycopg.OperationalError):
         direct(app,pdf_bytes())
     assert counts(db)==before
     assert {p for p in app.state.library.storage.root.rglob('*') if p.is_file()}==objects
@@ -405,7 +406,7 @@ def test_all_worker_mutations_fence_expired_leases(app,mutation,reclaimed):
     accepted=direct(app,pdf_bytes()); repo=app.state.ingestion.repo
     job=repo.claim_next_job('old',5,100)
     if reclaimed:
-        newer=IngestionRepository(LexoraDatabase(app.state.settings.db_path)).claim_next_job('new',60,105)
+        newer=IngestionRepository(LexoraDatabase(app.state.settings.database_url)).claim_next_job('new',60,105)
         assert newer['was_recovered'] and newer['lease_token']!=job['lease_token']
     before=repo.get_job(job['id'])
     if mutation=='renew':
@@ -424,7 +425,7 @@ def test_all_worker_mutations_fence_expired_leases(app,mutation,reclaimed):
 def test_concurrent_claim_only_one_worker(app):
     direct(app,pdf_bytes()); barrier=Barrier(2)
     def run(index):
-        repo=IngestionRepository(LexoraDatabase(app.state.settings.db_path))
+        repo=IngestionRepository(LexoraDatabase(app.state.settings.database_url))
         barrier.wait(timeout=10)
         return repo.claim_next_job(str(index),60,100)
     with ThreadPoolExecutor(2) as pool:
@@ -456,7 +457,7 @@ def test_expired_final_attempt_is_failed(app):
 def test_prior_ready_revision_preserved_on_new_failure(app):
     accepted=direct(app,pdf_bytes()); repo=app.state.ingestion.repo
     with app.state.db.connect() as conn:
-        conn.execute("UPDATE document_versions SET document_id='doc_minh_light_color',version_number=3 WHERE id=?",(accepted['version_id'],))
+        conn.execute("UPDATE document_versions SET document_id='doc_minh_light_color',version_number=3 WHERE id=%s",(accepted['version_id'],))
     job=repo.claim_next_job('worker',60,100)
     assert repo.fail_or_retry_job(job['id'],job['lease_token'],accepted['version_id'],error_code='BAD',error_message='Failed',retryable=False,now=101)=='failed'
     doc=app.state.library.repo.get('document','doc_minh_light_color')
@@ -477,7 +478,7 @@ def test_cross_account_and_read_only_grant_security(client):
     headers=login(client,'usr_lan')
     assert upload(client,pdf_bytes(),headers=headers).status_code==404
     with client.app.state.db.connect() as conn:
-        conn.execute("INSERT INTO resource_access_grants(id,resource_type,resource_id,owner_id,grantee_user_id,created_at) VALUES('read','notebook',?,'usr_minh','usr_lan',1)",(NB,))
+        conn.execute("INSERT INTO resource_access_grants(id,resource_type,resource_id,owner_id,grantee_user_id,created_at) VALUES('read','notebook',%s,'usr_minh','usr_lan',1)",(NB,))
     for url in urls:
         assert client.get(url).status_code==200
     assert upload(client,pdf_bytes(),headers=headers).status_code==403

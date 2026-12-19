@@ -1,4 +1,4 @@
-"""Independent Day 04 acceptance tests on disposable SQLite and private storage.
+"""Independent Day 04 acceptance tests on disposable PostgreSQL and private storage.
 
 No missing-route skips, xfails, production changes, or real private documents.
 Response envelope and additive schema assumptions are recorded in the QA plan.
@@ -10,7 +10,7 @@ import hashlib
 import io
 import json
 import re
-import sqlite3
+import psycopg
 import subprocess
 import sys
 import time
@@ -125,13 +125,11 @@ class World:
         return body["used_uploads"]
 
     def query(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
-        with sqlite3.connect(self.settings.db_path) as conn:
-            conn.row_factory = sqlite3.Row
+        with psycopg.connect(self.settings.database_url, row_factory=psycopg.rows.dict_row) as conn:
             return [dict(row) for row in conn.execute(sql, args)]
 
     def worker(self, pages: int | None = None) -> subprocess.CompletedProcess:
-        command = [sys.executable, "-m", "lexora_web.ingestion.worker", "--db",
-                   str(self.settings.db_path), "--storage-dir", str(self.storage), "--once"]
+        command = [sys.executable, "-m", "lexora_web.ingestion.worker", "--storage-dir", str(self.storage), "--once"]
         if pages is not None:
             command += ["--max-pages-per-run", str(pages)]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=90)
@@ -149,9 +147,9 @@ class World:
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     monkeypatch.setenv("LEXORA_PRIVATE_STORAGE_DIR", str(tmp_path / "private"))
     settings = replace(WebSettings.from_env(), env="test", auth_mode="dev_idp",
-                       db_path=tmp_path / "qa.sqlite3", session_secret="day04-isolated-test-secret",
+                        session_secret="day04-isolated-test-secret",
                        cookie_secure=False)
-    app = create_web_app(settings)
+    app = create_web_app(settings, seed_dev_data=True)
     with ExitStack() as stack:
         clients = {email: stack.enter_context(TestClient(app, raise_server_exceptions=False))
                    for email in (A, B, STAFF, ADMIN)}
@@ -226,9 +224,9 @@ def test_unicode_same_filename_different_pdf_immutable_storage(world: World) -> 
     identities = [accepted(world.upload(blob, filename="Tài liệu tiếng Việt.pdf")) for blob in blobs]
     assert identities[0]["version_id"] != identities[1]["version_id"]
     for blob, ids in zip(blobs, identities, strict=True):
-        document, = world.query("SELECT * FROM documents WHERE id=?", (ids["document_id"],))
+        document, = world.query("SELECT * FROM documents WHERE id=%s", (ids["document_id"],))
         assert document["original_filename"] == "Tài liệu tiếng Việt.pdf"
-        row, = world.query("SELECT * FROM document_versions WHERE id=?", (ids["version_id"],))
+        row, = world.query("SELECT * FROM document_versions WHERE id=%s", (ids["version_id"],))
         assert row["content_hash"] == hashlib.sha256(blob).hexdigest()
         assert (world.storage / row["storage_key"]).read_bytes() == blob
         assert row["version_number"] == 1
@@ -358,9 +356,9 @@ def test_real_worker_resume_zero_duplicate_pages_blocks(world: World, stop_after
     assert response.status_code == 200, response.text
     pages = response.json()["pages"]
     assert len(pages) == 5
-    db_pages = world.query("SELECT page_number FROM document_pages WHERE document_version_id=?",
+    db_pages = world.query("SELECT page_number FROM document_pages WHERE document_version_id=%s",
                            (ids["version_id"],))
-    db_blocks = world.query("SELECT page_number,block_index FROM document_blocks WHERE document_version_id=?",
+    db_blocks = world.query("SELECT page_number,block_index FROM document_blocks WHERE document_version_id=%s",
                             (ids["version_id"],))
     assert len(db_pages) == 5
     assert len(db_blocks) == len({(b["page_number"], b["block_index"]) for b in db_blocks})
@@ -438,13 +436,13 @@ def test_real_worker_error_classification(world: World, monkeypatch: pytest.Monk
     result = worker.process_one_job()
     assert calls and result is not None
     assert result["outcome"] == ("failed" if permanent else "retry_wait")
-    job, = world.query("SELECT * FROM ingestion_jobs WHERE id=?", (ids["job_id"],))
+    job, = world.query("SELECT * FROM ingestion_jobs WHERE id=%s", (ids["job_id"],))
     assert job["attempts"] == 1
     if permanent:
         assert job["next_retry_at"] is None
     else:
         assert 0 < job["next_retry_at"] - job["updated_at"] <= 60
-    assert not world.query("SELECT id FROM document_pages WHERE document_version_id=?", (ids["version_id"],))
+    assert not world.query("SELECT id FROM document_pages WHERE document_version_id=%s", (ids["version_id"],))
     assert world.usage() == 1
 
 
@@ -494,7 +492,7 @@ def test_read_grant_cannot_upload_and_revoked_session(world: World) -> None:
     with world.clients[A].app.state.db.connect() as conn:
         conn.execute("INSERT INTO resource_access_grants "
                      "(id,resource_type,resource_id,owner_id,grantee_user_id,permission,created_at) "
-                     "VALUES ('qa-day04-read','notebook',?,'usr_minh','usr_lan','read',?)", (NB, int(time.time())))
+                     "VALUES ('qa-day04-read','notebook',%s,'usr_minh','usr_lan','read',%s)", (NB, int(time.time())))
     assert world.upload(make_pdf(), email=B).status_code == 403
     ids = accepted(world.upload(make_pdf()))
     response = world.clients[ADMIN].post(
@@ -541,18 +539,19 @@ def test_admission_limits(world: World, case: str, status: int) -> None:
 
 
 def test_database_failure_cleans_original_and_staging(world: World) -> None:
-    # A SQLite trigger faults the actual upload transaction after storage staging.
+    # A PostgreSQL trigger faults the actual upload transaction after storage staging.
     before = world.usage()
     files = {p for p in world.storage.rglob("*") if p.is_file()}
-    with sqlite3.connect(world.settings.db_path) as conn:
-        conn.execute("CREATE TRIGGER qa_fail_version BEFORE INSERT ON document_versions "
-                     "BEGIN SELECT RAISE(ABORT, 'synthetic QA database failure'); END")
+    with psycopg.connect(world.settings.database_url) as conn:
+        conn.execute("""CREATE FUNCTION fail_version() RETURNS trigger LANGUAGE plpgsql AS $$
+                     BEGIN RAISE EXCEPTION 'synthetic QA database failure'; END; $$""")
+        conn.execute("CREATE TRIGGER qa_fail_version BEFORE INSERT ON document_versions FOR EACH ROW EXECUTE FUNCTION fail_version()")
     try:
         response = world.upload(make_pdf())
         assert 500 <= response.status_code < 600, response.text
     finally:
-        with sqlite3.connect(world.settings.db_path) as conn:
-            conn.execute("DROP TRIGGER qa_fail_version")
+        with psycopg.connect(world.settings.database_url) as conn:
+            conn.execute("DROP TRIGGER qa_fail_version ON document_versions")
     assert world.usage() == before
     assert {p for p in world.storage.rglob("*") if p.is_file()} == files
 
@@ -563,6 +562,6 @@ def test_delete_does_not_refund_usage(world: World) -> None:
     # No public delete endpoint is specified for Day 04: simulate supported DB
     # lifecycle deletion to verify the ledger deliberately has no cascading FK.
     with world.clients[A].app.state.db.connect() as conn:
-        conn.execute("DELETE FROM documents WHERE id=?", (ids["document_id"],))
-    assert not world.query("SELECT id FROM documents WHERE id=?", (ids["document_id"],))
+        conn.execute("DELETE FROM documents WHERE id=%s", (ids["document_id"],))
+    assert not world.query("SELECT id FROM documents WHERE id=%s", (ids["document_id"],))
     assert world.usage() == before

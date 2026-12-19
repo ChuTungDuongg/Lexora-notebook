@@ -3,8 +3,10 @@ import hashlib
 import time
 import uuid
 from pathlib import Path
-from .repository import LibraryRepository
+
 from .policy import LibraryPolicy
+from .repository import LibraryRepository
+
 
 class LibraryService:
     def __init__(self, db, storage):
@@ -16,14 +18,14 @@ class LibraryService:
         now = int(time.time())
         resource_id = 'nb_' + uuid.uuid4().hex
         with self.repo.db.connect() as conn:
-            conn.execute("INSERT INTO notebooks(id,owner_id,title,description,created_at,updated_at) VALUES(?,?,?,?,?,?)", (resource_id,user.id,body.title,body.description,now,now))
+            conn.execute("INSERT INTO notebooks(id,owner_id,title,description,created_at,updated_at) VALUES(%s,%s,%s,%s,%s,%s)", (resource_id,user.id,body.title,body.description,now,now))
         return self.repo.public('notebook', self.repo.get('notebook', resource_id))
 
     def patch_notebook(self, row, body):
         changes = body.model_dump(exclude_unset=True, exclude_none=True)
         if changes:
             with self.repo.db.connect() as conn:
-                conn.execute("UPDATE notebooks SET " + ','.join(f"{key}=?" for key in changes) + ",updated_at=? WHERE owner_id=? AND id=?", (*changes.values(),int(time.time()),row['owner_id'],row['id']))
+                conn.execute("UPDATE notebooks SET " + ','.join(f"{key}=%s" for key in changes) + ",updated_at=%s WHERE owner_id=%s AND id=%s", (*changes.values(),int(time.time()),row['owner_id'],row['id']))
         return self.repo.public('notebook',self.repo.get('notebook',row['id']))
 
     def document_detail(self, user, doc):
@@ -61,23 +63,23 @@ def seed_dev_fixtures(db, storage, settings):
     citations = [
       ('cit_minh_light_1','usr_minh','ver_minh_light_v1','Sunlight looks white. A glass prism can separate this light into a band of colors.','Light and Color · p.1 · Chapter 1'),
       ('cit_minh_light_2','usr_minh','ver_minh_light_v2','The colors range from red to violet. Together they form the visible spectrum.','Light and Color (v2) · p.1 · Chapter 1'),
-      ('cit_lan_market_1','usr_lan','ver_lan_market_v1','What changed at a street market in April? A vendor sold 120 baskets at the stall.','Market Days · p.1 · Field Notes')]
+      ('cit_lan_market_1','usr_lan','ver_lan_market_v1','What changed at a street market in April%s A vendor sold 120 baskets at the stall.','Market Days · p.1 · Field Notes')]
     with db.connect() as conn:
-        conn.execute("INSERT OR IGNORE INTO users(id,issuer,subject,email,display_name,role,status,plan_code,created_at,updated_at) VALUES(?,?,?,?,?,'user','active','pro',?,?)", ('usr_lan',settings.oidc_issuer or 'https://dev-idp.lexora.local','dev-sub-user-lan','lan.vo@lexora.local','Võ Lan (Nghiên cứu sinh)',now,now))
+        conn.execute("INSERT INTO users(id,issuer,subject,email,display_name,role,status,plan_code,created_at,updated_at) VALUES(%s,%s,%s,%s,%s,'user','active','pro',%s,%s) ON CONFLICT(id) DO NOTHING", ('usr_lan',settings.oidc_issuer or 'https://dev-idp.lexora.local','dev-sub-user-lan','lan.vo@lexora.local','Võ Lan (Nghiên cứu sinh)',now,now))
         for row in notebooks:
-            conn.execute("INSERT OR IGNORE INTO notebooks(id,owner_id,title,description,created_at,updated_at) VALUES(?,?,?,?,?,?)",(*row,now,now))
+            conn.execute("INSERT INTO notebooks(id,owner_id,title,description,created_at,updated_at) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING",(*row,now,now))
         for row in documents:
-            conn.execute("INSERT OR IGNORE INTO documents(id,owner_id,notebook_id,title,original_filename,category,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",(*row,now,now))
+            conn.execute("INSERT INTO documents(id,owner_id,notebook_id,title,original_filename,category,created_at,updated_at) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING",(*row,now,now))
         for vid,owner,doc,number,source,pages,pid,suffix in fixtures:
             key = f'owners/{owner}/docs/{doc}/v{number}/source.pdf'
             data = source.read_bytes() + suffix
             # Re-seeding never resets existing version metadata or grants.
-            if not conn.execute('SELECT 1 FROM document_versions WHERE id=?',(vid,)).fetchone():
+            if not conn.execute('SELECT 1 FROM document_versions WHERE id=%s',(vid,)).fetchone():
                 storage.write(key,data)
-                conn.execute("INSERT INTO document_versions(id,owner_id,document_id,version_number,content_hash,storage_key,page_count,file_size,created_at) VALUES(?,?,?,?,?,?,?,?,?)", (vid,owner,doc,number,hashlib.sha256(data).hexdigest(),key,pages,len(data),now))
-            conn.execute("INSERT OR IGNORE INTO document_processing_progress(id,owner_id,document_version_id,stage,status,progress,pages_processed,total_pages,updated_at) VALUES(?,?,?,'completed','completed',100,?,?,?)", (pid,owner,vid,pages,pages,now))
+                conn.execute("INSERT INTO document_versions(id,owner_id,document_id,version_number,content_hash,storage_key,page_count,file_size,created_at) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)", (vid,owner,doc,number,hashlib.sha256(data).hexdigest(),key,pages,len(data),now))
+            conn.execute("INSERT INTO document_processing_progress(id,owner_id,document_version_id,stage,status,progress,pages_processed,total_pages,updated_at) VALUES(%s,%s,%s,'completed','completed',100,%s,%s,%s) ON CONFLICT(id) DO NOTHING", (pid,owner,vid,pages,pages,now))
         for row in citations:
-            conn.execute("INSERT OR IGNORE INTO citations(id,owner_id,document_version_id,page_number,excerpt,source_reference,created_at) VALUES(?,?,?,1,?,?,?)",(*row,now))
+            conn.execute("INSERT INTO citations(id,owner_id,document_version_id,page_number,excerpt,source_reference,created_at) VALUES(%s,%s,%s,1,%s,%s,%s) ON CONFLICT(id) DO NOTHING",(*row,now))
 
 
 def telemetry(db):
@@ -85,7 +87,7 @@ def telemetry(db):
     with db.connect() as conn:
         result = {key:conn.execute('SELECT COUNT(*) FROM '+table).fetchone()[0] for key,table in [('total_users','users'),('total_notebooks','notebooks'),('total_documents','documents'),('total_versions','document_versions'),('total_releases','desktop_releases'),('audit_total','audit_logs')]}
         result['active_users'] = conn.execute("SELECT COUNT(*) FROM users WHERE status='active'").fetchone()[0]
-        result['active_staff_grants'] = conn.execute('SELECT COUNT(*) FROM staff_grants WHERE revoked_at IS NULL AND expires_at>?',(now,)).fetchone()[0]
+        result['active_staff_grants'] = conn.execute('SELECT COUNT(*) FROM staff_grants WHERE revoked_at IS NULL AND expires_at>%s',(now,)).fetchone()[0]
         result['audit_denials'] = conn.execute("SELECT COUNT(*) FROM audit_logs WHERE decision='deny'").fetchone()[0]
-        result['recent_denials'] = [dict(r) for r in conn.execute("SELECT id,actor_user_id,actor_role,action,decision,reason,created_at FROM audit_logs WHERE decision='deny' ORDER BY created_at DESC,rowid DESC LIMIT 10")]
+        result['recent_denials'] = [dict(r) for r in conn.execute("SELECT id,actor_user_id,actor_role,action,decision,reason,created_at FROM audit_logs WHERE decision='deny' ORDER BY created_at DESC,created_seq DESC LIMIT 10")]
     return result

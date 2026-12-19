@@ -1,6 +1,8 @@
 """Explicit public allowlists; storage locations are never response fields."""
 from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 
 class NotebookCreate(BaseModel):
     model_config = ConfigDict(extra="ignore")

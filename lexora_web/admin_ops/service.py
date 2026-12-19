@@ -1,13 +1,13 @@
-"""Operational views over SQLite, with explicit units and no document content."""
+"""Operational views over PostgreSQL, with explicit units and no document content."""
 from __future__ import annotations
 
 import json
 import math
-import sqlite3
 import time
 import uuid
 from typing import Any
 
+import psycopg
 from fastapi import HTTPException
 
 from lexora_web.ai.policy import MODELS_BY_ID
@@ -25,9 +25,9 @@ def window(from_ts: int | None, to_ts: int | None) -> dict[str, Any]:
     return {'from': start, 'to': end, 'unit': 'unix_seconds', 'bounds': 'inclusive'}
 
 
-def columns(conn: sqlite3.Connection, table: str) -> set[str]:
+def columns(conn: psycopg.Connection, table: str) -> set[str]:
     # All callers use fixed internal table names, never request data.
-    return {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
+    return {row[0] for row in conn.execute('SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s', (table,))}
 
 
 def _latency(values: list[float]) -> dict[str, Any]:
@@ -49,14 +49,14 @@ class AdminOpsService:
 
     def finops(self, period: dict[str, Any], limit: int, offset: int) -> dict[str, Any]:
         with self.db.connect() as conn:
-            conn.execute('BEGIN')
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
             names = columns(conn, 'ai_operations')
             simulated = 'o.is_simulated' if 'is_simulated' in names else '1'
             provider_report = 'o.provider_reported_tokens' if 'provider_reported_tokens' in names else '0'
             overrun = 'o.usage_overrun_tokens' if 'usage_overrun_tokens' in names else '0'
             rows = conn.execute(f"""SELECT o.id,o.operation_type,o.model_id,o.plan_code,o.billing_period,o.status,
                 {simulated} AS is_simulated, {overrun} AS usage_overrun_tokens,
-                MAX({provider_report},COALESCE(u.tokens,0)) AS provider_tokens,
+                GREATEST({provider_report},COALESCE(u.tokens,0)) AS provider_tokens,
                 COALESCE(a.calls,0) AS call_count,COALESCE(l.held,0) AS held_tokens,
                 COALESCE(l.charged,0) AS user_charged_tokens,COALESCE(l.released,0) AS released_tokens,
                 COALESCE(l.subsidized,0) AS subsidized_tokens,COALESCE(l.reserved,0) AS reserved_tokens,
@@ -72,11 +72,13 @@ class AdminOpsService:
                     SUM(CASE WHEN entry_type='release' THEN -delta_held ELSE 0 END) released
                     FROM token_ledger_entries WHERE bucket='total' GROUP BY operation_id) l ON l.operation_id=o.id
                 LEFT JOIN free_translation_subsidies s ON s.operation_id=o.id
-                WHERE o.created_at>=? AND o.created_at<=? ORDER BY o.created_at,o.id""",
+                WHERE o.created_at>=%s AND o.created_at<=%s ORDER BY o.created_at,o.id""",
                                 (period['from'], period['to'])).fetchall()
         fields = ('held_tokens', 'user_charged_tokens', 'released_tokens', 'subsidized_tokens',
                   'reserved_tokens', 'provider_tokens', 'call_count', 'usage_overrun_tokens',
                   'subsidy_reserved_tokens', 'subsidy_recorded_tokens')
+        # PostgreSQL SUM(bigint) returns Decimal. Keep the JSON token contract integral.
+        rows = [{**dict(row), **{key: int(row[key]) for key in fields}} for row in rows]
         summary = {key: sum(row[key] for row in rows) for key in fields}
         summary.update(settled_tokens=summary['user_charged_tokens'],
                        unknown_operations=sum(row['status'] == 'unknown' for row in rows),
@@ -130,21 +132,21 @@ class AdminOpsService:
         sections: dict[str, Any] = {}
         now = int(time.time())
         with self.db.connect() as conn:
-            conn.execute('BEGIN')
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
             for kind, table in (('ingestion', 'ingestion_jobs'), ('translation', 'translation_jobs')):
                 names = columns(conn, table)
                 counts: dict[str, int] = {}
                 oldest = None
                 if names:
                     counts = {r['status']: r['n'] for r in conn.execute(
-                        f'SELECT status,COUNT(*) n FROM {table} WHERE created_at>=? AND created_at<=? GROUP BY status', params)}
+                        f'SELECT status,COUNT(*) n FROM {table} WHERE created_at>=%s AND created_at<=%s GROUP BY status', params)}
                     oldest = conn.execute(f"SELECT MIN(created_at) FROM {table} WHERE status IN "
                                           "('queued','pending','waiting_ingestion','retry_wait') "
-                                          "AND created_at>=? AND created_at<=?", params).fetchone()[0]
-                    condition = ' AND id=?' if job_id else ''
+                                          "AND created_at>=%s AND created_at<=%s", params).fetchone()[0]
+                    condition = ' AND id=%s' if job_id else ''
                     data = conn.execute(f'SELECT id,status,created_at,updated_at,error_code FROM {table} '
-                                        f'WHERE created_at>=? AND created_at<=?{condition} '
-                                        'ORDER BY updated_at DESC,id LIMIT ?',
+                                        f'WHERE created_at>=%s AND created_at<=%s{condition} '
+                                        'ORDER BY updated_at DESC,id LIMIT %s',
                                         (*params, *([job_id] if job_id else []), offset + limit)).fetchall()
                     jobs.extend({**dict(row), 'kind': kind} for row in data)
                 heartbeat = health(conn, kind, now)
@@ -156,33 +158,33 @@ class AdminOpsService:
             op_names = columns(conn, 'ai_operations')
             simulated = 'o.is_simulated' if 'is_simulated' in op_names else '1'
             counts = {row['status']: row['n'] for row in conn.execute(
-                'SELECT status,COUNT(*) n FROM ai_operations WHERE created_at>=? AND created_at<=? GROUP BY status', params)}
+                'SELECT status,COUNT(*) n FROM ai_operations WHERE created_at>=%s AND created_at<=%s GROUP BY status', params)}
             samples = conn.execute(f'SELECT a.dispatched_at,a.finished_at,{simulated} AS is_simulated '
                                    'FROM ai_attempts a JOIN ai_operations o ON o.id=a.operation_id '
                                    'WHERE a.finished_at IS NOT NULL AND a.finished_at>=a.dispatched_at '
-                                   'AND a.dispatched_at>=? AND a.dispatched_at<=?', params).fetchall()
-            condition = ' AND id=?' if job_id else ''
+                                   'AND a.dispatched_at>=%s AND a.dispatched_at<=%s', params).fetchall()
+            condition = ' AND id=%s' if job_id else ''
             data = conn.execute('SELECT id,status,created_at,updated_at,error_code FROM ai_operations '
-                                f'WHERE created_at>=? AND created_at<=?{condition} ORDER BY updated_at DESC,id LIMIT ?',
+                                f'WHERE created_at>=%s AND created_at<=%s{condition} ORDER BY updated_at DESC,id LIMIT %s',
                                 (*params, *([job_id] if job_id else []), offset + limit)).fetchall()
             jobs.extend({**dict(row), 'kind': 'gateway'} for row in data)
             sections['gateway'] = {'counts': counts,
                 'latency': _latency([(r['finished_at'] - r['dispatched_at']) * 1000 for r in samples if not r['is_simulated']]),
                 'mock_latency': _latency([(r['finished_at'] - r['dispatched_at']) * 1000 for r in samples if r['is_simulated']]),
                 'latency_window': period}
-            clauses = ['created_at>=?', 'created_at<=?']
+            clauses = ['created_at>=%s', 'created_at<=%s']
             args: list[Any] = list(params)
             for name, value in (('actor_user_id', actor_user_id), ('action', action), ('decision', decision)):
                 if value is not None:
-                    clauses.append(name + '=?')
+                    clauses.append(name + '=%s')
                     args.append(value)
             where = ' AND '.join(clauses)
             total = conn.execute(f'SELECT COUNT(*) FROM audit_logs WHERE {where}', args).fetchone()[0]
             logs = [dict(row) for row in conn.execute(
                 f'SELECT id,actor_user_id,actor_role,action,resource,decision,reason,created_at FROM audit_logs WHERE {where} '
-                'ORDER BY created_at DESC,id LIMIT ? OFFSET ?', (*args, limit, offset))]
+                'ORDER BY created_at DESC,id LIMIT %s OFFSET %s', (*args, limit, offset))]
             active = conn.execute("SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE "
-                                  "s.revoked_at IS NULL AND s.expires_at>? AND s.permission_version=u.permission_version "
+                                  "s.revoked_at IS NULL AND s.expires_at>%s AND s.permission_version=u.permission_version "
                                   "AND u.status='active'", (now,)).fetchone()[0]
         jobs.sort(key=lambda row: (row['updated_at'], row['id']), reverse=True)
         return {'updated_at': now, 'window': period, **sections, 'jobs': jobs[offset:offset + limit],
@@ -195,9 +197,9 @@ class AdminOpsService:
         with self.db.connect() as conn:
             rows = conn.execute('SELECT id,fixture_id,fixture_version,provider_mode,status,actual_json,checks_json,'
                                 'model_id,prompt_version,created_at FROM mlops_evaluation_runs '
-                                'WHERE created_at>=? AND created_at<=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?',
+                                'WHERE created_at>=%s AND created_at<=%s ORDER BY created_at DESC,id LIMIT %s OFFSET %s',
                                 (period['from'], period['to'], limit, offset)).fetchall()
-            total = conn.execute('SELECT COUNT(*) FROM mlops_evaluation_runs WHERE created_at>=? AND created_at<=?',
+            total = conn.execute('SELECT COUNT(*) FROM mlops_evaluation_runs WHERE created_at>=%s AND created_at<=%s',
                                  (period['from'], period['to'])).fetchone()[0]
         runs = [{**{key: row[key] for key in ('id', 'fixture_id', 'fixture_version', 'provider_mode', 'status',
                                              'model_id', 'prompt_version', 'created_at')},
@@ -227,10 +229,10 @@ class AdminOpsService:
                   'provider_mode': 'mock', 'status': 'passed' if all(checks.values()) else 'failed',
                   'actual': actual, 'checks': checks, 'model_id': 'transport-fixture',
                   'prompt_version': PROMPT_VERSION, 'created_at': int(time.time())}
-        with self.db.begin_immediate() as conn:
+        with self.db.transaction() as conn:
             conn.execute('INSERT INTO mlops_evaluation_runs (id,fixture_id,fixture_version,provider_mode,status,'
                          'actual_json,checks_json,model_id,prompt_version,actor_user_id,created_at) '
-                         'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                         'VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
                          (result['id'], FIXTURE_ID, FIXTURE_VERSION, 'mock', result['status'], json.dumps(actual),
                           json.dumps(checks), result['model_id'], PROMPT_VERSION, actor_id, result['created_at']))
         return result
@@ -238,7 +240,7 @@ class AdminOpsService:
     def configure_key(self, alias: str, enabled: bool, actor_id: str) -> dict[str, Any]:
         if alias not in KEY_ALIASES:
             raise HTTPException(400, detail={'code': 'KEY_ALIAS_NOT_ALLOWED', 'message': 'Alias không thuộc cấu hình máy chủ.'})
-        with self.db.begin_immediate() as conn:
+        with self.db.transaction() as conn:
             # Disabling is always permitted; enabling/switching requires a pre-provisioned alias.
             previous = resolve_key_reference(self.db, self.settings, conn=conn)
             import os
@@ -246,7 +248,7 @@ class AdminOpsService:
                 raise HTTPException(409, detail={'code': 'KEY_NOT_CONFIGURED',
                                                'message': 'Alias chưa được cấp khóa trên máy chủ.'})
             conn.execute("INSERT INTO provider_key_controls (provider,active_alias,enabled,updated_at,updated_by) "
-                         "VALUES ('luna',?,?,?,?) ON CONFLICT(provider) DO UPDATE SET active_alias=excluded.active_alias,"
+                         "VALUES ('luna',%s,%s,%s,%s) ON CONFLICT(provider) DO UPDATE SET active_alias=excluded.active_alias,"
                          'enabled=excluded.enabled,updated_at=excluded.updated_at,updated_by=excluded.updated_by',
                          (alias, int(enabled), int(time.time()), actor_id))
         return key_summary(self.db, self.settings)

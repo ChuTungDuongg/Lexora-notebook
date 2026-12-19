@@ -1,5 +1,6 @@
 """Server-owned accounting fields never enter the create request."""
 from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 

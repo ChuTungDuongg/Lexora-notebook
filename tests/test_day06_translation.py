@@ -91,7 +91,7 @@ def test_upload_only_and_new_key_reuses_pdf_and_upload_usage(app, client):
     with app.state.db.connect() as conn:
         assert (
             conn.execute(
-                "SELECT COUNT(*) FROM upload_usage WHERE document_version_id=?", (a["version_id"],)
+                "SELECT COUNT(*) FROM upload_usage WHERE document_version_id=%s", (a["version_id"],)
             ).fetchone()[0]
             == 1
         )
@@ -130,7 +130,7 @@ def test_unknown_requires_trusted_reconciliation_no_repeat(app, client):
     with app.state.db.connect() as conn:
         b = dict(
             conn.execute(
-                "SELECT * FROM translation_batches WHERE job_id=? AND batch_number=1", (job["id"],)
+                "SELECT * FROM translation_batches WHERE job_id=%s AND batch_number=1", (job["id"],)
             ).fetchone()
         )
     translations = {bid: "Bản dịch fixture" for bid in json.loads(b["block_ids_json"])}

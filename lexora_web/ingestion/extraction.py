@@ -9,13 +9,18 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import unicodedata
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from operator import itemgetter
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import pymupdf as pdf
 
+from lexora_web.translation.sentences import block_sentences, valid_rect
 from songngu.pdf import pages as desktop_pages
 
 ENGINE_VERSION = f"songngu-layout-v{desktop_pages.LAYOUT_VERSION}"
@@ -41,6 +46,7 @@ class ExtractedBlock:
     font_size: float
     flags: int
     angle: float
+    sentences: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +58,7 @@ class ExtractedBlock:
             "font_size": self.font_size,
             "flags": self.flags,
             "angle": self.angle,
+            "sentences": list(self.sentences),
         }
 
 
@@ -75,6 +82,100 @@ class ExtractedPageResult:
             "block_count": len(self.blocks),
             "engine_version": self.engine_version,
         }
+
+
+_Box = tuple[float, float, float, float]
+
+
+def _union(a: _Box, b: _Box) -> _Box:
+    # Keep native rawdict coordinates until the final rotation. Constructing a
+    # MuPDF rectangle for every glyph dominates extraction on dense text pages.
+    return min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
+
+
+class _PageGlyphs:
+    """Index the text layer once. Never look up a sentence by its contents."""
+
+    def __init__(self, page: pdf.Page) -> None:
+        self.page = page
+        # Mirror Desktop layout's ligature expansion. Avoid decoding image payloads.
+        flags = pdf.TEXTFLAGS_RAWDICT & ~(
+            pdf.TEXT_PRESERVE_IMAGES | pdf.TEXT_PRESERVE_LIGATURES | pdf.TEXT_CID_FOR_UNKNOWN_UNICODE
+        )
+        self.glyphs: list[tuple[float, int, float, str, _Box]] = []
+        for block in page.get_text("rawdict", flags=flags)["blocks"]:
+            for line in block.get("lines", ()):
+                for span in line["spans"]:
+                    for char in span["chars"]:
+                        value = _compact(char["c"])
+                        box = char["bbox"]
+                        if value and box[0] < box[2] and box[1] < box[3]:
+                            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+                            self.glyphs.append((y, len(self.glyphs), x, value, box))
+        self.glyphs.sort()
+
+    def _row(self, bounds: pdf.Rect) -> list[tuple[str, _Box]]:
+        """Restore the PDF stream order inside this specific Desktop line/cell."""
+        first = bisect_left(self.glyphs, bounds.y0, key=itemgetter(0))
+        last = bisect_right(self.glyphs, bounds.y1, key=itemgetter(0))
+        hits = sorted(
+            (order, value, box)
+            for _, order, x, value, box in self.glyphs[first:last]
+            if bounds.x0 <= x <= bounds.x1
+        )
+        return [(ch, box) for _, value, box in hits for ch in value]
+
+    def locate(
+        self, block: Mapping[str, Any], text: str, normalized_bbox: Sequence[float]
+    ) -> list[dict[str, Any]]:
+        sentences = block_sentences(text, normalized_bbox)
+        if block.get("ocr") or block.get("skew") or not block.get("rows"):
+            return sentences
+
+        # Desktop stores line boxes in each paragraph's reading frame and joins
+        # split words. Keep the actual printed hyphen in the preceding glyph box.
+        inverse = ~pdf.Matrix(block.get("angle", 0))
+        glyphs: list[tuple[str, int, _Box]] = []
+        for line, row in enumerate(block["rows"]):
+            chars = self._row(pdf.Rect(row[:4]) * inverse)
+            if not chars:
+                return sentences
+            if (
+                chars[0][0].islower()
+                and len(glyphs) >= 3
+                and glyphs[-1][0] == "-"
+                and glyphs[-2][0].islower()
+                and glyphs[-3][0].islower()
+            ):
+                _, _, hyphen = glyphs.pop()
+                ch, previous, box = glyphs.pop()
+                glyphs.append((ch, previous, _union(box, hyphen)))
+            glyphs.extend((ch, line, box) for ch, box in chars)
+
+        # All or nothing. An omitted, duplicated or reordered span could shift
+        # every subsequent occurrence, particularly on a page with overlays.
+        if "".join(g[0] for g in glyphs) != _compact(text):
+            return sentences
+        offset = 0
+        for sentence in sentences:
+            end = offset + len(_compact(sentence["source_text"]))
+            boxes: dict[int, _Box] = {}
+            for _, row_number, box in glyphs[offset:end]:
+                boxes[row_number] = _union(boxes[row_number], box) if row_number in boxes else box
+            offset = end
+            rects = [
+                [round(float(v), 6) for v in desktop_pages.normalize(self.page, box)]
+                for box in boxes.values()
+            ]
+            if rects and all(valid_rect(rect) for rect in rects):
+                sentence.update(precision="sentence", rects=rects)
+        return sentences
+
+
+def _compact(value: str) -> str:
+    """Align glyphs despite NFC composition, layout spaces and expanded ligatures."""
+    value = value.replace("\u00ad", "-").replace("\x07", " ")
+    return "".join(unicodedata.normalize("NFKD", value).split())
 
 
 class DesktopPdfExtractionAdapter:
@@ -160,6 +261,7 @@ class DesktopPdfExtractionAdapter:
 
             with pdf.open(source_path) as doc:
                 page = doc[page_number - 1]
+                glyphs = _PageGlyphs(page)
                 blocks: list[ExtractedBlock] = []
                 for blk in raw_blocks:
                     text = str(blk.get("text", "")).strip()
@@ -183,9 +285,7 @@ class DesktopPdfExtractionAdapter:
                     flags = int(blk.get("flags", 0))
                     angle = float(blk.get("angle", 0.0))
                     block_type = (
-                        "ocr"
-                        if blk.get("ocr")
-                        else ("heading" if (flags & 16 and size >= 13) else "text")
+                        "ocr" if blk.get("ocr") else ("heading" if (flags & 16 and size >= 13) else "text")
                     )
                     blocks.append(
                         ExtractedBlock(
@@ -197,6 +297,7 @@ class DesktopPdfExtractionAdapter:
                             font_size=size,
                             flags=flags,
                             angle=angle,
+                            sentences=tuple(glyphs.locate(blk, text, norm_bbox)),
                         )
                     )
         except ExtractionError:

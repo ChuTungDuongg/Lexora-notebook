@@ -1,12 +1,14 @@
 """Private local objects and bounded HTTP single-range reads."""
-from pathlib import Path, PurePosixPath
+import hashlib
 import os
 import re
-import hashlib
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Iterator, Protocol
+from pathlib import Path, PurePosixPath
+from typing import Protocol
+
 
 class InvalidRange(ValueError):
     pass
@@ -66,7 +68,7 @@ class LocalPrivateStorage:
 
     @classmethod
     def from_settings(cls, settings):
-        return cls(Path(os.environ.get("LEXORA_PRIVATE_STORAGE_DIR") or settings.db_path.parent / "private_storage"))
+        return cls(settings.private_storage_dir)
 
     def _path(self, key: str) -> Path:
         # Reject Windows drives, ADS, backslashes, encoded separators and dot segments

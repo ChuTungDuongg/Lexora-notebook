@@ -1,4 +1,4 @@
-"""Independent Phase 2 acceptance: real app/SQLite, no HTTP/ledger mocks.
+"""Independent Phase 2 acceptance: real app/PostgreSQL, no HTTP/ledger mocks.
 
 Server-only fixture controls configure estimates, grants, clocks and mock provider
 outcomes. Financial oracles are fixed literals and independently summed SQL rows.
@@ -7,7 +7,7 @@ All concurrency uses barriers; abrupt worker death uses a pipe checkpoint handsh
 from __future__ import annotations
 
 import os
-import sqlite3
+import psycopg
 import subprocess
 import sys
 import time
@@ -65,8 +65,7 @@ def login(client, email):
 
 class World:
     def sql(self, statement, args=()):
-        with sqlite3.connect(self.settings.db_path) as conn:
-            conn.row_factory = sqlite3.Row
+        with psycopg.connect(self.settings.database_url, row_factory=psycopg.rows.dict_row) as conn:
             return [dict(row) for row in conn.execute(statement, args)]
 
     def user(self, who='a'):
@@ -93,7 +92,7 @@ class World:
             files={'file': (f'{marker}.pdf', data or pdf(marker), 'application/pdf')})
 
     def balance(self, granted, used=0, held=0, subsidy=0, *, period=PERIOD, owner='usr_minh', bucket='total'):
-        rows = self.sql('SELECT * FROM token_buckets WHERE user_id=? AND billing_period=? AND bucket=?',
+        rows = self.sql('SELECT * FROM token_buckets WHERE user_id=%s AND billing_period=%s AND bucket=%s',
                         (owner, period, bucket))
         assert len(rows) == 1
         row = rows[0]
@@ -101,7 +100,7 @@ class World:
             granted, used, held, subsidy), row
         sums = self.sql('SELECT COALESCE(SUM(delta_held),0) h, COALESCE(SUM(delta_settled),0) u, '
                         'COALESCE(SUM(delta_subsidy),0) s FROM token_ledger_entries '
-                        'WHERE user_id=? AND billing_period=? AND bucket=?', (owner, period, bucket))[0]
+                        'WHERE user_id=%s AND billing_period=%s AND bucket=%s', (owner, period, bucket))[0]
         assert (sums['h'], sums['u'], sums['s']) == (held, used, subsidy)
         assert granted - used - held >= 0
         assert self.repo.verify_ledger_invariants(owner, period)['valid']
@@ -125,9 +124,9 @@ def w(tmp_path, monkeypatch):
     monkeypatch.setenv('LEXORA_PRIVATE_STORAGE_DIR', str(tmp_path / 'private'))
     # Importing app has no tests' DB target; all subsequent state is explicitly disposable.
     settings = replace(WebSettings.from_env(), env='test', auth_mode='dev_idp',
-                       db_path=tmp_path / 'qa.db', session_secret='day05-independent-qa',
+                        session_secret='day05-independent-qa',
                        cookie_secure=False, ai_max_concurrent_ops=20, ai_default_translate_hold=120000)
-    app = create_web_app(settings)
+    app = create_web_app(settings, seed_dev_data=True)
     world = World()
     world.app, world.settings, world.root = app, settings, tmp_path
     world.db, world.g = app.state.db, app.state.ai_gateway
@@ -562,10 +561,10 @@ def test_definitive_provider_zero_usage_releases_reservation(w):
 
 def test_revoked_document_grant_denies_replay_and_operation_access(w):
     w.configure('granted-qa')
-    with w.db.begin_immediate() as conn:
+    with w.db.transaction() as conn:
         conn.execute("INSERT INTO resource_access_grants(id,resource_type,resource_id,owner_id,"
                      "grantee_user_id,permission,created_at) VALUES('qa-grant','document',"
-                     "'doc_minh_light_color','usr_minh','usr_lan','read',?)", (NOW,))
+                     "'doc_minh_light_color','usr_minh','usr_lan','read',%s)", (NOW,))
     response = w.post('granted-qa', who='b')
     assert response.status_code == 200, response.text
     op = response.json()
@@ -589,7 +588,7 @@ def test_C1_abrupt_subprocess_kill_restart_staging_and_idempotent_upload(w):
     assert response.status_code == 202, response.text
     ids = response.json()
     storage = w.app.state.ingestion.storage
-    published = w.sql('SELECT storage_key FROM document_versions WHERE id=?', (ids['version_id'],))[0]['storage_key']
+    published = w.sql('SELECT storage_key FROM document_versions WHERE id=%s', (ids['version_id'],))[0]['storage_key']
     original_bytes = b''.join(storage.read_range(published, 0, len(data) - 1))
     orphan = storage.stage_stream(iter([b'orphan']), 100)
     stale = storage.staging_path(orphan.staging_key)
@@ -606,12 +605,12 @@ def checkpoint(job, page):
         print('PAGE_ONE_COMMITTED', flush=True)
         sys.stdin.readline()
 try:
-    IngestionWorker(LexoraDatabase(Path(sys.argv[1])), LocalPrivateStorage(Path(sys.argv[2])),
+    IngestionWorker(LexoraDatabase(__import__('os').environ['LEXORA_DATABASE_URL']), LocalPrivateStorage(Path(sys.argv[2])),
                     on_page_committed=checkpoint).process_one_job()
 finally:
     Path(sys.argv[3]).write_text('finally ran')
 '''
-    proc = subprocess.Popen([sys.executable, '-u', '-c', script, str(w.settings.db_path),
+    proc = subprocess.Popen([sys.executable, '-u', '-c', script, 'test',
                              str(w.root / 'private'), str(finally_marker)], cwd=ROOT,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -623,13 +622,13 @@ finally:
                 proc.kill()
                 proc.wait(timeout=10)
         assert not finally_marker.exists(), 'Worker finally unexpectedly ran'
-        assert w.sql('SELECT page_number FROM document_pages WHERE document_version_id=?',
+        assert w.sql('SELECT page_number FROM document_pages WHERE document_version_id=%s',
                      (ids['version_id'],)) == [{'page_number': 1}]
         # Deterministic lease expiry; no wall-clock sleep to create the recovery race.
-        with w.db.begin_immediate() as conn:
-            conn.execute('UPDATE ingestion_jobs SET lease_expires_at=1 WHERE id=?', (ids['job_id'],))
+        with w.db.transaction() as conn:
+            conn.execute('UPDATE ingestion_jobs SET lease_expires_at=1 WHERE id=%s', (ids['job_id'],))
         restarted = subprocess.run([sys.executable, '-m', 'lexora_web.ingestion.worker', '--once',
-                                    '--db', str(w.settings.db_path), '--storage-dir', str(w.root / 'private')],
+                                    '--storage-dir', str(w.root / 'private')],
                                    cwd=ROOT, capture_output=True, text=True, timeout=45)
         assert restarted.returncode == 0, restarted.stdout + restarted.stderr
     finally:
@@ -642,12 +641,12 @@ finally:
     assert stale.exists()
     assert w.sql("SELECT COUNT(*) n FROM storage_reconciliation WHERE kind='stale_staging'")[0]['n'] == 1
     assert b''.join(storage.read_range(published, 0, len(data) - 1)) == original_bytes
-    assert w.sql('SELECT page_number FROM document_pages WHERE document_version_id=? ORDER BY page_number',
+    assert w.sql('SELECT page_number FROM document_pages WHERE document_version_id=%s ORDER BY page_number',
                  (ids['version_id'],)) == [{'page_number': i} for i in (1, 2, 3)]
-    assert w.sql('SELECT status FROM ingestion_jobs WHERE id=?', (ids['job_id'],))[0]['status'] == 'completed'
+    assert w.sql('SELECT status FROM ingestion_jobs WHERE id=%s', (ids['job_id'],))[0]['status'] == 'completed'
     retry = w.upload('abrupt-worker', key='upload-once', data=data)
     assert retry.status_code == 200 and retry.json()['version_id'] == ids['version_id']
-    assert w.sql('SELECT COUNT(*) n FROM document_versions WHERE id=?', (ids['version_id'],))[0]['n'] == 1
+    assert w.sql('SELECT COUNT(*) n FROM document_versions WHERE id=%s', (ids['version_id'],))[0]['n'] == 1
     w.uploads(1)
     w.balance(200000)
     assert w.provider.call_count() == 0
