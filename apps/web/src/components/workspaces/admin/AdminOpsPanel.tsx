@@ -14,7 +14,21 @@ import { useLocale } from "@/lib/i18n";
 import { formatTimestamp } from "@/lib/utils";
 
 import { type OpsData, copy, label, cell, Card, OpsTable } from "./OpsPresentation";
+import {
+  CategoryBreakdownCard,
+  SegmentedBarCard,
+  TickBarMetric,
+  TrendLineChartCard,
+  VerticalPillBarCard,
+} from "./OpsCharts";
 export { OpsTable } from "./OpsPresentation";
+
+const CHART_COLORS = ["#2563EB", "#10B981", "#8B5CF6", "#F59E0B", "#EC4899", "#06B6D4"];
+
+function num(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
 export function AdminOpsPanel({
   view,
   csrfToken,
@@ -155,7 +169,7 @@ export function AdminOpsPanel({
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 {Object.entries(data.summary ?? {}).map(([k, v]) => (
                   <div
-                    className="rounded-xl border border-border bg-surface p-4"
+                    className="rounded-xl border border-border bg-surface p-4 shadow-xs"
                     key={k}
                   >
                     <p className="text-xs text-ink-muted">{label(k, locale)}</p>
@@ -172,6 +186,74 @@ export function AdminOpsPanel({
                   </div>
                 ))}
               </div>
+              {(() => {
+                const summary = data.summary ?? {};
+                const rows = data.breakdown ?? [];
+                const settled = num(summary.settled_tokens ?? summary.total_settled_tokens ?? summary.total_tokens);
+                const reserved = num(summary.reserved_tokens ?? summary.active_reserved_tokens);
+                const subsidy = num(summary.subsidy_tokens ?? summary.free_subsidy_tokens);
+                const categoryItems = rows.slice(0, 6).map((r, i) => ({
+                  label: String(r.model ?? r.model_id ?? r.plan_code ?? r.period ?? `Item ${i + 1}`),
+                  value: num(r.settled_tokens ?? r.total_tokens ?? r.tokens ?? r.operations ?? r.count),
+                  color: CHART_COLORS[i % CHART_COLORS.length],
+                }));
+                const trendLabels = rows.slice(0, 10).map((r, i) =>
+                  String(r.period ?? r.model ?? r.plan_code ?? `#${i + 1}`).slice(0, 14),
+                );
+                const trendSettled = rows.slice(0, 10).map((r) =>
+                  num(r.settled_tokens ?? r.total_tokens ?? r.tokens),
+                );
+                const trendCalls = rows.slice(0, 10).map((r) =>
+                  num(r.operations ?? r.call_count ?? r.count),
+                );
+                return (
+                  <div className="grid gap-4 lg:grid-cols-12">
+                    <div className="space-y-4 lg:col-span-7">
+                      <TrendLineChartCard
+                        title={copy("Xu hướng token & lượt gọi theo phân rã", locale)}
+                        subtitle={copy("Số liệu thực từ sổ token trong khoảng đo", locale)}
+                        labels={trendLabels}
+                        unit="tokens / calls"
+                        series={[
+                          {
+                            id: "tokens",
+                            label: copy("Token đã chốt", locale),
+                            color: "#2563EB",
+                            values: trendSettled,
+                          },
+                          {
+                            id: "calls",
+                            label: copy("Số lượt gọi", locale),
+                            color: "#10B981",
+                            values: trendCalls,
+                          },
+                        ]}
+                      />
+                      <VerticalPillBarCard
+                        title={copy("So sánh token theo mô hình / gói", locale)}
+                        items={categoryItems}
+                        unit="token"
+                      />
+                    </div>
+                    <div className="space-y-4 lg:col-span-5">
+                      <SegmentedBarCard
+                        title={copy("Tỷ trọng trạng thái token", locale)}
+                        unit="token"
+                        segments={[
+                          { label: copy("Đã chốt", locale), value: settled, color: "#2563EB" },
+                          { label: copy("Đang giữ", locale), value: reserved, color: "#F59E0B" },
+                          { label: copy("Hỗ trợ Free", locale), value: subsidy, color: "#10B981" },
+                        ]}
+                      />
+                      <CategoryBreakdownCard
+                        title={copy("Phân bổ theo mô hình & gói", locale)}
+                        items={categoryItems}
+                        unit="token"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
               <p className="rounded-xl border border-border bg-surface-muted p-3 text-sm text-ink-secondary">
                 {locale === "vi"
                   ? "Chưa có dữ liệu giá. Usage mô phỏng và usage thật được tách riêng; số token không phải hóa đơn tiền."
@@ -184,6 +266,91 @@ export function AdminOpsPanel({
           ) : null}
           {view === "monitoring" ? (
             <>
+              {(() => {
+                const ing = data.ingestion?.counts ?? {};
+                const tr = data.translation?.counts ?? {};
+                const gw = data.gateway?.counts ?? {};
+                const ingTotal = Object.values(ing).reduce<number>((s, v) => s + num(v), 0);
+                const ingDone = num(ing.completed);
+                const trTotal = Object.values(tr).reduce<number>((s, v) => s + num(v), 0);
+                const trDone = num(tr.completed);
+                const gwTotal = Object.values(gw).reduce<number>((s, v) => s + num(v), 0);
+                const gwSettled = num(gw.settled);
+                const unknownOrFailed =
+                  num(ing.failed) + num(tr.failed) + num(tr.unknown) + num(gw.failed) + num(gw.unknown);
+                const activeCount =
+                  num(ing.running) + num(ing.queued) + num(tr.running) + num(tr.queued) + num(gw.reserved);
+                const completedAll = ingDone + trDone + gwSettled;
+                const jobs = data.jobs ?? [];
+                const statusBuckets = jobs.reduce<Record<string, number>>((acc, row) => {
+                  const key = String(row.status ?? "other");
+                  acc[key] = (acc[key] ?? 0) + 1;
+                  return acc;
+                }, {});
+                const statusItems = Object.entries(statusBuckets).map(([k, v], i) => ({
+                  label: label(k, locale),
+                  value: v,
+                  color:
+                    k === "completed" || k === "settled"
+                      ? "#10B981"
+                      : k === "unknown" || k === "failed"
+                        ? "#EF4444"
+                        : CHART_COLORS[i % CHART_COLORS.length],
+                }));
+                return (
+                  <>
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <TickBarMetric
+                        title={copy("Tỷ lệ hoàn tất Trích xuất PDF", locale)}
+                        valueLabel={
+                          ingTotal > 0 ? `${Math.round((ingDone / ingTotal) * 100)}%` : "0%"
+                        }
+                        sublabel={`${ingDone}/${ingTotal}`}
+                        ratio={ingTotal > 0 ? ingDone / ingTotal : 0}
+                        accentColor="#2563EB"
+                      />
+                      <TickBarMetric
+                        title={copy("Tỷ lệ hoàn tất Dịch PDF", locale)}
+                        valueLabel={
+                          trTotal > 0 ? `${Math.round((trDone / trTotal) * 100)}%` : "0%"
+                        }
+                        sublabel={`${trDone}/${trTotal}`}
+                        ratio={trTotal > 0 ? trDone / trTotal : 0}
+                        accentColor="#10B981"
+                      />
+                      <TickBarMetric
+                        title={copy("Tỷ lệ chốt Gateway", locale)}
+                        valueLabel={
+                          gwTotal > 0 ? `${Math.round((gwSettled / gwTotal) * 100)}%` : "0%"
+                        }
+                        sublabel={`${gwSettled}/${gwTotal}`}
+                        ratio={gwTotal > 0 ? gwSettled / gwTotal : 0}
+                        accentColor="#6366F1"
+                      />
+                    </div>
+                    <div className="grid gap-4 lg:grid-cols-12">
+                      <div className="lg:col-span-7">
+                        <SegmentedBarCard
+                          title={copy("Tổng quan trạng thái job & operation", locale)}
+                          unit="jobs"
+                          segments={[
+                            { label: copy("Hoàn tất / Đã chốt", locale), value: completedAll, color: "#10B981" },
+                            { label: copy("Đang xử lý / Chờ", locale), value: activeCount, color: "#2563EB" },
+                            { label: copy("Lỗi / UNKNOWN", locale), value: unknownOrFailed, color: "#EF4444" },
+                          ]}
+                        />
+                      </div>
+                      <div className="lg:col-span-5">
+                        <CategoryBreakdownCard
+                          title={copy("Phân bổ theo trạng thái job", locale)}
+                          items={statusItems}
+                          unit="jobs"
+                        />
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
               <div className="grid gap-4 xl:grid-cols-3">
                 {(["ingestion", "translation"] as const).map((kind) => (
                   <Card
@@ -318,6 +485,56 @@ export function AdminOpsPanel({
           ) : null}
           {view === "mlops" ? (
             <>
+              {(() => {
+                const models = data.models ?? [];
+                const runs = data.evaluation_runs ?? [];
+                const fixtures = data.evaluation_fixtures ?? [];
+                const passedRuns = runs.filter(
+                  (r) => String(r.status ?? "").toLowerCase() === "passed" || String(r.status ?? "").toLowerCase() === "completed",
+                ).length;
+                const providerCounts = models.reduce<Record<string, number>>((acc, m) => {
+                  const key = String(m.provider ?? "other");
+                  acc[key] = (acc[key] ?? 0) + 1;
+                  return acc;
+                }, {});
+                const providerItems = Object.entries(providerCounts).map(([k, v], i) => ({
+                  label: k,
+                  value: v,
+                  color: CHART_COLORS[i % CHART_COLORS.length],
+                }));
+                return (
+                  <div className="grid gap-4 lg:grid-cols-12">
+                    <div className="lg:col-span-4">
+                      <TickBarMetric
+                        title={copy("Tỷ lệ đạt fixture đánh giá", locale)}
+                        valueLabel={
+                          runs.length > 0 ? `${Math.round((passedRuns / runs.length) * 100)}%` : "0%"
+                        }
+                        sublabel={`${passedRuns}/${runs.length} runs`}
+                        ratio={runs.length > 0 ? passedRuns / runs.length : 0}
+                        accentColor="#2563EB"
+                      />
+                    </div>
+                    <div className="lg:col-span-4">
+                      <SegmentedBarCard
+                        title={copy("Tài nguyên MLOps", locale)}
+                        segments={[
+                          { label: copy("Mô hình", locale), value: models.length, color: "#2563EB" },
+                          { label: copy("Fixture", locale), value: fixtures.length, color: "#6366F1" },
+                          { label: copy("Lần chạy", locale), value: runs.length, color: "#10B981" },
+                        ]}
+                      />
+                    </div>
+                    <div className="lg:col-span-4">
+                      <CategoryBreakdownCard
+                        title={copy("Phân bổ mô hình theo provider", locale)}
+                        items={providerItems}
+                        unit="models"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
               <Card title={copy("Metadata và mapping mô hình", locale)}>
                 <OpsTable rows={data.models ?? []} />
               </Card>

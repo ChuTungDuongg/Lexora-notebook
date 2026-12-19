@@ -67,7 +67,7 @@ export function AdminShell({
 }) {
   const { locale } = useLocale();
   const t = (text: string) => workspaceText(locale, text);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [groups, setGroups] = useState<string[]>([]);
   const active = ADMIN_VIEWS.find((v) => v.id === view) ?? ADMIN_VIEWS[0];
@@ -157,7 +157,7 @@ export function AdminShell({
     </nav>
   );
   return (
-    <div className="flex min-h-dvh bg-canvas text-ink">
+    <div className="lx-dot-grid flex min-h-dvh bg-canvas text-ink">
       <aside
         aria-label={t("Thư mục quản trị")}
         className={cn(
@@ -192,22 +192,60 @@ export function AdminShell({
         {!collapsed ? navigation : null}
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 lg:px-6">
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              aria-label={t("Mở menu quản trị")}
-              onClick={() => setMobileOpen(true)}
-              className="rounded-lg border border-border p-2 md:hidden"
+        <header className="sticky top-0 z-30 border-b border-border bg-surface px-4 lg:px-6">
+          <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                aria-label={t("Mở menu quản trị")}
+                onClick={() => setMobileOpen(true)}
+                className="rounded-lg border border-border p-2 md:hidden"
+              >
+                <Menu size={18} aria-hidden />
+              </button>
+              <Badge>{t("Quản trị")}</Badge>
+              <span className="hidden text-ink-muted sm:inline">/</span>
+              <span className="max-w-56 truncate text-sm font-medium">
+                {t(active.label)}
+              </span>
+            </div>
+            <nav
+              aria-label={t("Điều hướng nhanh quản trị")}
+              className="no-scrollbar hidden items-center gap-1 overflow-x-auto lg:flex"
             >
-              <Menu size={18} aria-hidden />
-            </button>
-            <Badge>{t("Quản trị")}</Badge>
-            <span className="hidden text-ink-muted sm:inline">/</span>
-            <span className="max-w-56 truncate text-sm font-medium">
-              {t(active.label)}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
+              {[
+                "overview",
+                "finops",
+                "monitoring",
+                "mlops",
+                "provider-keys",
+                "users",
+                "audit-logs",
+              ].map((id) => {
+                const itemDef = ADMIN_VIEWS.find((v) => v.id === id);
+                if (!itemDef) return null;
+                const isActive = view === id;
+                return (
+                  <a
+                    key={id}
+                    href={`?view=${id}`}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onSelect(id);
+                    }}
+                    className={cn(
+                      "whitespace-nowrap border-b-2 px-3 py-2 text-xs font-medium no-underline transition-colors",
+                      isActive
+                        ? "border-primary font-semibold text-ink"
+                        : "border-transparent text-ink-muted hover:text-ink",
+                    )}
+                  >
+                    {t(itemDef.label)}
+                  </a>
+                );
+              })}
+            </nav>
+            <div className="flex items-center gap-2">
             <ThemeToggle />
             <LanguageToggle compact />
             <div className="hidden sm:block">
@@ -221,6 +259,7 @@ export function AdminShell({
               <LogOut size={15} aria-hidden />
               <span className="hidden lg:inline">{t("Đăng xuất")}</span>
             </Button>
+          </div>
           </div>
         </header>
         <main

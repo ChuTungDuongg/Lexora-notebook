@@ -1,13 +1,13 @@
 /* Research Studio shared workspace surfaces. */
 
 /* Vietnamese-complete typography shared with landing and operations. */
-.lexora-user-shell {font-family:var(--font-sans);letter-spacing:normal;line-height:1.5}
+.lexora-user-shell {font-family:var(--font-sans);letter-spacing:normal;line-height:1.5;background-color:var(--color-canvas);background-image:radial-gradient(color-mix(in srgb,var(--color-ink) 8%,transparent) 1px,transparent 1px);background-size:20px 20px}
 .lexora-user-shell [data-brand="lexora"] {font-family:var(--font-sans)}
-.lexora-user-shell .lx-button {border-radius:7px;font-weight:600}
-.lexora-user-shell input,.lexora-user-shell select {border-radius:7px}
-.lexora-user-shell [data-testid="user-top-navigation"] button[aria-label*="giao diện"] {border:0;box-shadow:none;border-radius:6px}
+.lexora-user-shell .lx-button {border-radius:10px;font-weight:600}
+.lexora-user-shell input,.lexora-user-shell select {border-radius:10px}
+.lexora-user-shell [data-testid="user-top-navigation"] button[aria-label*="giao diện"] {border:0;box-shadow:none;border-radius:8px}
 
-.lx-shell{display:flex;min-height:100vh;color:var(--color-ink);background:var(--color-canvas);font-size:14px}
+.lx-shell{display:flex;min-height:100vh;color:var(--color-ink);background-color:var(--color-canvas);background-image:radial-gradient(color-mix(in srgb,var(--color-ink) 8%,transparent) 1px,transparent 1px);background-size:20px 20px;font-size:14px}
 .lx-sidebar{width:240px;flex-shrink:0;padding:32px 20px;background:var(--color-surface);border-right:1px solid var(--color-border)}
 .lx-mark{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;color:var(--color-primary);flex-wrap:wrap}
 .lx-sidebar nav{display:grid;gap:8px;margin-top:48px}
@@ -27,7 +27,7 @@
 .lx-secondary:hover{background:var(--color-primary-soft)}
 .lx-field{display:grid;gap:6px;font-size:13px;margin:10px 0;min-width:0}
 .lx-field input,.lx-field select{width:100%;min-width:0;min-height:40px;padding:8px 12px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:10px;color:var(--color-ink)}
-.lx-card{background:var(--color-surface);padding:20px;border:1px solid var(--color-border);border-radius:var(--radius-lg);box-shadow:var(--shadow-xs);margin-bottom:16px;min-width:0}
+.lx-card{background:var(--color-surface);padding:20px;border:1px solid var(--color-border);border-radius:16px;box-shadow:0 6px 20px -10px rgba(15,23,42,.12),0 1px 3px rgba(15,23,42,.04);margin-bottom:16px;min-width:0}
 .lx-card h2{font-size:17px;font-weight:600;margin-bottom:10px}
 .lx-card h3{font-size:15px;font-weight:600;margin:8px 0}
 .lx-card p{color:var(--color-ink-secondary);line-height:1.7}

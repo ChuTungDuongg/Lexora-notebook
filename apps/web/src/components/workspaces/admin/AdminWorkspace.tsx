@@ -15,6 +15,12 @@ import { AuthMeResponse, apiFetch } from "@/lib/api";
 import { formatTimestamp } from "@/lib/utils";
 import { AdminShell, ADMIN_VIEWS } from "./AdminShell";
 import { AdminOpsPanel, OpsTable } from "./AdminOpsPanel";
+import {
+  CategoryBreakdownCard,
+  SegmentedBarCard,
+  TickBarMetric,
+  VerticalPillBarCard,
+} from "./OpsCharts";
 
 type Row = Record<string, unknown>;
 type AdminData = {
@@ -231,6 +237,55 @@ export function AdminWorkspace({
                 <span>{locale === "vi" ? "Chế độ" : "Mode"}: {data.service_mode}</span>
                 <span>{locale === "vi" ? "Cập nhật" : "Updated"}: {formatTimestamp(lastUpdated, locale)}</span>
               </div>
+              {(() => {
+                const tel = data.telemetry ?? {};
+                const n = (k: string) => (typeof tel[k] === "number" ? (tel[k] as number) : 0);
+                const totalUsers = n("total_users");
+                const activeUsers = n("active_users");
+                const auditTotal = n("audit_total");
+                const auditDenials = n("audit_denials");
+                const auditAllows = Math.max(0, auditTotal - auditDenials);
+                const resourceItems = [
+                  { label: t("Tài khoản"), value: totalUsers, color: "#2563EB" },
+                  { label: t("Notebook"), value: n("total_notebooks"), color: "#6366F1" },
+                  { label: t("Tài liệu PDF"), value: n("total_documents"), color: "#0EA5E9" },
+                  { label: t("Phiên bản"), value: n("total_versions"), color: "#10B981" },
+                  { label: t("Quyền NV"), value: n("active_staff_grants"), color: "#F59E0B" },
+                ];
+                return (
+                  <div className="grid gap-4 lg:grid-cols-12">
+                    <div className="space-y-4 lg:col-span-5">
+                      <TickBarMetric
+                        title={t("Tỷ lệ tài khoản đang hoạt động")}
+                        valueLabel={
+                          totalUsers > 0 ? `${Math.round((activeUsers / totalUsers) * 100)}%` : "0%"
+                        }
+                        sublabel={`${activeUsers}/${totalUsers}`}
+                        ratio={totalUsers > 0 ? activeUsers / totalUsers : 0}
+                        accentColor="#2563EB"
+                      />
+                      <SegmentedBarCard
+                        title={t("Tỷ lệ kiểm toán truy cập")}
+                        unit="events"
+                        segments={[
+                          { label: t("Cho phép"), value: auditAllows, color: "#10B981" },
+                          { label: t("Từ chối"), value: auditDenials, color: "#EF4444" },
+                        ]}
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+                      <VerticalPillBarCard
+                        title={t("Phân bổ thực thể hệ thống")}
+                        items={resourceItems}
+                      />
+                      <CategoryBreakdownCard
+                        title={t("Tỷ trọng tài nguyên")}
+                        items={resourceItems}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
                 {Object.entries(data.telemetry ?? {})
                   .filter(([, value]) => typeof value === "number")
