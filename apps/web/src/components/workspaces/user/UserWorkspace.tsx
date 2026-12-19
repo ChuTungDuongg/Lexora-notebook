@@ -1,50 +1,985 @@
 "use client";
-import { useEffect, useState } from "react";
-import { BookOpen, FileText, Plus, LockKeyhole, ArrowUpRight } from "lucide-react";
-import { Badge, Button, Dialog, EmptyState, ErrorState, Input, LoadingState, Select, Tabs } from "@/components/ui";
-import { apiFetch, AuthMeResponse } from "@/lib/api";
-import { WorkspaceShell } from "../WorkspaceShell";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  FolderPlus,
+  LayoutGrid,
+  List,
+  LockKeyhole,
+  Menu,
+  PanelRight,
+  Plus,
+  Search,
+  Upload,
+} from "lucide-react";
+import {
+  Badge,
+  Button,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  Select,
+  Sheet,
+  Toast,
+} from "@/components/ui";
+import {
+  ApiError,
+  AuthMeResponse,
+  DocumentItem,
+  NotebookItem,
+  UserWorkspaceResponse,
+  apiFetch,
+  createNotebook,
+  fetchNotebookDocuments,
+  fetchNotebooks,
+  renameNotebook,
+} from "@/lib/api";
+import { useLocale } from "@/lib/i18n";
+import { cn, formatBytes } from "@/lib/utils";
+import { DocumentInfoPanel } from "./DocumentInfoPanel";
+import { DocumentList } from "./DocumentList";
+import { LibrarySidebar, UserNavSection } from "./LibrarySidebar";
+import { NotebookFolder } from "./NotebookFolder";
 import { ReleaseCheck } from "./ReleaseCheck";
-interface DocumentItem {
-    id: string;
-    title: string;
-    category: string;
-    pages: number;
-    is_sample_data: boolean;
-}
-interface Data {
-    documents: DocumentItem[];
-    models: {
-        name: string;
-        enabled: boolean;
-    }[];
-    plan: {
-        name: string;
-        tokens: number;
-        used_tokens: number;
-    };
-}
-export function UserWorkspace({ session, logout }: {
-    session: AuthMeResponse;
-    logout: () => Promise<void>;
+
+type SortKey = "updated_desc" | "title_asc" | "docs_desc";
+
+export function UserWorkspace({
+  session,
+  logout,
+}: {
+  session: AuthMeResponse;
+  logout: () => Promise<void>;
 }) {
-    const [view, setView] = useState("Thư viện"), [data, setData] = useState<Data | null>(null), [error, setError] = useState("");
-    const [search, setSearch] = useState(""), [filter, setFilter] = useState("Tất cả"), [add, setAdd] = useState(false), [release, setRelease] = useState(false), [doc, setDoc] = useState<DocumentItem | null>(null), [tab, setTab] = useState("Trình đọc PDF"), [question, setQuestion] = useState(""), [answer, setAnswer] = useState(""), [model, setModel] = useState("Lexora AI");
-    useEffect(() => { let active = true; apiFetch<Data>("/api/user/workspace").then(d => { if (active)
-        setData(d); }).catch(e => { if (active)
-        setError(e.message); }); return () => { active = false; }; }, []);
-    if (error)
-        return <ErrorState message={error}/>;
-    if (!data)
-        return <LoadingState />;
-    const docs = data.documents.filter(d => d.title.toLowerCase().includes(search.toLowerCase()) && (filter === "Tất cả" || d.category === filter));
-    return <WorkspaceShell title={view} session={session} logout={logout} items={["Thư viện", "Tài khoản", "Lexora Desktop"]} selected={view} onSelect={setView}>
- {view === "Thư viện" && <><section className="lx-hero"><Badge>KHÔNG GIAN NGHIÊN CỨU CÁ NHÂN</Badge><h2>Một nơi để đọc, hỏi và hiểu.</h2><p>Tiếp tục khám phá tài liệu, đối chiếu bản dịch và kiểm tra căn cứ cho từng câu trả lời.</p></section><div className="lx-header"><h2>Tài liệu của bạn</h2><Button onClick={() => setAdd(true)}><Plus size={18} aria-hidden="true"/>Thêm tài liệu</Button></div><div className="lx-grid"><Input label="Tìm trong thư viện" placeholder="Tìm theo tên tài liệu…" value={search} onChange={e => setSearch(e.target.value)}/><Select label="Lĩnh vực" value={filter} onChange={e => setFilter(e.target.value)}>{["Tất cả", "Khoa học", "Kinh tế"].map(x => <option key={x}>{x}</option>)}</Select></div><div className="lx-grid">{docs.map(d => <article className="lx-card" key={d.id}><div className="lx-document-icon"><FileText aria-hidden="true"/></div><h3>{d.title}</h3><Badge>Dữ liệu mẫu P0</Badge><p>{d.category} · {d.pages} trang xem trước</p><Button variant="secondary" onClick={() => { setDoc(d); setAnswer(""); setQuestion(""); }}><BookOpen size={16} aria-hidden="true"/>Mở tài liệu<ArrowUpRight size={14} aria-hidden="true"/></Button></article>)}</div>{!docs.length && <EmptyState />}<section className="lx-card" style={{ marginTop: 24 }}><h2>Tài liệu gần đây</h2>{docs.map(d => <p key={d.id}><button className="lx-button lx-secondary" onClick={() => { setDoc(d); setAnswer(""); }}>{d.title}</button> <Badge>Dữ liệu mẫu P0</Badge></p>)}</section></>}
- {view === "Tài khoản" && <section className="lx-card"><h2>Thông tin tài khoản</h2><p>{session.user.display_name}</p><p>{session.user.email}</p><p>Quyền truy cập được xác minh tại máy chủ. Quản lý hồ sơ sẽ được bổ sung ở giai đoạn tiếp theo.</p></section>}
- {view === "Lexora Desktop" && <section className="lx-card"><h2>Đọc tài liệu trên máy tính</h2><p>Kiểm tra phiên bản tương thích và mở đường dẫn tải được máy chủ phê duyệt.</p><Button onClick={() => setRelease(true)}>Kiểm tra và tải Desktop</Button></section>}
- <section className="lx-card" style={{ marginTop: 24 }}><div className="lx-header"><h2>Gói {data.plan.name}</h2><Badge>Hạn mức mẫu P0</Badge></div><p>{data.plan.used_tokens.toLocaleString("vi-VN")} / {data.plan.tokens.toLocaleString("vi-VN")} token mỗi tháng</p><progress className="lx-quota" aria-label="Hạn mức token mẫu" max={data.plan.tokens} value={data.plan.used_tokens}/><Select label="Mô hình AI" value={model} onChange={e => setModel(e.target.value)}>{data.models.map(m => <option key={m.name} disabled={!m.enabled}>{m.name}{!m.enabled ? " — Cần nâng gói" : ""}</option>)}</Select><p><LockKeyhole size={14} aria-hidden="true"/> Lexora AI Pro dành cho Pro và Ultra; Lexora AI Ultra dành cho Ultra.</p></section>
- <Dialog open={add} title="Thêm tài liệu" onClose={() => setAdd(false)}><Badge>P0 · Day 04</Badge><p>Tính năng nhập PDF dự kiến triển khai vào Day 04. Hiện bạn có thể khám phá hai tài liệu mẫu; chưa có tệp nào được tải lên.</p><Button onClick={() => setAdd(false)}>Quay lại thư viện</Button></Dialog>
- <Dialog open={release} title="Kiểm tra Lexora Desktop" onClose={() => setRelease(false)}><ReleaseCheck /></Dialog>
- <Dialog open={!!doc} title={doc?.title || "Tài liệu"} onClose={() => setDoc(null)}><Badge>Dữ liệu mẫu P0 · Bản xem trước tương tác</Badge><Tabs items={["Trình đọc PDF", "Trợ lý AI"]} value={tab} onChange={setTab}/>{tab === "Trình đọc PDF" ? <div role="tabpanel" aria-label="Trình đọc PDF" className="lx-reader"><h3>{doc?.title}</h3><p>{doc?.id === "light-color" ? "Ánh sáng và màu sắc: bản xem trước giới thiệu tài liệu khoa học mẫu. Mở Desktop để đọc PDF song ngữ đầy đủ." : "Market Days: bản xem trước tài liệu kinh tế mẫu. Doanh thu không đủ để xác định lợi nhuận khi chưa có chi phí."}</p><p>Đây là phần giới thiệu mẫu, chưa phải trình đọc PDF đầy đủ.</p><Button variant="secondary" onClick={() => setTab("Trợ lý AI")}>Đặt câu hỏi về tài liệu</Button></div> : <div role="tabpanel" aria-label="Trợ lý AI"><p>Mô phỏng P0 sử dụng {model}; chưa gửi yêu cầu tới mô hình AI.</p><Input label="Câu hỏi về tài liệu" value={question} onChange={e => setQuestion(e.target.value)}/><Button disabled={!question.trim()} onClick={() => setAnswer("Phản hồi mẫu P0: Chưa đủ căn cứ trong bản xem trước để trả lời câu hỏi này. Hãy kiểm tra tài liệu gốc trên Desktop.")}>Xem phản hồi mẫu</Button><p role="status">{answer}</p></div>}</Dialog>
- </WorkspaceShell>;
+  const { locale } = useLocale();
+  const [section, setSection] = useState<UserNavSection>("library");
+  const [workspaceData, setWorkspaceData] = useState<UserWorkspaceResponse | null>(null);
+  const [notebooks, setNotebooks] = useState<NotebookItem[]>([]);
+  const [allDocuments, setAllDocuments] = useState<DocumentItem[]>([]);
+  const [notebookDocs, setNotebookDocs] = useState<DocumentItem[]>([]);
+  const [activeNotebookId, setActiveNotebookId] = useState<string | null>(null);
+  const [selectedNotebookId, setSelectedNotebookId] = useState<string | null>(null);
+  const [selectedDocument, setSelectedDocument] = useState<DocumentItem | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<SortKey>("updated_desc");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const [renameTarget, setRenameTarget] = useState<NotebookItem | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renameDesc, setRenameDesc] = useState("");
+
+  const [addPdfOpen, setAddPdfOpen] = useState(false);
+  const [releaseOpen, setReleaseOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState("Lexora AI");
+
+  const abortRef = useRef<AbortController | null>(null);
+
+  const clearAccountState = useCallback(() => {
+    abortRef.current?.abort();
+    setWorkspaceData(null);
+    setNotebooks([]);
+    setAllDocuments([]);
+    setNotebookDocs([]);
+    setActiveNotebookId(null);
+    setSelectedNotebookId(null);
+    setSelectedDocument(null);
+    setSearch("");
+  }, []);
+
+  const loadLibrary = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      const [ws, nbRes] = await Promise.all([
+        apiFetch<UserWorkspaceResponse>("/api/user/workspace", { signal: controller.signal }),
+        fetchNotebooks({ limit: 100 }, controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      setWorkspaceData(ws);
+      setNotebooks(nbRes.notebooks);
+      setAllDocuments(ws.documents ?? []);
+      setSelectedNotebookId((prev) =>
+        prev && nbRes.notebooks.some((n) => n.id === prev)
+          ? prev
+          : nbRes.notebooks.find((n) => n.document_count > 0)?.id ??
+            nbRes.notebooks[0]?.id ??
+            null,
+      );
+    } catch (err: unknown) {
+      if (controller.signal.aborted) return;
+      if (err instanceof ApiError && err.status === 401) {
+        clearAccountState();
+        window.location.replace("/login?reason=session_revoked");
+        return;
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : locale === "vi"
+            ? "Không thể tải thư viện tài liệu."
+            : "Unable to load personal library.",
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, [clearAccountState, locale]);
+
+  // Reset & reload cleanly whenever authenticated user changes.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      clearAccountState();
+      void loadLibrary();
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      abortRef.current?.abort();
+    };
+  }, [session.user.id, clearAccountState, loadLibrary]);
+
+  // Load documents for the currently opened notebook.
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      if (!activeNotebookId) {
+        setNotebookDocs([]);
+        setDocsLoading(false);
+        return;
+      }
+      setDocsLoading(true);
+      fetchNotebookDocuments(activeNotebookId, { limit: 100 }, controller.signal)
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setNotebookDocs(res.documents);
+          setSelectedDocument(res.documents[0] ?? null);
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+            setActiveNotebookId(null);
+            setNotebookDocs([]);
+            setSelectedDocument(null);
+            setToast(err.message);
+            return;
+          }
+          setError(err instanceof Error ? err.message : "Không thể tải tài liệu của notebook.");
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setDocsLoading(false);
+        });
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeNotebookId]);
+
+  const handleLogout = useCallback(async () => {
+    clearAccountState();
+    await logout();
+  }, [clearAccountState, logout]);
+
+  const activeNotebook = useMemo(
+    () => notebooks.find((n) => n.id === activeNotebookId) ?? null,
+    [notebooks, activeNotebookId],
+  );
+
+  const selectedNotebook = useMemo(
+    () => notebooks.find((n) => n.id === (activeNotebookId ?? selectedNotebookId)) ?? null,
+    [notebooks, activeNotebookId, selectedNotebookId],
+  );
+
+  const filteredNotebooks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? notebooks.filter(
+          (n) =>
+            n.title.toLowerCase().includes(q) ||
+            n.description.toLowerCase().includes(q) ||
+            allDocuments.some(
+              (d) => d.notebook_id === n.id && d.title.toLowerCase().includes(q),
+            ),
+        )
+      : [...notebooks];
+
+    list.sort((a, b) => {
+      if (sortBy === "title_asc") return a.title.localeCompare(b.title, "vi");
+      if (sortBy === "docs_desc") return b.document_count - a.document_count;
+      return b.updated_at - a.updated_at;
+    });
+    return list;
+  }, [notebooks, allDocuments, search, sortBy]);
+
+  const filteredDocuments = useMemo(() => {
+    const base = activeNotebookId ? notebookDocs : allDocuments;
+    const q = search.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (d) =>
+        d.title.toLowerCase().includes(q) ||
+        d.original_filename.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q),
+    );
+  }, [activeNotebookId, notebookDocs, allDocuments, search]);
+
+  const totalStorageBytes = useMemo(
+    () => notebooks.reduce((sum, nb) => sum + (nb.total_file_size || 0), 0),
+    [notebooks],
+  );
+
+  async function handleCreateNotebook() {
+    const title = newTitle.trim();
+    if (!title) return;
+    setSubmitting(true);
+    try {
+      const created = await createNotebook(
+        { title, description: newDesc.trim() },
+        session.csrf_token,
+      );
+      setNotebooks((prev) => [created, ...prev]);
+      setSelectedNotebookId(created.id);
+      setNewTitle("");
+      setNewDesc("");
+      setCreateOpen(false);
+      setToast(
+        locale === "vi"
+          ? `Đã tạo notebook "${created.title}".`
+          : `Created notebook "${created.title}".`,
+      );
+    } catch (err: unknown) {
+      setToast(err instanceof Error ? err.message : "Không thể tạo notebook.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRenameNotebook() {
+    if (!renameTarget || !renameTitle.trim()) return;
+    setSubmitting(true);
+    try {
+      const updated = await renameNotebook(
+        renameTarget.id,
+        { title: renameTitle.trim(), description: renameDesc.trim() },
+        session.csrf_token,
+      );
+      setNotebooks((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+      setRenameTarget(null);
+      setToast(locale === "vi" ? "Đã cập nhật tên notebook." : "Notebook renamed.");
+    } catch (err: unknown) {
+      setToast(err instanceof Error ? err.message : "Không thể đổi tên notebook.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const openNotebook = useCallback((notebookId: string) => {
+    setSection("library");
+    setActiveNotebookId(notebookId);
+    setSelectedNotebookId(notebookId);
+    setSelectedDocument(null);
+    setMobileNavOpen(false);
+  }, []);
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-canvas p-6">
+        <ErrorState message={error} onRetry={() => void loadLibrary()} />
+      </div>
+    );
+  }
+
+  if (loading && !workspaceData) {
+    return (
+      <div className="min-h-screen bg-canvas p-6">
+        <LoadingState />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-dvh w-full overflow-hidden bg-canvas text-ink">
+      {/* Desktop Left Sidebar */}
+      <div className="hidden h-full md:block">
+        <LibrarySidebar
+          session={session}
+          notebooks={notebooks}
+          recentDocs={allDocuments}
+          section={section}
+          activeNotebookId={activeNotebookId}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          onSelectSection={(next) => {
+            setSection(next);
+            if (next === "library") {
+              setActiveNotebookId(null);
+              setSelectedDocument(null);
+            }
+          }}
+          onOpenNotebook={openNotebook}
+          onLogout={handleLogout}
+        />
+      </div>
+
+      {/* Mobile Left Navigation Sheet */}
+      <Sheet
+        open={mobileNavOpen}
+        side="left"
+        title="Lexora"
+        onClose={() => setMobileNavOpen(false)}
+      >
+        <div className="-m-4 h-[calc(100dvh-56px)]">
+          <LibrarySidebar
+            session={session}
+            notebooks={notebooks}
+            recentDocs={allDocuments}
+            section={section}
+            activeNotebookId={activeNotebookId}
+            collapsed={false}
+            onToggleCollapse={() => setMobileNavOpen(false)}
+            onSelectSection={(next) => {
+              setSection(next);
+              if (next === "library") {
+                setActiveNotebookId(null);
+                setSelectedDocument(null);
+              }
+              setMobileNavOpen(false);
+            }}
+            onOpenNotebook={openNotebook}
+            onLogout={handleLogout}
+          />
+        </div>
+      </Sheet>
+
+      {/* Center Main Workspace */}
+      <main id="main-content" className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface">
+        {/* Top Breadcrumb Bar */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label={locale === "vi" ? "Mở thanh điều hướng" : "Open navigation"}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-ink-secondary md:hidden"
+            >
+              <Menu className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            {section === "library" && activeNotebook ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveNotebookId(null);
+                  setSelectedDocument(null);
+                }}
+                aria-label={locale === "vi" ? "Quay lại danh sách notebook" : "Back to notebooks"}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-canvas hover:text-ink"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : null}
+
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-1.5 text-xs text-ink-muted"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSection("library");
+                  setActiveNotebookId(null);
+                  setSelectedDocument(null);
+                }}
+                className="truncate font-medium text-ink-secondary hover:text-primary"
+              >
+                {locale === "vi" ? "Thư viện" : "Library"}
+              </button>
+              {section === "library" && activeNotebook ? (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                  <span className="truncate font-semibold text-ink">{activeNotebook.title}</span>
+                </>
+              ) : null}
+              {section === "account" ? (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                  <span className="truncate font-semibold text-ink">
+                    {locale === "vi" ? "Tài khoản & Hạn mức" : "Account & Quota"}
+                  </span>
+                </>
+              ) : null}
+              {section === "desktop" ? (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                  <span className="truncate font-semibold text-ink">Lexora Desktop</span>
+                </>
+              ) : null}
+            </nav>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined" && window.innerWidth < 1280) {
+                  setMobileInfoOpen(true);
+                } else {
+                  setInfoOpen((v) => !v);
+                }
+              }}
+              aria-label={locale === "vi" ? "Bật tắt bảng thông tin" : "Toggle info panel"}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+                infoOpen
+                  ? "border-primary/40 bg-primary-soft text-primary"
+                  : "border-border bg-surface text-ink-secondary hover:bg-canvas",
+              )}
+            >
+              <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{locale === "vi" ? "Thông tin" : "Info"}</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Scrollable Content Region */}
+        <div className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
+          {section === "library" ? (
+            <div className="mx-auto max-w-5xl space-y-6">
+              {/* Page Title & Actions */}
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-semibold tracking-tight text-ink">
+                    {activeNotebook
+                      ? activeNotebook.title
+                      : locale === "vi"
+                        ? "Thư viện cá nhân"
+                        : "Personal Library"}
+                  </h1>
+                  <p className="mt-1 text-xs text-ink-secondary">
+                    {activeNotebook
+                      ? activeNotebook.description ||
+                        `${activeNotebook.document_count} ${locale === "vi" ? "tài liệu" : "documents"} · ${formatBytes(activeNotebook.total_file_size)}`
+                      : locale === "vi"
+                        ? `${notebooks.length} notebook riêng tư · ${allDocuments.length} tài liệu được bảo vệ theo tài khoản ${session.user.display_name}`
+                        : `${notebooks.length} private notebooks · ${allDocuments.length} account-isolated documents`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setAddPdfOpen(true)}
+                    className="!min-h-10 !px-3.5 !text-xs"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{locale === "vi" ? "Thêm PDF" : "Add PDF"}</span>
+                  </Button>
+                  <Button
+                    onClick={() => setCreateOpen(true)}
+                    className="!min-h-10 !px-4 !text-xs"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{locale === "vi" ? "Tạo notebook" : "New notebook"}</span>
+                  </Button>
+                </div>
+              </div>
+
+              {/* Search, Sort & Grid/List Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative min-w-[220px] flex-1 max-w-md">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    aria-label={locale === "vi" ? "Tìm trong thư viện" : "Search library"}
+                    placeholder={
+                      locale === "vi"
+                        ? "Tìm notebook hoặc tên tài liệu…"
+                        : "Search notebooks or documents…"
+                    }
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-border bg-surface-muted pl-9 pr-3 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:bg-surface focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {!activeNotebook ? (
+                    <select
+                      aria-label={locale === "vi" ? "Sắp xếp notebook" : "Sort notebooks"}
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as SortKey)}
+                      className="h-10 rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none"
+                    >
+                      <option value="updated_desc">
+                        {locale === "vi" ? "Cập nhật mới nhất" : "Recently updated"}
+                      </option>
+                      <option value="title_asc">
+                        {locale === "vi" ? "Tên A–Z" : "Title A–Z"}
+                      </option>
+                      <option value="docs_desc">
+                        {locale === "vi" ? "Nhiều tài liệu nhất" : "Most documents"}
+                      </option>
+                    </select>
+                  ) : null}
+
+                  <div
+                    role="group"
+                    aria-label={locale === "vi" ? "Chế độ hiển thị" : "View mode"}
+                    className="inline-flex rounded-xl border border-border bg-surface-muted p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === "grid"}
+                      aria-label={locale === "vi" ? "Dạng lưới" : "Grid view"}
+                      onClick={() => setViewMode("grid")}
+                      className={cn(
+                        "inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
+                        viewMode === "grid"
+                          ? "bg-surface text-primary shadow-xs"
+                          : "text-ink-muted hover:text-ink",
+                      )}
+                    >
+                      <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === "list"}
+                      aria-label={locale === "vi" ? "Dạng danh sách" : "List view"}
+                      onClick={() => setViewMode("list")}
+                      className={cn(
+                        "inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
+                        viewMode === "list"
+                          ? "bg-surface text-primary shadow-xs"
+                          : "text-ink-muted hover:text-ink",
+                      )}
+                    >
+                      <List className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Notebook Document List OR Folder Grid */}
+              {activeNotebook ? (
+                docsLoading ? (
+                  <LoadingState />
+                ) : (
+                  <DocumentList
+                    documents={filteredDocuments}
+                    viewMode={viewMode}
+                    selectedDocumentId={selectedDocument?.id ?? null}
+                    onSelectDocument={(doc) => setSelectedDocument(doc)}
+                  />
+                )
+              ) : (
+                <div className="space-y-8">
+                  <section aria-label="Notebooks">
+                    {filteredNotebooks.length === 0 ? (
+                      <EmptyState
+                        message={
+                          locale === "vi"
+                            ? "Chưa có tài liệu phù hợp. Hãy thử từ khóa khác."
+                            : "No matching notebooks or documents found."
+                        }
+                      />
+                    ) : viewMode === "grid" ? (
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        {filteredNotebooks.map((nb) => {
+                          const firstDoc = allDocuments.find((d) => d.notebook_id === nb.id);
+                          return (
+                            <NotebookFolder
+                              key={nb.id}
+                              notebook={nb}
+                              selected={selectedNotebookId === nb.id}
+                              locale={locale}
+                              previewText={
+                                firstDoc
+                                  ? `${firstDoc.title} · ${firstDoc.page_count ?? firstDoc.pages ?? 1}p`
+                                  : undefined
+                              }
+                              onSelect={() => {
+                                setSelectedNotebookId(nb.id);
+                                setSelectedDocument(null);
+                              }}
+                              onOpen={() => openNotebook(nb.id)}
+                              onRename={() => {
+                                setRenameTarget(nb);
+                                setRenameTitle(nb.title);
+                                setRenameDesc(nb.description);
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto rounded-2xl border border-border bg-surface">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <caption className="sr-only">Danh sách notebook</caption>
+                          <thead>
+                            <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                              <th scope="col" className="px-4 py-3">Notebook</th>
+                              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Tài liệu" : "Docs"}</th>
+                              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Dung lượng" : "Size"}</th>
+                              <th scope="col" className="px-4 py-3 text-right">{locale === "vi" ? "Thao tác" : "Actions"}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {filteredNotebooks.map((nb) => (
+                              <tr
+                                key={nb.id}
+                                onClick={() => {
+                                  setSelectedNotebookId(nb.id);
+                                  setSelectedDocument(null);
+                                }}
+                                className={cn(
+                                  "cursor-pointer transition-colors",
+                                  selectedNotebookId === nb.id
+                                    ? "bg-primary-soft/60"
+                                    : "hover:bg-canvas/70",
+                                )}
+                              >
+                                <td className="px-4 py-3 font-semibold text-ink">{nb.title}</td>
+                                <td className="px-4 py-3 font-mono text-ink-secondary">
+                                  {nb.document_count}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-ink-secondary">
+                                  {formatBytes(nb.total_file_size)}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openNotebook(nb.id);
+                                    }}
+                                    className="rounded-lg bg-primary px-3 py-1.5 text-[11.5px] font-semibold text-on-primary hover:bg-primary-hover"
+                                  >
+                                    {locale === "vi" ? "Mở" : "Open"}
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Scoped Documents Quick Section */}
+                  {filteredDocuments.length > 0 ? (
+                    <section aria-labelledby="recent-docs-heading" className="space-y-3 border-t border-border pt-6">
+                      <div className="flex items-center justify-between">
+                        <h2 id="recent-docs-heading" className="text-sm font-semibold text-ink">
+                          {locale === "vi" ? "Tài liệu của bạn" : "Your documents"}
+                        </h2>
+                        <span className="font-mono text-xs text-ink-muted">
+                          {filteredDocuments.length} PDF
+                        </span>
+                      </div>
+                      <DocumentList
+                        documents={filteredDocuments}
+                        viewMode="list"
+                        selectedDocumentId={selectedDocument?.id ?? null}
+                        onSelectDocument={(doc) => setSelectedDocument(doc)}
+                      />
+                    </section>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {section === "account" && workspaceData ? (
+            <div className="mx-auto max-w-3xl space-y-5">
+              <div>
+                <h1 className="text-2xl font-semibold tracking-tight text-ink">
+                  {locale === "vi" ? "Tài khoản & Hạn mức" : "Account & Quota"}
+                </h1>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  {locale === "vi"
+                    ? "Danh tính và phạm vi tài nguyên luôn được xác minh phía máy chủ."
+                    : "Identity and resource scope are strictly verified server-side."}
+                </p>
+              </div>
+
+              <div className="divide-y divide-border rounded-2xl border border-border bg-surface">
+                <div className="p-5">
+                  <h2 className="text-sm font-semibold text-ink">
+                    {locale === "vi" ? "Thông tin định danh" : "Verified Identity"}
+                  </h2>
+                  <dl className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                    <div>
+                      <dt className="text-ink-muted">{locale === "vi" ? "Họ tên" : "Display name"}</dt>
+                      <dd className="mt-0.5 font-semibold text-ink">{session.user.display_name}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-muted">Email</dt>
+                      <dd className="mt-0.5 font-mono text-ink">{session.user.email}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-muted">{locale === "vi" ? "Mã định danh" : "Account ID"}</dt>
+                      <dd className="mt-0.5 font-mono text-ink">{session.user.id}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-muted">{locale === "vi" ? "Gói dịch vụ" : "Plan"}</dt>
+                      <dd className="mt-0.5">
+                        <Badge>{workspaceData.plan.name}</Badge>
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-ink">
+                      {locale === "vi" ? `Gói ${workspaceData.plan.name}` : `${workspaceData.plan.name} Plan`}
+                    </h2>
+                    <Badge tone="muted">
+                      {locale === "vi" ? "Hạn mức mẫu P0" : "P0 Sample Quota"}
+                    </Badge>
+                  </div>
+                  <p className="font-mono text-xs text-ink-secondary">
+                    {workspaceData.plan.used_tokens.toLocaleString("vi-VN")} /{" "}
+                    {workspaceData.plan.tokens.toLocaleString("vi-VN")} token / tháng
+                  </p>
+                  <progress
+                    className="lx-quota"
+                    aria-label="Hạn mức token mẫu"
+                    max={workspaceData.plan.tokens}
+                    value={workspaceData.plan.used_tokens}
+                  />
+                  <Select
+                    label="Mô hình AI"
+                    value={selectedModel}
+                    onChange={(e) => setSelectedModel(e.target.value)}
+                  >
+                    {workspaceData.models.map((m) => (
+                      <option key={m.name} value={m.name} disabled={!m.enabled}>
+                        {m.name}
+                        {!m.enabled ? " — Cần nâng gói" : ""}
+                      </option>
+                    ))}
+                  </Select>
+                  <p className="flex items-center gap-1.5 text-xs text-ink-muted">
+                    <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Lexora AI Pro dành cho Pro và Ultra; Lexora AI Ultra dành cho Ultra.
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {section === "desktop" ? (
+            <div className="mx-auto max-w-3xl space-y-5">
+              <div>
+                <h1 className="text-2xl font-semibold tracking-tight text-ink">Lexora Desktop</h1>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  {locale === "vi"
+                    ? "Kiểm tra phiên bản tương thích qua API U02 và tải từ nguồn chính thức được máy chủ phê duyệt."
+                    : "Verify compatible Desktop builds via U02 API and download from allowlisted sources."}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border bg-surface p-5">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                      {locale === "vi" ? "Đọc tài liệu trên máy tính" : "Read PDFs on Desktop"}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-secondary">
+                      {locale === "vi"
+                        ? "Kênh Stable không bao giờ trả bản Beta hoặc Internal."
+                        : "Stable channel never returns Beta or Internal releases."}
+                    </p>
+                  </div>
+                  <Button onClick={() => setReleaseOpen(true)}>
+                    {locale === "vi" ? "Kiểm tra và tải Desktop" : "Check & Download Desktop"}
+                  </Button>
+                </div>
+                <ReleaseCheck />
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </main>
+
+      {/* Desktop Right Info Panel */}
+      {infoOpen ? (
+        <aside className="hidden h-full w-[288px] shrink-0 border-l border-border xl:block">
+          <DocumentInfoPanel
+            selectedNotebook={selectedNotebook}
+            selectedDocument={selectedDocument}
+            totalNotebooks={notebooks.length}
+            totalDocuments={allDocuments.length}
+            totalStorageBytes={totalStorageBytes}
+            onCollapse={() => setInfoOpen(false)}
+            onOpenNotebook={openNotebook}
+            onRenameNotebook={(nb) => {
+              setRenameTarget(nb);
+              setRenameTitle(nb.title);
+              setRenameDesc(nb.description);
+            }}
+          />
+        </aside>
+      ) : null}
+
+      {/* Mobile / Tablet Info Sheet */}
+      <Sheet
+        open={mobileInfoOpen}
+        side="right"
+        title={locale === "vi" ? "Thông tin" : "Info"}
+        onClose={() => setMobileInfoOpen(false)}
+      >
+        <div className="-m-4 h-[calc(100dvh-56px)]">
+          <DocumentInfoPanel
+            selectedNotebook={selectedNotebook}
+            selectedDocument={selectedDocument}
+            totalNotebooks={notebooks.length}
+            totalDocuments={allDocuments.length}
+            totalStorageBytes={totalStorageBytes}
+            onOpenNotebook={(id) => {
+              setMobileInfoOpen(false);
+              openNotebook(id);
+            }}
+            onRenameNotebook={(nb) => {
+              setMobileInfoOpen(false);
+              setRenameTarget(nb);
+              setRenameTitle(nb.title);
+              setRenameDesc(nb.description);
+            }}
+          />
+        </div>
+      </Sheet>
+
+      {/* Create Notebook Dialog */}
+      <Dialog
+        open={createOpen}
+        title={locale === "vi" ? "Tạo notebook mới" : "Create new notebook"}
+        onClose={() => setCreateOpen(false)}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleCreateNotebook();
+          }}
+          className="space-y-4 pt-2"
+        >
+          <Input
+            label={locale === "vi" ? "Tên notebook" : "Notebook title"}
+            placeholder={locale === "vi" ? "Ví dụ: Nghiên cứu Luật học kỳ 2…" : "e.g. Semester 2 Research…"}
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            required
+          />
+          <Input
+            label={locale === "vi" ? "Mô tả ngắn (tùy chọn)" : "Description (optional)"}
+            placeholder={locale === "vi" ? "Ghi chú phạm vi tài liệu của notebook" : "Short scope description"}
+            value={newDesc}
+            onChange={(e) => setNewDesc(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setCreateOpen(false)} disabled={submitting}>
+              {locale === "vi" ? "Hủy" : "Cancel"}
+            </Button>
+            <Button type="submit" disabled={!newTitle.trim() || submitting}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>{submitting ? "Đang tạo…" : locale === "vi" ? "Tạo notebook" : "Create"}</span>
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Rename Notebook Dialog */}
+      <Dialog
+        open={!!renameTarget}
+        title={locale === "vi" ? "Đổi tên notebook" : "Rename notebook"}
+        onClose={() => setRenameTarget(null)}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleRenameNotebook();
+          }}
+          className="space-y-4 pt-2"
+        >
+          <Input
+            label={locale === "vi" ? "Tên mới" : "New title"}
+            value={renameTitle}
+            onChange={(e) => setRenameTitle(e.target.value)}
+            required
+          />
+          <Input
+            label={locale === "vi" ? "Mô tả" : "Description"}
+            value={renameDesc}
+            onChange={(e) => setRenameDesc(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setRenameTarget(null)} disabled={submitting}>
+              {locale === "vi" ? "Hủy" : "Cancel"}
+            </Button>
+            <Button type="submit" disabled={!renameTitle.trim() || submitting}>
+              {submitting ? "Đang lưu…" : locale === "vi" ? "Lưu thay đổi" : "Save"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Honest Day 04 PDF Upload Notice */}
+      <Dialog
+        open={addPdfOpen}
+        title={locale === "vi" ? "Thêm tài liệu PDF" : "Add PDF document"}
+        onClose={() => setAddPdfOpen(false)}
+      >
+        <div className="space-y-3 pt-1 text-sm text-ink-secondary">
+          <Badge>P0 · Day 04</Badge>
+          <p className="leading-relaxed">
+            {locale === "vi"
+              ? "Quy trình nhập PDF đầy đủ (kiểm loại tệp, tách chữ và khôi phục sau gián đoạn) sẽ được triển khai vào Day 04. Hiện tại chưa có tệp nào được tải lên; bạn có thể tạo notebook và mở các tài liệu PDF riêng tư đã bảo vệ trong thư viện của mình."
+              : "Full resumable PDF import (validation, extraction, and recovery) is scheduled for Day 04. No file has been uploaded; you can create notebooks and open your private protected PDFs."}
+          </p>
+          <div className="pt-2">
+            <Button onClick={() => setAddPdfOpen(false)}>
+              {locale === "vi" ? "Quay lại thư viện" : "Back to library"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Desktop Release Check Dialog */}
+      <Dialog
+        open={releaseOpen}
+        title="Kiểm tra Lexora Desktop"
+        onClose={() => setReleaseOpen(false)}
+      >
+        <ReleaseCheck />
+      </Dialog>
+
+      <Toast message={toast} onClose={() => setToast("")} />
+    </div>
+  );
 }

@@ -13,7 +13,7 @@ coverage.xml
 tmp/
 output/
 *.dpapi
-library/
+/library/
 .env
 .env.*
 *.lnk

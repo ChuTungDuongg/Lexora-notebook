@@ -183,6 +183,8 @@ class LexoraDatabase:
     def _init_schema(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            from lexora_web.library.schema import migrate
+            migrate(conn)
 
     def seed_dev_fixtures(self, issuer: str = DEV_ISSUER) -> None:
         """Seed deterministic P0 dev/test identities, staff grants, and desktop releases."""

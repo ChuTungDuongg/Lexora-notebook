@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from lexora_web.database import LexoraDatabase, StaffGrantRecord, UserRecord
 from lexora_web.releases_service import lookup_latest_release
+from lexora_web.library.repository import LibraryRepository
+from lexora_web.library.service import telemetry
 from lexora_web.security import (
     AuthCtxDep,
     AuthenticatedContext,
@@ -101,22 +103,8 @@ def user_workspace(
             }
             for i, m in enumerate(MODELS)
         ],
-        "documents": [
-            {
-                "id": "light-color",
-                "title": "Light and Color",
-                "category": "Khoa học",
-                "pages": 3,
-                "is_sample_data": True,
-            },
-            {
-                "id": "market-days",
-                "title": "Market Days",
-                "category": "Kinh tế",
-                "pages": 1,
-                "is_sample_data": True,
-            },
-        ],
+        "notebooks": LibraryRepository(db).listing("notebook", ctx.user, limit=None, owned_only=True)[0],
+        "documents": LibraryRepository(db).listing("document", ctx.user, limit=None, owned_only=True)[0],
         "desktop_release": lookup_latest_release(
             db,
             settings,
@@ -190,11 +178,12 @@ def ack_alert(
 
 
 @workspaces_router.get("/admin/overview")
-def overview(_ctx: AdminDep, settings: SettingsDep) -> dict[str, Any]:
+def overview(_ctx: AdminDep, settings: SettingsDep, db: DbDep) -> dict[str, Any]:
     return {
         "status": "ok",
         "service_mode": settings.service_mode,
         "metrics": {"documents": 2, "jobs": 1, "is_sample_data": True},
+        "telemetry": telemetry(db),
         "plans": PLANS,
         "is_sample_data": True,
     }

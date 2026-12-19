@@ -1,4 +1,4 @@
-/* Typed API client for Lexora Web with automatic CSRF handling and structured errors. */
+/* Typed API client for Lexora Web with automatic CSRF handling, AbortSignal, and structured errors. */
 
 export interface AuthUser {
   id: string;
@@ -67,6 +67,129 @@ export interface ReleaseLookupResponse {
   message: string;
 }
 
+/* Day 03 Library & Ownership API Contracts */
+
+export interface NotebookItem {
+  id: string;
+  title: string;
+  description: string;
+  status: "active" | "archived";
+  document_count: number;
+  total_file_size: number;
+  created_at: number;
+  updated_at: number;
+  access_role?: "owner" | "shared";
+}
+
+export interface NotebookListResponse {
+  notebooks: NotebookItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface DocumentItem {
+  id: string;
+  notebook_id: string;
+  title: string;
+  original_filename: string;
+  category: string;
+  status: "pending" | "processing" | "ready" | "failed" | "archived";
+  pages?: number;
+  page_count?: number;
+  file_size?: number;
+  latest_version_id?: string | null;
+  latest_version_number?: number | null;
+  version_count?: number;
+  progress_status?: string | null;
+  progress_percent?: number | null;
+  created_at?: number;
+  updated_at?: number;
+  is_sample_data?: boolean;
+}
+
+export interface DocumentListResponse {
+  notebook?: NotebookItem;
+  documents: DocumentItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface DocumentVersionItem {
+  id: string;
+  document_id: string;
+  version_number: number;
+  content_hash: string;
+  page_count: number;
+  file_size: number;
+  status: "pending" | "processing" | "ready" | "failed";
+  created_at: number;
+}
+
+export interface ProcessingProgressItem {
+  id: string;
+  document_version_id: string;
+  stage: string;
+  status: "queued" | "running" | "completed" | "failed";
+  progress: number;
+  pages_processed: number;
+  total_pages: number;
+  updated_at: number;
+}
+
+export interface CitationItem {
+  id: string;
+  document_id?: string;
+  notebook_id?: string;
+  document_version_id: string;
+  version_number?: number;
+  page_number: number;
+  excerpt: string;
+  source_reference: string;
+  bbox?: Record<string, unknown>;
+  created_at: number;
+}
+
+export interface DocumentDetailResponse {
+  document: DocumentItem;
+  notebook: NotebookItem | null;
+  versions: DocumentVersionItem[];
+  latest_version: DocumentVersionItem | null;
+  latest_progress: ProcessingProgressItem | null;
+  citations: CitationItem[];
+}
+
+export interface UserWorkspaceResponse {
+  user: AuthUser;
+  plan: {
+    code: string;
+    name: string;
+    tokens: number;
+    pro_tokens: number;
+    ultra_tokens: number;
+    used_tokens: number;
+    is_sample_data: boolean;
+  };
+  models: { name: string; model: string; enabled: boolean }[];
+  notebooks?: NotebookItem[];
+  documents: DocumentItem[];
+  desktop_release: ReleaseLookupResponse;
+}
+
+export interface ResourceGrantItem {
+  id: string;
+  resource_type: "notebook" | "document" | "document_version";
+  resource_id: string;
+  owner_id: string;
+  grantee_user_id: string;
+  permission: string;
+  expires_at: number | null;
+  revoked_at: number | null;
+  created_at: number;
+  status: "active" | "expired" | "revoked";
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -87,6 +210,26 @@ export function readCsrfCookie(): string {
     .map((part) => part.trim())
     .find((part) => part.startsWith("lexora_csrf="));
   return match ? decodeURIComponent(match.slice("lexora_csrf=".length)) : "";
+}
+
+async function parseErrorResponse(response: Response): Promise<ApiError> {
+  let code = "request_failed";
+  let message = `Yêu cầu thất bại (${response.status}).`;
+  try {
+    const payload = await response.json();
+    if (payload?.detail && typeof payload.detail === "object") {
+      code = payload.detail.code ?? code;
+      message = payload.detail.message ?? message;
+    } else if (typeof payload?.detail === "string") {
+      message = payload.detail;
+    } else if (payload?.code || payload?.message) {
+      code = payload.code ?? code;
+      message = payload.message ?? message;
+    }
+  } catch {
+    // Fall back to status-based default message.
+  }
+  return new ApiError(response.status, code, message);
 }
 
 export async function apiFetch<T>(
@@ -117,23 +260,7 @@ export async function apiFetch<T>(
   });
 
   if (!response.ok) {
-    let code = "request_failed";
-    let message = `Yêu cầu thất bại (${response.status}).`;
-    try {
-      const payload = await response.json();
-      if (payload?.detail && typeof payload.detail === "object") {
-        code = payload.detail.code ?? code;
-        message = payload.detail.message ?? message;
-      } else if (typeof payload?.detail === "string") {
-        message = payload.detail;
-      } else if (payload?.code || payload?.message) {
-        code = payload.code ?? code;
-        message = payload.message ?? message;
-      }
-    } catch {
-      // Fall back to default message.
-    }
-    throw new ApiError(response.status, code, message);
+    throw await parseErrorResponse(response);
   }
 
   return (await response.json()) as T;
@@ -162,4 +289,128 @@ export async function lookupLatestRelease(params: {
 }): Promise<ReleaseLookupResponse> {
   const qs = new URLSearchParams(params).toString();
   return apiFetch<ReleaseLookupResponse>(`/v1/releases/latest?${qs}`);
+}
+
+export async function fetchNotebooks(
+  params: { q?: string; sort?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<NotebookListResponse> {
+  const sp = new URLSearchParams();
+  if (params.q) sp.set("q", params.q);
+  if (params.sort) sp.set("sort", params.sort);
+  if (params.limit !== undefined) sp.set("limit", String(params.limit));
+  if (params.offset !== undefined) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return apiFetch<NotebookListResponse>(`/api/notebooks${qs ? `?${qs}` : ""}`, { signal });
+}
+
+export async function createNotebook(
+  payload: { title: string; description?: string },
+  csrfToken?: string,
+): Promise<NotebookItem> {
+  return apiFetch<NotebookItem>("/api/notebooks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    csrfToken,
+  });
+}
+
+export async function renameNotebook(
+  notebookId: string,
+  payload: { title?: string; description?: string },
+  csrfToken?: string,
+): Promise<NotebookItem> {
+  return apiFetch<NotebookItem>(`/api/notebooks/${encodeURIComponent(notebookId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    csrfToken,
+  });
+}
+
+export async function fetchNotebookDocuments(
+  notebookId: string,
+  params: { q?: string; status?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<DocumentListResponse> {
+  const sp = new URLSearchParams();
+  if (params.q) sp.set("q", params.q);
+  if (params.status) sp.set("status", params.status);
+  if (params.limit !== undefined) sp.set("limit", String(params.limit));
+  if (params.offset !== undefined) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return apiFetch<DocumentListResponse>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/documents${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+}
+
+export async function fetchDocuments(
+  params: { q?: string; notebook_id?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<DocumentListResponse> {
+  const sp = new URLSearchParams();
+  if (params.q) sp.set("q", params.q);
+  if (params.notebook_id) sp.set("notebook_id", params.notebook_id);
+  if (params.limit !== undefined) sp.set("limit", String(params.limit));
+  if (params.offset !== undefined) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return apiFetch<DocumentListResponse>(`/api/documents${qs ? `?${qs}` : ""}`, { signal });
+}
+
+export async function fetchDocumentDetail(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<DocumentDetailResponse> {
+  return apiFetch<DocumentDetailResponse>(`/api/documents/${encodeURIComponent(documentId)}`, {
+    signal,
+  });
+}
+
+export async function fetchVersionProgress(
+  versionId: string,
+  signal?: AbortSignal,
+): Promise<ProcessingProgressItem> {
+  return apiFetch<ProcessingProgressItem>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/progress`,
+    { signal },
+  );
+}
+
+export async function fetchVersionCitations(
+  versionId: string,
+  signal?: AbortSignal,
+): Promise<{ document_version_id: string; citations: CitationItem[] }> {
+  return apiFetch<{ document_version_id: string; citations: CitationItem[] }>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/citations`,
+    { signal },
+  );
+}
+
+export async function fetchCitation(
+  citationId: string,
+  signal?: AbortSignal,
+): Promise<CitationItem> {
+  return apiFetch<CitationItem>(`/api/citations/${encodeURIComponent(citationId)}`, { signal });
+}
+
+export function documentVersionContentUrl(versionId: string, download = false): string {
+  const base = `/api/document-versions/${encodeURIComponent(versionId)}/content`;
+  return download ? `${base}?download=1` : base;
+}
+
+export async function fetchProtectedPdfBytes(
+  versionId: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  const response = await fetch(documentVersionContentUrl(versionId, false), {
+    method: "GET",
+    credentials: "include",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  const buf = await response.arrayBuffer();
+  return new Uint8Array(buf);
 }
