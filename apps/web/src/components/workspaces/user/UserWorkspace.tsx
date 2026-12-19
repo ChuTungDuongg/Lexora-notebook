@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { AccountQuotaPanel } from "./AccountQuotaPanel";
+import { AiBehaviourPanel, PersonalStatsPanel, RecentReadingPanel } from "./UserTabsPanels";
 import { DonutQuotaCard, SegmentedBarCard } from "../admin/OpsCharts";
 import { useSmartRefresh } from "@/lib/useSmartRefresh";
 import { workspaceText } from "@/lib/workspace-copy";
@@ -1100,6 +1101,29 @@ export function UserWorkspace({
               </div>
             ) : null}
 
+            {section === "recent" ? (
+              <RecentReadingPanel documents={allDocuments} notebooks={notebooks} />
+            ) : null}
+            {section === "stats" ? (
+              <PersonalStatsPanel
+                documents={allDocuments}
+                notebooks={notebooks}
+                quota={quota}
+                usageHistory={usageHistory}
+                onOpenAccount={() => {
+                  setSection("account");
+                  window.history.pushState(null, "", "/app?section=account");
+                }}
+              />
+            ) : null}
+            {section === "ai-settings" && workspaceData ? (
+              <AiBehaviourPanel
+                userId={session.user.id}
+                workspaceData={workspaceData}
+                selectedModel={selectedModel}
+                setSelectedModel={setSelectedModel}
+              />
+            ) : null}
             {section === "account" && workspaceData ? <AccountQuotaPanel session={session} workspaceData={workspaceData} quota={quota} usageHistory={usageHistory} selectedModel={selectedModel} setSelectedModel={setSelectedModel}/> : null}
             {section === "desktop" ? (
               <div className="mx-auto max-w-3xl space-y-5">

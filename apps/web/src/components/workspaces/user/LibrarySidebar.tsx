@@ -20,7 +20,13 @@ import { LanguageToggle, useLocale } from "@/lib/i18n";
 import { ThemeToggle } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-export type UserNavSection = "library" | "account" | "desktop";
+export type UserNavSection =
+  | "library"
+  | "recent"
+  | "stats"
+  | "ai-settings"
+  | "account"
+  | "desktop";
 
 export function LibrarySidebar({
   session,

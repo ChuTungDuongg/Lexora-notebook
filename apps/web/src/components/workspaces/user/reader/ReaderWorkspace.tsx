@@ -108,6 +108,7 @@ export function ReaderWorkspace({
   const [zoom, setZoom] = useState(100);
   const [showThumbnails, setShowThumbnails] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
+  const [syncScroll, setSyncScroll] = useState(true);
   const [mobileTab, setMobileTab] = useState("original");
   const [translationActive, setTranslationActive] = useState(false);
   const [highlight, setHighlight] = useState<TranslationBlock | null>(null);
@@ -615,34 +616,76 @@ export function ReaderWorkspace({
       <UserTopBar session={session} logout={handleLogout} />
       {/* Main Column: Top Document Tab Bar + Resizable Split Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* B. Top Document Bar */}
-        <ReaderToolbar detail={detail} activeVersion={activeVersion} currentPage={currentPage} pageCount={pageCount} setCurrentPage={setCurrentPage} zoom={zoom} setZoom={setZoom} showThumbnails={showThumbnails} setShowThumbnails={setShowThumbnails} isFullscreen={isFullscreen} toggleFullscreen={toggleFullscreen} rightOpen={rightOpen} setRightOpen={setRightOpen} mobileTab={mobileTab} setMobileTab={setMobileTab} />
+        {/* B. Elevated Floating Document Toolbar */}
+        <ReaderToolbar
+          detail={detail}
+          activeVersion={activeVersion}
+          currentPage={currentPage}
+          pageCount={pageCount}
+          setCurrentPage={setCurrentPage}
+          zoom={zoom}
+          setZoom={setZoom}
+          syncScroll={syncScroll}
+          setSyncScroll={setSyncScroll}
+          showThumbnails={showThumbnails}
+          setShowThumbnails={setShowThumbnails}
+          isFullscreen={isFullscreen}
+          toggleFullscreen={toggleFullscreen}
+          rightOpen={rightOpen}
+          setRightOpen={setRightOpen}
+          mobileTab={mobileTab}
+          setMobileTab={setMobileTab}
+        />
 
         <main
           id="main-content"
-          className="grid min-h-0 flex-1 overflow-hidden md:grid-cols-2"
+          className={`grid min-h-0 flex-1 gap-3 overflow-hidden p-3 ${
+            rightOpen ? "md:grid-cols-2 xl:grid-cols-[1fr_1fr_360px]" : "md:grid-cols-2"
+          }`}
         >
+          {/* Left Card: Original PDF */}
           <div
-            className={`h-full min-h-0 min-w-0 overflow-hidden ${mobileTab === "original" ? "block" : "hidden"} md:block`}
+            className={`flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
+              mobileTab === "original" ? "flex" : "hidden"
+            } md:flex`}
             aria-label={t("PDF gốc")}
             id="reader-original-pane"
           >
-            <PdfCanvasViewer
-              key={activeVersion.id}
-              visible={mobileTab === "original"}
-              versionId={activeVersion.id}
-              zoom={zoom}
-              currentPage={currentPage}
-              onPagesLoaded={setPageCount}
-              onPageSelect={setCurrentPage}
-              onAccessError={handleApiAccessError}
-              showThumbnails={showThumbnails}
-              highlight={highlight}
-            />
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-6 items-center rounded-md bg-primary-soft px-2 font-mono text-[11px] font-bold text-primary">
+                  EN
+                </span>
+                <span className="text-sm font-semibold text-ink">
+                  {locale === "vi" ? "Tiếng Anh · Bản gốc PDF" : "English · Source PDF"}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-ink-muted">
+                {locale === "vi" ? `Trang ${currentPage}/${pageCount}` : `Page ${currentPage}/${pageCount}`}
+              </span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <PdfCanvasViewer
+                key={activeVersion.id}
+                visible={mobileTab === "original"}
+                versionId={activeVersion.id}
+                zoom={zoom}
+                currentPage={currentPage}
+                onPagesLoaded={setPageCount}
+                onPageSelect={setCurrentPage}
+                onAccessError={handleApiAccessError}
+                showThumbnails={showThumbnails}
+                highlight={highlight}
+              />
+            </div>
           </div>
+
+          {/* Center Card: Bilingual Translation with Model Selector & Retranslate */}
           <div
             id="reader-translation-pane"
-            className={`h-full min-h-0 min-w-0 overflow-hidden ${mobileTab === "translation" ? "block" : "hidden"} md:block`}
+            className={`h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
+              mobileTab === "translation" ? "block" : "hidden"
+            } md:block`}
           >
             <TranslationPanel
               key={activeVersion.id}
@@ -650,9 +693,11 @@ export function ReaderWorkspace({
               csrfToken={session.csrf_token}
               currentPage={currentPage}
               pages={extractedPages}
+              models={models}
+              selectedModel={selectedModel}
+              onSelectModel={setSelectedModel}
               onActiveChange={setTranslationActive}
               onBlock={(block) => {
-
                 setHighlight(block);
                 setCurrentPage(block.page_number);
                 setMobileTab("original");
@@ -660,59 +705,115 @@ export function ReaderWorkspace({
               onAccessError={handleApiAccessError}
             />
           </div>
+
+          {/* Right Card (xl+): Inline Chat AI & Citations */}
+          {rightOpen ? (
+            <aside
+              aria-label={t("Trợ lý AI & Trích dẫn")}
+              className="hidden h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs xl:block"
+            >
+              <AssistantPanel
+                versions={detail.versions}
+                activeVersion={activeVersion}
+                progress={progress}
+                citations={citations}
+                extractedPages={extractedPages}
+                verifiedCitation={verifiedCitation}
+                models={models}
+                selectedModel={selectedModel}
+                quota={quota}
+                operations={operations}
+                aiSubmitting={aiSubmitting}
+                aiError={aiError}
+                retryHint={
+                  pendingRetry
+                    ? {
+                        label: pendingRetry.operationType,
+                        idempotencyKey: pendingRetry.idempotencyKey,
+                      }
+                    : null
+                }
+                onSelectModel={setSelectedModel}
+                onSelectVersion={(v) => void handleSelectVersion(v)}
+                onInspectCitation={(c) => void handleInspectCitation(c)}
+                onRefreshProgress={() => void handleRefreshProgress()}
+                onRunTranslate={() =>
+                  void executeAiOperation("translate", "", selectedModel)
+                }
+                onRunQa={(promptText) =>
+                  void executeAiOperation("qa", promptText, selectedModel)
+                }
+                onRetryPending={() => {
+                  if (!pendingRetry) return;
+                  void executeAiOperation(
+                    pendingRetry.operationType,
+                    pendingRetry.prompt,
+                    pendingRetry.model,
+                    pendingRetry.idempotencyKey,
+                  );
+                }}
+                onCancelOperation={(opId) => void handleCancelOperation(opId)}
+                onRefreshQuota={() => void syncQuotaAndOperations()}
+              />
+            </aside>
+          ) : null}
         </main>
-        <Sheet
-          open={rightOpen}
-          side="right"
-          title={t("Trợ lý AI & Trích dẫn")}
-          onClose={() => setRightOpen(false)}
-        >
-          <div className="-m-4 h-[calc(100dvh-64px)]">
-            <AssistantPanel
-              versions={detail.versions}
-              activeVersion={activeVersion}
-              progress={progress}
-              citations={citations}
-              extractedPages={extractedPages}
-              verifiedCitation={verifiedCitation}
-              models={models}
-              selectedModel={selectedModel}
-              quota={quota}
-              operations={operations}
-              aiSubmitting={aiSubmitting}
-              aiError={aiError}
-              retryHint={
-                pendingRetry
-                  ? {
-                      label: pendingRetry.operationType,
-                      idempotencyKey: pendingRetry.idempotencyKey,
-                    }
-                  : null
-              }
-              onSelectModel={setSelectedModel}
-              onSelectVersion={(v) => void handleSelectVersion(v)}
-              onInspectCitation={(c) => void handleInspectCitation(c)}
-              onRefreshProgress={() => void handleRefreshProgress()}
-              onRunTranslate={() =>
-                void executeAiOperation("translate", "", selectedModel)
-              }
-              onRunQa={(promptText) =>
-                void executeAiOperation("qa", promptText, selectedModel)
-              }
-              onRetryPending={() => {
-                if (!pendingRetry) return;
-                void executeAiOperation(
-                  pendingRetry.operationType,
-                  pendingRetry.prompt,
-                  pendingRetry.model,
-                  pendingRetry.idempotencyKey,
-                );
-              }}
-              onCancelOperation={(opId) => void handleCancelOperation(opId)}
-              onRefreshQuota={() => void syncQuotaAndOperations()}
-            />
-          </div>
-        </Sheet>
+
+        {/* Mobile/Tablet (<xl) Drawer for Chat AI */}
+        <div className="xl:hidden">
+          <Sheet
+            open={rightOpen}
+            side="right"
+            title={t("Trợ lý AI & Trích dẫn")}
+            onClose={() => setRightOpen(false)}
+          >
+            <div className="-m-4 h-[calc(100dvh-64px)]">
+              <AssistantPanel
+                versions={detail.versions}
+                activeVersion={activeVersion}
+                progress={progress}
+                citations={citations}
+                extractedPages={extractedPages}
+                verifiedCitation={verifiedCitation}
+                models={models}
+                selectedModel={selectedModel}
+                quota={quota}
+                operations={operations}
+                aiSubmitting={aiSubmitting}
+                aiError={aiError}
+                retryHint={
+                  pendingRetry
+                    ? {
+                        label: pendingRetry.operationType,
+                        idempotencyKey: pendingRetry.idempotencyKey,
+                      }
+                    : null
+                }
+                onSelectModel={setSelectedModel}
+                onSelectVersion={(v) => void handleSelectVersion(v)}
+                onInspectCitation={(c) => void handleInspectCitation(c)}
+                onRefreshProgress={() => void handleRefreshProgress()}
+                onRunTranslate={() =>
+                  void executeAiOperation("translate", "", selectedModel)
+                }
+                onRunQa={(promptText) =>
+                  void executeAiOperation("qa", promptText, selectedModel)
+                }
+                onRetryPending={() => {
+                  if (!pendingRetry) return;
+                  void executeAiOperation(
+                    pendingRetry.operationType,
+                    pendingRetry.prompt,
+                    pendingRetry.model,
+                    pendingRetry.idempotencyKey,
+                  );
+                }}
+                onCancelOperation={(opId) => void handleCancelOperation(opId)}
+                onRefreshQuota={() => void syncQuotaAndOperations()}
+              />
+            </div>
+          </Sheet>
+        </div>
       </div>
 
       <Toast message={toast} onClose={() => setToast("")} />

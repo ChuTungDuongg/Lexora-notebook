@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOut, UserRound } from "lucide-react";
+import { BarChart3, Clock, Library, LogOut, SlidersHorizontal, UserRound } from "lucide-react";
 import {
   Avatar,
   DropdownMenu,
@@ -57,32 +57,34 @@ export function UserTopBar({
           {onSection ? (
             <nav
               aria-label={locale === "vi" ? "Điều hướng chính" : "Primary navigation"}
-              className="hidden items-center gap-1 sm:flex"
+              className="hidden items-center gap-1 md:flex"
             >
-              <button
-                type="button"
-                onClick={() => onSection("library")}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                  section !== "account"
-                    ? "bg-primary-soft text-primary"
-                    : "text-ink-muted hover:bg-canvas hover:text-ink",
-                )}
-              >
-                {locale === "vi" ? "Thư viện" : "Library"}
-              </button>
-              <button
-                type="button"
-                onClick={() => onSection("account")}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                  section === "account"
-                    ? "bg-primary-soft text-primary"
-                    : "text-ink-muted hover:bg-canvas hover:text-ink",
-                )}
-              >
-                {locale === "vi" ? "Hạn mức & Sổ token" : "Quota & Ledger"}
-              </button>
+              {(
+                [
+                  { id: "library", label: locale === "vi" ? "Thư viện" : "Library", Icon: Library },
+                  { id: "recent", label: locale === "vi" ? "Đọc gần đây" : "Recent", Icon: Clock },
+                  { id: "stats", label: locale === "vi" ? "Thống kê cá nhân" : "Personal Stats", Icon: BarChart3 },
+                  { id: "ai-settings", label: locale === "vi" ? "Cài đặt AI" : "AI Behaviour", Icon: SlidersHorizontal },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = (section ?? "library") === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSection(id)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                      active
+                        ? "bg-primary-soft text-primary"
+                        : "text-ink-muted hover:bg-canvas hover:text-ink",
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </nav>
           ) : null}
         </div>

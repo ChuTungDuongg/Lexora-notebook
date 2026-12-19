@@ -4,7 +4,7 @@ import { workspaceText } from "@/lib/workspace-copy";
 import { useLocale } from "@/lib/i18n";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Languages, Pause, Play, Square, ChevronDown } from "lucide-react";
+import { Languages, Pause, Play, RotateCw, Square, ChevronDown } from "lucide-react";
 import { Badge, Button, Dialog, LoadingState } from "@/components/ui";
 import {
   ApiError,
@@ -44,6 +44,9 @@ export function TranslationPanel({
   csrfToken,
   currentPage,
   pages,
+  models,
+  selectedModel,
+  onSelectModel,
   onBlock,
   onActiveChange,
   onAccessError,
@@ -52,6 +55,9 @@ export function TranslationPanel({
   csrfToken: string;
   currentPage: number;
   pages: ExtractedPageItem[];
+  models?: { name: string; enabled: boolean }[];
+  selectedModel?: string;
+  onSelectModel?: (model: string) => void;
   onBlock: (block: TranslationBlock) => void;
   onActiveChange: (active:boolean)=>void;
   onAccessError: (e: ApiError) => void;
@@ -184,22 +190,71 @@ export function TranslationPanel({
   return (
     <section
       aria-label={t("Bản dịch đã lưu")}
-      className="flex h-full min-h-0 flex-col border-l border-border bg-surface"
+      className="flex h-full min-h-0 flex-col bg-surface"
       data-testid="persistent-translation-panel"
     >
-      <div className="shrink-0 space-y-2 border-b border-border px-5 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <Languages size={17} className="text-primary" aria-hidden />
-            {t("Bản dịch song ngữ")}
-          </h2>
-          <Badge>
-            {job?.is_simulated
-              ? (locale === "vi" ? "Mô phỏng · chưa dịch thật" : "Mock · not a real translation")
-              : job
-                ? t("Provider thật")
-                : t("Chưa dịch")}
-          </Badge>
+      <div className="shrink-0 space-y-2.5 border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-6 items-center rounded-md bg-primary-soft px-2 font-mono text-[11px] font-bold text-primary">
+              VI
+            </span>
+            <h2 className="text-sm font-semibold text-ink">
+              {locale === "vi" ? "Tiếng Việt" : "Vietnamese"}
+            </h2>
+            <Badge>
+              {job?.is_simulated
+                ? locale === "vi"
+                  ? "Mô phỏng"
+                  : "Mock"
+                : job
+                  ? t("Provider thật")
+                  : t("Chưa dịch")}
+            </Badge>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {models && models.length > 0 && onSelectModel ? (
+              <select
+                aria-label={locale === "vi" ? "Chọn mô hình dịch" : "Select translation model"}
+                value={selectedModel ?? models[0]?.name ?? ""}
+                onChange={(e) => onSelectModel(e.target.value)}
+                className="h-8 max-w-[150px] rounded-lg border border-border bg-canvas px-2 text-xs font-medium text-ink outline-none transition-colors focus:border-primary"
+              >
+                {models.map((m) => (
+                  <option key={m.name} value={m.name} disabled={!m.enabled}>
+                    {m.name}
+                    {!m.enabled ? (locale === "vi" ? " (Khóa)" : " (Locked)") : ""}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <Button
+              disabled={
+                busy ||
+                (scope === "selection" && !selected.length) ||
+                (!!job && !TERMINAL.includes(job.status))
+              }
+              onClick={() => void prepare()}
+              variant={data?.blocks.length ? "secondary" : "primary"}
+              className="!min-h-8 !rounded-lg !px-2.5 !text-xs"
+            >
+              {data?.blocks.length ? (
+                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Languages className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>
+                {data?.blocks.length
+                  ? locale === "vi"
+                    ? "Dịch lại"
+                    : "Retranslate"
+                  : locale === "vi"
+                    ? "Dịch PDF"
+                    : "Translate"}
+              </span>
+            </Button>
+          </div>
         </div>
         <details open={!job || !data?.blocks.length} className="text-xs">
           <summary className="flex cursor-pointer list-none items-center gap-1 py-1 text-ink-muted hover:text-primary">
