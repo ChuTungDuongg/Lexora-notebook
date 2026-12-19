@@ -19,7 +19,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { cn, formatTimestamp } from "@/lib/utils";
-import { type OpsData, cell, copy, label, OpsTable } from "./OpsPresentation";
+import { type OpsData, cell, copy, label } from "./OpsPresentation";
 
 export type FinOpsTabId =
   | "finops"
@@ -926,10 +926,88 @@ export function FinOpsWorkspace({
               </div>
 
               <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-                <div className="border-b border-border px-5 py-3 text-sm font-semibold text-ink">
-                  {vi ? "Bảng dữ liệu phân rã chi tiết" : "Detailed breakdown table"}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                      {vi ? "Cơ cấu token theo Mô hình × Gói" : "Token structure by Model × Plan"}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      {vi
+                        ? "Tóm gọn tỷ trọng trừ gói, trợ giá Free và đang giữ — không còn cuộn ngang 14 cột."
+                        : "Compact breakdown of plan-charged, Free subsidy, and held tokens."}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 text-[11px] text-ink-secondary">
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" />{vi ? "Trừ gói" : "Plan"}</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500" />{vi ? "Hỗ trợ" : "Subsidy"}</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500" />{vi ? "Đang giữ" : "Held"}</span>
+                  </div>
                 </div>
-                <OpsTable rows={breakdown} />
+                {breakdown.length === 0 ? (
+                  <p className="p-6 text-center text-xs text-ink-muted">
+                    {vi ? "Chưa có dữ liệu phân rã." : "No breakdown data."}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {breakdown.map((row, idx) => {
+                      const mdl = String(row.model_id ?? "Lexora AI");
+                      const plan = String(row.plan_code ?? "free").toUpperCase();
+                      const charged = num(row.user_charged_tokens);
+                      const sub = num(row.subsidized_tokens);
+                      const held = num(row.held_tokens);
+                      const calls = num(row.operation_count ?? row.call_count);
+                      const tot = Math.max(1, charged + sub + held);
+                      return (
+                        <div
+                          key={`${mdl}-${plan}-${idx}`}
+                          className="grid items-center gap-4 px-5 py-3.5 text-xs md:grid-cols-[200px_1fr_140px_90px]"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-semibold text-ink">{mdl}</span>
+                            <Badge>{plan}</Badge>
+                          </div>
+                          <div className="space-y-1.5">
+                            <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-surface-muted">
+                              {charged > 0 ? (
+                                <div
+                                  className="h-full rounded-full bg-primary"
+                                  style={{ width: `${(charged / tot) * 100}%` }}
+                                  title={`Trừ gói: ${fmt(charged)}`}
+                                />
+                              ) : null}
+                              {sub > 0 ? (
+                                <div
+                                  className="h-full rounded-full bg-emerald-500"
+                                  style={{ width: `${(sub / tot) * 100}%` }}
+                                  title={`Hỗ trợ: ${fmt(sub)}`}
+                                />
+                              ) : null}
+                              {held > 0 ? (
+                                <div
+                                  className="h-full rounded-full bg-amber-500"
+                                  style={{ width: `${(held / tot) * 100}%` }}
+                                  title={`Đang giữ: ${fmt(held)}`}
+                                />
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap gap-3 font-mono text-[10.5px] text-ink-muted">
+                              <span>{vi ? "Gói" : "Plan"}: {fmt(charged)}</span>
+                              {sub > 0 ? <span className="text-emerald-600">{vi ? "Hỗ trợ" : "Sub"}: {fmt(sub)}</span> : null}
+                              {held > 0 ? <span className="text-amber-600">{vi ? "Giữ" : "Held"}: {fmt(held)}</span> : null}
+                            </div>
+                          </div>
+                          <div className="text-right font-mono font-semibold text-ink">
+                            {fmt(charged + sub + held)} token
+                          </div>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="font-mono text-ink-secondary">{calls} {vi ? "lượt" : "ops"}</span>
+                            <Badge tone="muted">{row.is_simulated ? "Mock" : "Real"}</Badge>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           ) : null}
