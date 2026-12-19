@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AccountQuotaPanel } from "./AccountQuotaPanel";
 import { AiBehaviourPanel, PersonalStatsPanel, RecentReadingPanel } from "./UserTabsPanels";
 import { DonutQuotaCard, SegmentedBarCard } from "../admin/OpsCharts";
@@ -10,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChevronRight,
+  FileSearch,
   FolderPlus,
   LayoutGrid,
   List,
@@ -34,12 +36,14 @@ import {
   AuthMeResponse,
   DocumentItem,
   NotebookItem,
+  RetrievalHit,
   UploadDocumentResponse,
   UploadUsageSummary,
   UserQuotaResponse,
   UserWorkspaceResponse,
   apiFetch,
   createNotebook,
+  fetchDocumentDetail,
   fetchNotebookDocuments,
   fetchNotebooks,
   fetchUploadUsage,
@@ -49,6 +53,10 @@ import {
   renameNotebook,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
+import {
+  clearPendingRetrievalTarget,
+  setPendingRetrievalTarget,
+} from "@/lib/retrieval-handoff";
 import { cn, formatBytes } from "@/lib/utils";
 import { DocumentInfoPanel } from "./DocumentInfoPanel";
 import { DocumentList } from "./DocumentList";
@@ -57,6 +65,7 @@ import { UserTopBar } from "./UserTopBar";
 import { NotebookFolder } from "./NotebookFolder";
 import { ReleaseCheck } from "./ReleaseCheck";
 import { UploadPdfDialog } from "./UploadPdfDialog";
+import { RetrievalSearchPanel } from "./reader/RetrievalSearchPanel";
 
 type SortKey = "updated_desc" | "title_asc" | "docs_desc";
 
@@ -68,6 +77,7 @@ export function UserWorkspace({
   logout: () => Promise<void>;
 }) {
   const { locale } = useLocale();
+  const router = useRouter();
   const t = (text: string) => workspaceText(locale, text);
   const [section, setSection] = useState<UserNavSection>("library");
   const [workspaceData, setWorkspaceData] =
@@ -89,6 +99,9 @@ export function UserWorkspace({
   const [toast, setToast] = useState("");
 
   const [search, setSearch] = useState("");
+  const [searchMode, setSearchMode] = useState<"filename" | "content">(
+    "filename",
+  );
   const [sortBy, setSortBy] = useState<SortKey>("updated_desc");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [infoOpen, setInfoOpen] = useState(false);
@@ -131,6 +144,7 @@ export function UserWorkspace({
 
   const clearAccountState = useCallback(() => {
     abortRef.current?.abort();
+    clearPendingRetrievalTarget();
     setWorkspaceData(null);
     setNotebooks([]);
     setAllDocuments([]);
@@ -142,6 +156,7 @@ export function UserWorkspace({
     setQuota(null);
     setUsageHistory([]);
     setSearch("");
+    setSearchMode("filename");
   }, []);
 
   const loadLibrary = useCallback(async () => {
@@ -499,6 +514,39 @@ export function UserWorkspace({
     }
   }
 
+  const handleOpenRetrievalHit = useCallback(
+    async (hit: RetrievalHit) => {
+      try {
+        let targetNotebookId =
+          hit.notebook_id ??
+          allDocuments.find((d) => d.id === hit.document_id)?.notebook_id ??
+          notebookDocs.find((d) => d.id === hit.document_id)?.notebook_id;
+        if (!targetNotebookId) {
+          const detail = await fetchDocumentDetail(hit.document_id);
+          targetNotebookId = detail.document.notebook_id;
+        }
+        setPendingRetrievalTarget(session.user.id, hit.document_id, hit);
+        router.push(
+          `/app/notebooks/${encodeURIComponent(targetNotebookId)}/documents/${encodeURIComponent(hit.document_id)}`,
+        );
+      } catch (err: unknown) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearAccountState();
+          window.location.replace("/login?reason=session_revoked");
+          return;
+        }
+        setToast(
+          err instanceof Error
+            ? err.message
+            : locale === "vi"
+              ? "Không thể mở tài liệu nguồn."
+              : "Unable to open source document.",
+        );
+      }
+    },
+    [allDocuments, notebookDocs, session.user.id, router, clearAccountState, locale],
+  );
+
   const openNotebook = useCallback((notebookId: string) => {
     setSection("library");
     setActiveNotebookId(notebookId);
@@ -795,29 +843,83 @@ export function UserWorkspace({
                 })() : null}
 
                 {/* Search, Sort & Grid/List Toolbar */}
+                <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-3 shadow-xs">
-                  <div className="relative min-w-[180px] flex-1">
-                    <Search
-                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      aria-label={
-                        locale === "vi"
-                          ? "Tìm trong thư viện"
-                          : "Search library"
-                      }
-                      placeholder={
-                        locale === "vi"
-                          ? "Tìm notebook hoặc tên tài liệu…"
-                          : "Search notebooks or documents…"
-                      }
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      className="h-10 w-full rounded-xl border border-border bg-surface-muted pl-9 pr-3 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:bg-surface focus:outline-none"
-                    />
+                  <div
+                    role="group"
+                    aria-label={
+                      locale === "vi"
+                        ? "Chế độ tìm kiếm thư viện"
+                        : "Library search mode"
+                    }
+                    className="inline-flex shrink-0 rounded-xl border border-border bg-surface-muted p-0.5 text-xs"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={searchMode === "filename"}
+                      data-testid="library-search-mode-filename"
+                      onClick={() => setSearchMode("filename")}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors",
+                        searchMode === "filename"
+                          ? "bg-surface text-primary shadow-xs"
+                          : "text-ink-muted hover:text-ink",
+                      )}
+                    >
+                      <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{t("Tìm tên tệp")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={searchMode === "content"}
+                      data-testid="library-search-mode-content"
+                      onClick={() => setSearchMode("content")}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors",
+                        searchMode === "content"
+                          ? "bg-surface text-primary shadow-xs"
+                          : "text-ink-muted hover:text-ink",
+                      )}
+                    >
+                      <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{t("Tìm nội dung PDF")}</span>
+                    </button>
                   </div>
+
+                  {searchMode === "filename" ? (
+                    <div className="relative min-w-[180px] flex-1">
+                      <Search
+                        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        aria-label={
+                          locale === "vi"
+                            ? "Lọc theo tên notebook hoặc tên tệp"
+                            : "Filter by notebook or filename"
+                        }
+                        placeholder={
+                          locale === "vi"
+                            ? "Lọc tên notebook hoặc tên tệp…"
+                            : "Filter notebook or filename…"
+                        }
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        className="h-10 w-full rounded-xl border border-border bg-surface-muted pl-9 pr-3 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:bg-surface focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <p className="min-w-[180px] flex-1 text-xs text-ink-muted">
+                      {activeNotebook
+                        ? locale === "vi"
+                          ? `Tìm trực tiếp trong nội dung PDF của notebook “${activeNotebook.title}”.`
+                          : `Search directly inside PDF text in notebook “${activeNotebook.title}”.`
+                        : locale === "vi"
+                          ? "Tìm trực tiếp trong nội dung PDF thuộc thư viện cá nhân của bạn."
+                          : "Search directly inside PDF text across your personal library."}
+                    </p>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2">
                     <select
@@ -905,6 +1007,28 @@ export function UserWorkspace({
                       </button>
                     </div>
                   </div>
+                </div>
+
+                {searchMode === "content" ? (
+                  <RetrievalSearchPanel
+                    key={`${session.user.id}:${activeNotebookId ?? "library"}`}
+                    userId={session.user.id}
+                    csrfToken={session.csrf_token}
+                    notebookId={activeNotebookId}
+                    defaultScope={activeNotebookId ? "notebook" : "library"}
+                    allowedScopes={
+                      activeNotebookId ? ["notebook", "library"] : ["library"]
+                    }
+                    autoFocus
+                    compact
+                    onOpenResolvedHit={handleOpenRetrievalHit}
+                    onUnauthorized={() => {
+                      clearAccountState();
+                      window.location.replace("/login?reason=session_revoked");
+                    }}
+                    onClose={() => setSearchMode("filename")}
+                  />
+                ) : null}
                 </div>
 
                 {/* Active Notebook Document List OR Folder Grid */}

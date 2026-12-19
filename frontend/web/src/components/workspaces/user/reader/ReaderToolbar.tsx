@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
+  FileSearch,
   Layers,
   Link2,
   Maximize2,
@@ -46,10 +48,16 @@ export function ReaderToolbar({
   setShowThumbnails,
   isFullscreen,
   toggleFullscreen,
+  searchOpen,
+  onToggleSearch,
+  visionRegionCount = 0,
+  visionOpen = false,
+  onToggleVision,
   rightOpen,
   setRightOpen,
   mobileTab,
   setMobileTab,
+  onNavigatePage,
 }: {
   detail: DocumentDetailResponse;
   activeVersion: DocumentVersionItem;
@@ -60,6 +68,11 @@ export function ReaderToolbar({
   setSyncScroll?: Dispatch<SetStateAction<boolean>>;
   showThumbnails: boolean;
   isFullscreen: boolean;
+  searchOpen: boolean;
+  onToggleSearch: () => void;
+  visionRegionCount?: number;
+  visionOpen?: boolean;
+  onToggleVision?: () => void;
   rightOpen: boolean;
   mobileTab: string;
   setCurrentPage: Dispatch<SetStateAction<number>>;
@@ -68,12 +81,18 @@ export function ReaderToolbar({
   setRightOpen: Dispatch<SetStateAction<boolean>>;
   setMobileTab: Dispatch<SetStateAction<string>>;
   toggleFullscreen: () => void;
+  onNavigatePage?: (page: number) => void;
 }) {
   const { locale } = useLocale();
   const t = (text: string) => workspaceText(locale, text);
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(pageCount, nextPage));
+    if (onNavigatePage) onNavigatePage(clamped);
+    else setCurrentPage(clamped);
+  };
 
   return (
-    <header className="lx-reader-toolbar mx-3 mt-3 flex min-h-14 shrink-0 items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3.5 shadow-xs">
+    <header className="lx-reader-toolbar mx-3 mt-3 flex min-h-14 shrink-0 items-center justify-between gap-1.5 rounded-2xl border border-border bg-surface px-2.5 shadow-xs sm:gap-2 sm:px-3.5">
       {/* Left: Back + Mini Cover + Title */}
       <div className="hidden min-w-0 items-center gap-3 md:flex">
         <Link
@@ -162,26 +181,26 @@ export function ReaderToolbar({
       </div>
 
       {/* Center: Page, Zoom & Sync Scroll Switch */}
-      <div className="flex shrink-0 items-center gap-2">
-        <div className="flex items-center gap-1 rounded-xl border border-border bg-canvas/60 px-1.5 py-1 text-xs">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-0.5 rounded-xl border border-border bg-canvas/60 px-1 py-0.5 text-xs sm:gap-1 sm:px-1.5 sm:py-1">
           <button
             type="button"
             disabled={currentPage <= 1}
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            onClick={() => goToPage(currentPage - 1)}
             aria-label={t("Trang trước")}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-secondary hover:bg-surface disabled:opacity-40"
+            className="inline-flex h-6 w-5 items-center justify-center rounded-md text-ink-secondary hover:bg-surface disabled:opacity-40 sm:w-6"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          <span className="px-1.5 font-mono text-[11px] font-medium text-ink">
-            {currentPage} / {pageCount}
+          <span className="px-1 font-mono text-[10.5px] font-medium text-ink sm:px-1.5 sm:text-[11px]">
+            {currentPage}/{pageCount}
           </span>
           <button
             type="button"
             disabled={currentPage >= pageCount}
-            onClick={() => setCurrentPage((p) => Math.min(pageCount, p + 1))}
+            onClick={() => goToPage(currentPage + 1)}
             aria-label={t("Trang sau")}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-secondary hover:bg-surface disabled:opacity-40"
+            className="inline-flex h-6 w-5 items-center justify-center rounded-md text-ink-secondary hover:bg-surface disabled:opacity-40 sm:w-6"
           >
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -215,6 +234,7 @@ export function ReaderToolbar({
           <button
             type="button"
             role="switch"
+            data-testid="reader-sync-scroll-toggle"
             aria-checked={!!syncScroll}
             onClick={() => setSyncScroll((v) => !v)}
             className="hidden items-center gap-2 rounded-xl border border-border bg-canvas/60 px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:text-ink lg:inline-flex"
@@ -238,8 +258,48 @@ export function ReaderToolbar({
         ) : null}
       </div>
 
-      {/* Right: Chat AI Toggle + Quick Download/Fullscreen + Menu */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      {/* Right: Search PDF + Chat AI Toggle + Quick Download/Fullscreen + Menu */}
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        <button
+          type="button"
+          data-testid="reader-search-toggle"
+          aria-label={t("Tìm trong PDF")}
+          aria-expanded={searchOpen}
+          onClick={onToggleSearch}
+          className={cn(
+            "inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors sm:min-h-9 sm:w-auto sm:px-2.5",
+            searchOpen
+              ? "border-primary bg-primary text-on-primary shadow-xs"
+              : "border-border bg-surface text-ink-secondary hover:border-primary/40 hover:bg-primary-soft hover:text-primary",
+          )}
+        >
+          <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">{t("Tìm trong PDF")}</span>
+        </button>
+
+        {visionRegionCount > 0 && onToggleVision ? (
+          <button
+            type="button"
+            data-testid="reader-vision-toggle"
+            aria-label={
+              locale === "vi"
+                ? `Mở Luna Vision (${visionRegionCount} vùng)`
+                : `Open Luna Vision (${visionRegionCount} regions)`
+            }
+            aria-expanded={visionOpen}
+            onClick={onToggleVision}
+            className={cn(
+              "hidden min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors sm:inline-flex",
+              visionOpen
+                ? "border-amber-500 bg-amber-500 text-white shadow-xs"
+                : "border-amber-500/45 bg-warning-bg text-warning hover:border-amber-500",
+            )}
+          >
+            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Vision ({visionRegionCount})</span>
+          </button>
+        ) : null}
+
         <button
           type="button"
           data-testid="reader-ai-toggle"
@@ -247,7 +307,7 @@ export function ReaderToolbar({
           aria-expanded={rightOpen}
           onClick={() => setRightOpen(!rightOpen)}
           className={cn(
-            "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
+            "inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors sm:min-h-9 sm:w-auto sm:px-3",
             rightOpen
               ? "border-primary bg-primary text-on-primary shadow-xs"
               : "border-border bg-surface text-primary hover:border-primary/40 hover:bg-primary-soft",
@@ -289,7 +349,7 @@ export function ReaderToolbar({
           <DropdownMenuTrigger asChild>
             <button
               aria-label={t("Công cụ PDF và trợ lý")}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-ink-secondary hover:bg-canvas"
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-ink-secondary hover:bg-canvas sm:h-9 sm:w-9"
             >
               <MoreHorizontal size={18} aria-hidden />
             </button>
@@ -301,6 +361,30 @@ export function ReaderToolbar({
                 ? t("Ẩn trang thu nhỏ")
                 : t("Hiện trang thu nhỏ")}
             </DropdownMenuItem>
+            {setSyncScroll ? (
+              <DropdownMenuItem onSelect={() => setSyncScroll((v) => !v)}>
+                <Link2 size={15} aria-hidden />
+                {syncScroll
+                  ? locale === "vi"
+                    ? "Tắt cuộn đồng bộ"
+                    : "Disable sync scroll"
+                  : locale === "vi"
+                    ? "Bật cuộn đồng bộ"
+                    : "Enable sync scroll"}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onSelect={onToggleSearch}>
+              <FileSearch size={15} aria-hidden />
+              {t("Tìm trong PDF")}
+            </DropdownMenuItem>
+            {visionRegionCount > 0 && onToggleVision ? (
+              <DropdownMenuItem onSelect={onToggleVision}>
+                <Eye size={15} aria-hidden />
+                {locale === "vi"
+                  ? `Luna Vision (${visionRegionCount} vùng)`
+                  : `Luna Vision (${visionRegionCount} regions)`}
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem asChild>
               <a
                 href={documentVersionContentUrl(activeVersion.id, true)}

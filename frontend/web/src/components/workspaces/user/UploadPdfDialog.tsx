@@ -20,10 +20,18 @@ import {
   UploadUsageSummary,
   UserQuotaResponse,
   TranslationEstimate,
-  apiFetch,
+  estimateUploadTranslation,
   uploadNotebookPdf,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
+import {
+  MAX_CUSTOM_CONTEXT_LENGTH,
+  TRANSLATION_CONTEXT_PRESETS,
+  TranslationContextPreset,
+  formatContextLabel,
+  formatFallbackNotice,
+  validateContextInput,
+} from "@/lib/translation-context";
 import { cn, formatBytes } from "@/lib/utils";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB client preview cap (re-checked server-side)
@@ -81,10 +89,25 @@ export function UploadPdfDialog({
   const [abortedNotice, setAbortedNotice] = useState("");
   const [autoTranslate, setAutoTranslate] = useState(false);
   const [rememberChoice, setRememberChoice] = useState(false);
+  const [contextPreset, setContextPreset] =
+    useState<TranslationContextPreset>("general");
+  const [customContext, setCustomContext] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [estimate, setEstimate] = useState<TranslationEstimate | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [estimateError, setEstimateError] = useState("");
+  const [reconfirmNotice, setReconfirmNotice] = useState("");
+  const [estimateRevision, setEstimateRevision] = useState(0);
+
+  const customValidation =
+    contextPreset === "custom"
+      ? validateContextInput(customContext, locale)
+      : { valid: true, value: contextPreset, error: "" };
+  const resolvedContext =
+    contextPreset === "custom" ? customValidation.value : contextPreset;
+  const contextValid =
+    contextPreset !== "custom" || customValidation.valid;
+
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
@@ -99,42 +122,67 @@ export function UploadPdfDialog({
     }, 0);
     return () => clearTimeout(timer);
   }, [userId]);
+
   useEffect(() => {
-    if (!open || !autoTranslate || !selectedFile) return;
+    if (!open || !autoTranslate || !selectedFile || !contextValid) {
+      const clearTimer = setTimeout(() => {
+        setEstimate(null);
+        setEstimating(false);
+        setConfirmed(false);
+        if (!open || !autoTranslate || !selectedFile) {
+          setEstimateError("");
+        }
+      }, 0);
+      return () => clearTimeout(clearTimer);
+    }
     const controller = new AbortController();
+    const delay = contextPreset === "custom" ? 300 : 0;
+
     const timer = setTimeout(() => {
       setEstimating(true);
       setEstimate(null);
       setEstimateError("");
       setConfirmed(false);
-      const form = new FormData();
-      form.append("file", selectedFile, selectedFile.name);
-      apiFetch<TranslationEstimate>("/api/translation-estimate", {
-        method: "POST",
-        body: form,
+      estimateUploadTranslation(selectedFile, resolvedContext, {
         csrfToken,
         signal: controller.signal,
       })
         .then((res) => {
-          if (!controller.signal.aborted) setEstimate(res);
+          if (!controller.signal.aborted) {
+            setEstimate(res);
+          }
         })
         .catch((err) => {
-          if (!controller.signal.aborted)
+          if (!controller.signal.aborted) {
             setEstimateError(
               err instanceof Error
                 ? err.message
-                : "Không thể dự toán bản dịch.",
+                : locale === "vi"
+                  ? "Không thể dự toán bản dịch."
+                  : "Unable to estimate translation.",
             );
+          }
         })
         .finally(() => {
           if (!controller.signal.aborted) setEstimating(false);
         });
-    }, 0);
+    }, delay);
+
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [open, autoTranslate, selectedFile, csrfToken]);
+  }, [
+    open,
+    autoTranslate,
+    selectedFile,
+    contextPreset,
+    resolvedContext,
+    contextValid,
+    csrfToken,
+    estimateRevision,
+    locale,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -159,6 +207,10 @@ export function UploadPdfDialog({
     setSelectedFile(null);
     setConfirmed(false);
     setEstimate(null);
+    setEstimateError("");
+    setReconfirmNotice("");
+    setContextPreset("general");
+    setCustomContext("");
     setCustomTitle("");
     setErrorMsg("");
     setErrorCode("");
@@ -221,6 +273,9 @@ export function UploadPdfDialog({
 
     setSelectedFile(file);
     setCustomTitle(file.name.replace(/\.pdf$/i, ""));
+    setEstimate(null);
+    setConfirmed(false);
+    setReconfirmNotice("");
     setIdempotencyKey(generateOperationKey());
   };
 
@@ -236,7 +291,8 @@ export function UploadPdfDialog({
     if (
       !selectedFile ||
       !targetNotebookId ||
-      (autoTranslate && (!confirmed || !estimate?.available))
+      (autoTranslate &&
+        (!contextValid || !confirmed || !estimate?.available || estimating))
     )
       return;
     const opKey = reuseExistingKey ? idempotencyKey : idempotencyKey;
@@ -247,12 +303,15 @@ export function UploadPdfDialog({
     setErrorMsg("");
     setErrorCode("");
     setAbortedNotice("");
+    setReconfirmNotice("");
     setCanRetry(false);
 
     try {
       const result = await uploadNotebookPdf(targetNotebookId, selectedFile, {
         title: customTitle.trim() || undefined,
         autoTranslate,
+        translationContext: autoTranslate ? resolvedContext : undefined,
+        translationEstimateId: autoTranslate ? (estimate?.estimate_id ?? null) : null,
         translationConfirmed: confirmed,
         idempotencyKey: opKey,
         csrfToken,
@@ -277,9 +336,30 @@ export function UploadPdfDialog({
         setCanRetry(true);
       } else if (err instanceof ApiError) {
         setErrorCode(err.code);
-        setErrorMsg(err.message);
-        // Allow retry with same Idempotency-Key for transient/network/5xx errors; not for corrupted/unsupported files.
-        setCanRetry(err.status >= 500 || err.code === "request_failed");
+        if (err.code === "ESTIMATE_RECONFIRMATION_REQUIRED") {
+          setConfirmed(false);
+          setEstimate(null);
+          setIdempotencyKey(generateOperationKey());
+          setReconfirmNotice(
+            locale === "vi"
+              ? "Dự toán dịch đã thay đổi hoặc hết hiệu lực. Hệ thống đang tính lại dự toán mới — vui lòng kiểm tra và xác nhận lại trước khi tải lên."
+              : "The translation estimate changed or expired. Fetching a fresh estimate — please review and confirm again before uploading.",
+          );
+          setEstimateRevision((v) => v + 1);
+          setCanRetry(false);
+        } else if (
+          err.code === "IDEMPOTENCY_CONFLICT" ||
+          err.code === "TRANSLATION_CONSENT_REQUIRED"
+        ) {
+          setConfirmed(false);
+          setIdempotencyKey(generateOperationKey());
+          setErrorMsg(err.message);
+          setCanRetry(false);
+        } else {
+          setErrorMsg(err.message);
+          // Allow retry with same Idempotency-Key for transient/network/5xx errors; not for corrupted/unsupported files.
+          setCanRetry(err.status >= 500 || err.code === "request_failed");
+        }
       } else {
         setErrorCode("NETWORK_ERROR");
         setErrorMsg(
@@ -356,8 +436,8 @@ export function UploadPdfDialog({
             ) : null}
             <p className="text-[11px] text-ink-muted">
               {locale === "vi"
-                ? "Chỉ lưu để đọc không trừ token AI. Tự động dịch chỉ chạy sau khi bạn xem dự toán và xác nhận."
-                : "Reading-only uploads never use AI tokens. Auto-translation requires your estimate review and consent."}
+                ? "Chỉ lưu để đọc mở PDF ngay, không trừ token AI và không tự gửi ảnh lên Vision. Tự động dịch hoặc xử lý Vision (OCR ảnh, đọc bảng, phân tích hình) chỉ chạy sau khi bạn xem dự toán riêng và xác nhận."
+                : "Save for reading opens the PDF immediately without consuming AI tokens or sending page images to Vision. Auto-translation and Vision (OCR, table, figure) only run after separate estimate review and confirmation."}
             </p>
             {quotaExhausted || tokenExhausted ? (
               <p className="rounded-lg border border-warning/35 bg-warning-bg px-2.5 py-2 text-[11px] text-warning">
@@ -420,11 +500,94 @@ export function UploadPdfDialog({
             </span>
           </label>
           {autoTranslate ? (
-            <div className="space-y-2 border-t border-border pt-3 text-xs">
-              <p>
-                {t("Anh → Việt · Toàn bộ PDF · Ngữ cảnh tổng quát · Lexora AI")}
+            <div className="space-y-2.5 border-t border-border pt-3 text-xs">
+              <div className="space-y-1.5">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-ink">
+                    {t("Ngữ cảnh dịch")}
+                  </span>
+                  <select
+                    aria-label={t("Ngữ cảnh dịch")}
+                    data-testid="upload-translation-context"
+                    value={contextPreset}
+                    onChange={(e) => {
+                      setContextPreset(
+                        e.target.value as TranslationContextPreset,
+                      );
+                      setConfirmed(false);
+                      setEstimate(null);
+                      setReconfirmNotice("");
+                      setIdempotencyKey(generateOperationKey());
+                    }}
+                    className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-ink focus:border-primary focus:outline-none"
+                  >
+                    {TRANSLATION_CONTEXT_PRESETS.map((preset) => (
+                      <option key={preset.value} value={preset.value}>
+                        {locale === "vi" ? preset.vi : preset.en}
+                      </option>
+                    ))}
+                    <option value="custom">{t("Ngành khác…")}</option>
+                  </select>
+                </label>
+
+                {contextPreset === "custom" ? (
+                  <div className="space-y-1">
+                    <input
+                      type="text"
+                      maxLength={MAX_CUSTOM_CONTEXT_LENGTH}
+                      aria-label={t("Nhập tên ngành (tối đa 80 ký tự)")}
+                      data-testid="upload-custom-context-input"
+                      placeholder={
+                        locale === "vi"
+                          ? "Ví dụ: Khảo cổ học, Y sinh, Luật tài chính…"
+                          : "e.g. Archaeology, Biomedical, Financial law…"
+                      }
+                      value={customContext}
+                      onChange={(e) => {
+                        setCustomContext(e.target.value);
+                        setConfirmed(false);
+                        setEstimate(null);
+                        setReconfirmNotice("");
+                        setIdempotencyKey(generateOperationKey());
+                      }}
+                      className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                      <span>
+                        {!customValidation.valid
+                          ? customValidation.error
+                          : locale === "vi"
+                            ? "Đổi ngành chỉ cập nhật dự toán, không tự động dịch."
+                            : "Changing domain only updates the estimate."}
+                      </span>
+                      <span className="font-mono">
+                        {customContext.length}/{MAX_CUSTOM_CONTEXT_LENGTH}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <p className="text-ink-secondary">
+                {locale === "vi"
+                  ? `Anh → Việt · Toàn bộ PDF · Ngữ cảnh: ${formatContextLabel(resolvedContext, locale)} · Lexora AI`
+                  : `English → Vietnamese · Full PDF · Context: ${formatContextLabel(resolvedContext, locale)} · Lexora AI`}
               </p>
-              {estimating ? (
+
+              {reconfirmNotice ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-warning/35 bg-warning-bg px-2.5 py-2 text-[11.5px] text-warning"
+                >
+                  {reconfirmNotice}
+                </p>
+              ) : null}
+
+              {!contextValid ? (
+                <p role="alert" className="text-danger">
+                  {customValidation.error}
+                </p>
+              ) : estimating ? (
                 <p role="status">{t("Đang dự toán từ nội dung PDF…")}</p>
               ) : estimateError ? (
                 <p role="alert" className="text-danger">
@@ -436,12 +599,37 @@ export function UploadPdfDialog({
                 </p>
               ) : estimate ? (
                 <>
+                  {(() => {
+                    const fallbackNotice = formatFallbackNotice(
+                      estimate.requested_context ?? resolvedContext,
+                      estimate.effective_context,
+                      estimate.fallback_reason,
+                      estimate.glossary_version,
+                      locale,
+                    );
+                    return fallbackNotice ? (
+                      <p
+                        role="status"
+                        data-testid="upload-context-fallback"
+                        className="rounded-lg border border-warning/35 bg-warning-bg px-2.5 py-2 text-[11.5px] leading-relaxed text-warning"
+                      >
+                        {fallbackNotice}
+                      </p>
+                    ) : null;
+                  })()}
                   <p>
                     {t("Dự toán:")}{" "}
                     <strong>
                       {estimate.estimated_tokens.toLocaleString("vi-VN")} token
                     </strong>{" "}
                     · Provider: {estimate.provider_mode}
+                    {estimate.glossary_version ? (
+                      <span className="text-ink-muted">
+                        {" "}
+                        · {formatContextLabel(estimate.effective_context, locale)}{" "}
+                        ({estimate.glossary_version})
+                      </span>
+                    ) : null}
                   </p>
                   <p className="text-ink-muted">
                     {estimate.external_processing
@@ -620,6 +808,9 @@ export function UploadPdfDialog({
                 onClick={() => {
                   setSelectedFile(null);
                   setCustomTitle("");
+                  setEstimate(null);
+                  setConfirmed(false);
+                  setReconfirmNotice("");
                   setErrorMsg("");
                   setCanRetry(false);
                   if (fileInputRef.current) fileInputRef.current.value = "";
@@ -704,7 +895,10 @@ export function UploadPdfDialog({
                   !targetNotebookId ||
                   uploading ||
                   (autoTranslate &&
-                    (!confirmed || !estimate?.available || estimating))
+                    (!contextValid ||
+                      !confirmed ||
+                      !estimate?.available ||
+                      estimating))
                 }
                 onClick={() => void submitUpload(false)}
               >

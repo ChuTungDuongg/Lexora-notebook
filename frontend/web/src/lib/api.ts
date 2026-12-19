@@ -284,6 +284,24 @@ export interface TokenBucketSummary {
   updated_at: number;
 }
 
+export interface UserQuotaServiceRow {
+  service: string;
+  operation_count?: number;
+  call_count?: number;
+  page_count?: number;
+  region_count?: number;
+  cache_hits?: number;
+  provider_tokens?: number;
+  provider_input_tokens?: number;
+  provider_output_tokens?: number;
+  user_charged_tokens?: number;
+  plan_charged_tokens?: number;
+  subsidized_tokens?: number;
+  held_tokens?: number;
+  estimated_cost?: number | null;
+  pricing_status?: string | null;
+}
+
 export interface UserQuotaResponse {
   user_id: string;
   billing_period: string;
@@ -315,6 +333,7 @@ export interface UserQuotaResponse {
   can_read_existing_pdfs: boolean;
   status_summary_vi: string;
   is_sample_data: boolean;
+  service_breakdown?: UserQuotaServiceRow[];
 }
 
 export interface AiAttemptItem {
@@ -332,7 +351,13 @@ export interface AiAttemptItem {
 export interface AiOperationItem {
   id: string;
   idempotency_key: string;
-  operation_type: "qa" | "translate";
+  operation_type:
+    | "qa"
+    | "translate"
+    | "vision_ocr"
+    | "table_extraction"
+    | "figure_understanding"
+    | string;
   billing_period: string;
   plan_code: string;
   model_id: string;
@@ -348,9 +373,12 @@ export interface AiOperationItem {
   held_total_tokens: number;
   held_sub_tokens: number;
   actual_tokens: number;
+  provider_tokens?: number;
   plan_charged_tokens: number;
   subsidized_tokens: number;
   released_tokens: number;
+  estimated_cost?: number | null;
+  pricing_status?: string | null;
   subsidy_eligible: boolean;
   result_text: string | null;
   error_code: string | null;
@@ -437,27 +465,31 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { csrfToken?: string } = {},
+  options: RequestInit & {
+    csrfToken?: string;
+    skipWorkspaceNotify?: boolean;
+  } = {},
 ): Promise<T> {
-  const method = (options.method ?? "GET").toUpperCase();
-  const headers = new Headers(options.headers);
+  const { csrfToken, skipWorkspaceNotify, ...fetchOptions } = options;
+  const method = (fetchOptions.method ?? "GET").toUpperCase();
+  const headers = new Headers(fetchOptions.headers);
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
   }
   const isFormData =
-    typeof FormData !== "undefined" && options.body instanceof FormData;
-  if (options.body && !isFormData && !headers.has("Content-Type")) {
+    typeof FormData !== "undefined" && fetchOptions.body instanceof FormData;
+  if (fetchOptions.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-    const csrf = options.csrfToken || readCsrfCookie();
+    const csrf = csrfToken || readCsrfCookie();
     if (csrf) {
       headers.set("X-CSRF-Token", csrf);
     }
   }
 
   const response = await fetch(path, {
-    ...options,
+    ...fetchOptions,
     method,
     headers,
     credentials: "include",
@@ -469,7 +501,9 @@ export async function apiFetch<T>(
   }
 
   const data = (await response.json()) as T;
-  if (!["GET", "HEAD", "OPTIONS"].includes(method)) notifyWorkspaceChanged();
+  if (!skipWorkspaceNotify && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+    notifyWorkspaceChanged();
+  }
   return data;
 }
 
@@ -649,6 +683,8 @@ export async function uploadNotebookPdf(
   options: {
     title?: string;
     autoTranslate?: boolean;
+    translationContext?: string;
+    translationEstimateId?: string | null;
     translationConfirmed?: boolean;
     idempotencyKey: string;
     csrfToken?: string;
@@ -665,11 +701,17 @@ export async function uploadNotebookPdf(
     form.append("translation_model", "lexora");
     form.append("source_language", "en");
     form.append("target_language", "vi");
-    form.append("translation_context", "general");
+    form.append(
+      "translation_context",
+      options.translationContext?.trim() || "general",
+    );
     form.append(
       "translation_confirmed",
       String(options.translationConfirmed === true),
     );
+    if (options.translationConfirmed && options.translationEstimateId) {
+      form.append("translation_estimate_id", options.translationEstimateId);
+    }
   }
   return apiFetch<UploadDocumentResponse>(
     `/api/notebooks/${encodeURIComponent(notebookId)}/documents`,
@@ -686,6 +728,13 @@ export async function uploadNotebookPdf(
 }
 
 export interface TranslationEstimate {
+  estimate_id?: string | null;
+  requested_context?: string;
+  effective_context?: string;
+  fallback_reason?: string | null;
+  glossary_version?: string | null;
+  prompt_version?: string | null;
+  splitter_version?: string | null;
   estimated_tokens: number;
   model: string;
   provider_mode: string;
@@ -698,19 +747,42 @@ export interface TranslationEstimate {
 }
 export interface TranslationJob {
   id: string;
+  document_version_id?: string;
   status: string;
   operation_id: string | null;
   model: string;
   source_language: string;
   target_language: string;
   context: string;
+  requested_context?: string;
+  effective_context?: string;
+  glossary_version?: string | null;
+  fallback_reason?: string | null;
   prompt_version: string;
+  splitter_version?: string | null;
+  scope?: string;
   total_batches: number;
   completed_batches: number;
   error_code?: string | null;
   error_message?: string | null;
-  is_simulated: boolean;
+  is_simulated: boolean | number;
   estimated_tokens: number;
+  created_at?: number;
+  updated_at?: number;
+}
+export interface TranslationSentence {
+  source_sentence_id: string;
+  document_version_id: string;
+  block_id: string;
+  page_number: number;
+  source_text: string;
+  target_text: string;
+  sentence_index: number;
+  start_offset: number;
+  end_offset: number;
+  rects: number[][];
+  precision: "sentence" | "block";
+  warnings?: string[];
 }
 export interface TranslationBlock {
   block_id: string;
@@ -718,12 +790,355 @@ export interface TranslationBlock {
   source_text: string;
   target_text: string;
   bbox: number[];
-  is_simulated: boolean;
+  is_simulated: boolean | number;
+  edited_at?: number | null;
+  job_id?: string | null;
+  context?: string;
+  prompt_version?: string;
+  sentences?: TranslationSentence[];
 }
 export interface DocumentTranslation {
   job: TranslationJob | null;
   blocks: TranslationBlock[];
   needs_ocr_pages: number[];
+}
+
+export async function estimateUploadTranslation(
+  file: File,
+  translationContext: string,
+  options: { csrfToken?: string; signal?: AbortSignal } = {},
+): Promise<TranslationEstimate> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("translation_context", translationContext.trim() || "general");
+  return apiFetch<TranslationEstimate>("/api/translation-estimate", {
+    method: "POST",
+    body: form,
+    csrfToken: options.csrfToken,
+    signal: options.signal,
+    skipWorkspaceNotify: true,
+  });
+}
+
+export async function fetchDocumentTranslation(
+  versionId: string,
+  params: { context?: string; job_id?: string } = {},
+  signal?: AbortSignal,
+): Promise<DocumentTranslation> {
+  const sp = new URLSearchParams();
+  if (params.context) sp.set("context", params.context);
+  if (params.job_id) sp.set("job_id", params.job_id);
+  const qs = sp.toString();
+  return apiFetch<DocumentTranslation>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/translation${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+}
+
+export async function estimateDocumentTranslation(
+  versionId: string,
+  params: {
+    scope: "full_document" | "page" | "selection";
+    context: string;
+    page_number?: number;
+    block_ids?: string[];
+  },
+  signal?: AbortSignal,
+): Promise<TranslationEstimate> {
+  const sp = new URLSearchParams({
+    scope: params.scope,
+    context: params.context.trim() || "general",
+  });
+  if (params.scope === "page" && params.page_number !== undefined) {
+    sp.set("page_number", String(params.page_number));
+  }
+  if (params.scope === "selection" && params.block_ids?.length) {
+    sp.set("block_ids", params.block_ids.join(","));
+  }
+  return apiFetch<TranslationEstimate>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/translation-estimate?${sp.toString()}`,
+    { signal },
+  );
+}
+
+export async function createDocumentTranslation(
+  versionId: string,
+  payload: {
+    model?: string;
+    source_language?: string;
+    target_language?: string;
+    context: string;
+    scope: "full_document" | "page" | "selection";
+    page_number?: number;
+    block_ids?: string[];
+    confirmed: boolean;
+    estimate_id?: string | null;
+  },
+  options: {
+    idempotencyKey: string;
+    csrfToken?: string;
+    signal?: AbortSignal;
+  },
+): Promise<TranslationJob & { reused?: boolean }> {
+  const body: Record<string, unknown> = {
+    model: payload.model ?? "lexora",
+    source_language: payload.source_language ?? "en",
+    target_language: payload.target_language ?? "vi",
+    context: payload.context.trim() || "general",
+    scope: payload.scope,
+    confirmed: payload.confirmed,
+  };
+  if (payload.scope === "page" && payload.page_number !== undefined) {
+    body.page_number = payload.page_number;
+  }
+  if (payload.scope === "selection" && payload.block_ids?.length) {
+    body.block_ids = payload.block_ids;
+  }
+  if (payload.estimate_id) {
+    body.estimate_id = payload.estimate_id;
+  }
+  return apiFetch<TranslationJob & { reused?: boolean }>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/translation`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": options.idempotencyKey },
+      body: JSON.stringify(body),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+    },
+  );
+}
+
+/* Day 08 Authorized Retrieval API Contracts */
+
+export type RetrievalScope =
+  | { type: "document_versions"; ids: string[] }
+  | { type: "notebook"; ids: [string] }
+  | { type: "library" };
+
+export interface RetrievalSpan {
+  block_id: string;
+  source_sentence_id: string | null;
+  page_number: number;
+  precision: "sentence" | "block";
+  rects: number[][];
+}
+
+export interface RetrievalHit {
+  rank: number;
+  document_id: string;
+  document_version_id: string;
+  version_number: number;
+  title: string;
+  page_number: number;
+  excerpt: string;
+  matched_language: string;
+  spans: RetrievalSpan[];
+  notebook_id?: string;
+}
+
+export interface RetrievalSearchRequest {
+  query: string;
+  scope: RetrievalScope;
+  top_k?: number;
+  context?: string;
+}
+
+export interface RetrievalSearchResponse {
+  mode: string;
+  results: RetrievalHit[];
+  warnings: string[];
+}
+
+export interface RetrievalResolveRequest {
+  document_version_id: string;
+  block_id: string;
+  source_sentence_id: string | null;
+}
+
+export async function searchRetrieval(
+  payload: RetrievalSearchRequest,
+  options: { csrfToken?: string; signal?: AbortSignal } = {},
+): Promise<RetrievalSearchResponse> {
+  return apiFetch<RetrievalSearchResponse>("/api/retrieval/search", {
+    method: "POST",
+    body: JSON.stringify({
+      query: payload.query,
+      scope: payload.scope,
+      top_k: payload.top_k ?? 5,
+      context: payload.context ?? "general",
+    }),
+    csrfToken: options.csrfToken,
+    signal: options.signal,
+    skipWorkspaceNotify: true,
+  });
+}
+
+export async function resolveRetrieval(
+  payload: RetrievalResolveRequest,
+  options: { csrfToken?: string; signal?: AbortSignal } = {},
+): Promise<RetrievalHit> {
+  return apiFetch<RetrievalHit>("/api/retrieval/resolve", {
+    method: "POST",
+    body: JSON.stringify({
+      document_version_id: payload.document_version_id,
+      block_id: payload.block_id,
+      source_sentence_id: payload.source_sentence_id ?? null,
+    }),
+    csrfToken: options.csrfToken,
+    signal: options.signal,
+    skipWorkspaceNotify: true,
+  });
+}
+
+/* Day 08 Luna Vision API Contracts (docs/day08-vision.md) */
+
+export type VisionPurpose =
+  | "vision_ocr"
+  | "table_extraction"
+  | "figure_understanding";
+
+export type VisionJobStatus =
+  | "held"
+  | "dispatched"
+  | "unknown"
+  | "needs_review"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type VisionPrecision = "page" | "region";
+
+export interface VisionRegionItem {
+  region_id: string;
+  page_number: number;
+  crop_rect: number[] | null;
+  purpose: VisionPurpose;
+  reason: string;
+  cached: boolean;
+  job_id: string | null;
+  status: VisionJobStatus | string | null;
+}
+
+export interface VisionInventoryResponse {
+  document_version_id: string;
+  page_count: number;
+  is_simulated: boolean | number;
+  available: boolean;
+  unavailable_reason?: string | null;
+  regions: VisionRegionItem[];
+}
+
+export interface VisionEstimateResponse {
+  estimate_id: string;
+  expires_at: number;
+  region_id: string;
+  estimated_tokens: number;
+  estimated_cost: number | null;
+  model: string;
+  is_simulated: boolean | number;
+  external_processing: boolean;
+  available: boolean;
+  unavailable_reason?: string | null;
+  cached: boolean;
+  job_id?: string | null;
+}
+
+export interface VisionJobResponse {
+  id: string;
+  document_version_id: string;
+  page_number: number;
+  crop_rect: number[] | null;
+  purpose: VisionPurpose;
+  status: VisionJobStatus;
+  precision: VisionPrecision;
+  is_simulated: boolean | number;
+  cached: boolean;
+  operation_id: string | null;
+  held_tokens: number;
+  provider_tokens: number;
+  plan_charged_tokens: number;
+  released_tokens: number;
+  text: string | null;
+  error_code?: string | null;
+  error_message?: string | null;
+}
+
+export async function fetchDocumentVision(
+  versionId: string,
+  signal?: AbortSignal,
+): Promise<VisionInventoryResponse> {
+  return apiFetch<VisionInventoryResponse>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/vision`,
+    { signal },
+  );
+}
+
+export async function estimateDocumentVision(
+  versionId: string,
+  regionId: string,
+  options: { csrfToken?: string; signal?: AbortSignal } = {},
+): Promise<VisionEstimateResponse> {
+  return apiFetch<VisionEstimateResponse>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/vision-estimate`,
+    {
+      method: "POST",
+      body: JSON.stringify({ region_id: regionId }),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+      skipWorkspaceNotify: true,
+    },
+  );
+}
+
+export async function createDocumentVisionJob(
+  versionId: string,
+  payload: {
+    region_id: string;
+    estimate_id: string;
+    confirmed: true;
+  },
+  options: {
+    idempotencyKey: string;
+    csrfToken?: string;
+    signal?: AbortSignal;
+  },
+): Promise<VisionJobResponse> {
+  return apiFetch<VisionJobResponse>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/vision-jobs`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": options.idempotencyKey },
+      body: JSON.stringify(payload),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+    },
+  );
+}
+
+export async function fetchVisionJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<VisionJobResponse> {
+  return apiFetch<VisionJobResponse>(
+    `/api/vision-jobs/${encodeURIComponent(jobId)}`,
+    { signal },
+  );
+}
+
+export async function cancelVisionJob(
+  jobId: string,
+  options: { csrfToken?: string; signal?: AbortSignal } = {},
+): Promise<VisionJobResponse> {
+  return apiFetch<VisionJobResponse>(
+    `/api/vision-jobs/${encodeURIComponent(jobId)}/cancel`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+    },
+  );
 }
 
 export async function fetchIngestionJob(

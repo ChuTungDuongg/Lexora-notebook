@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Eye,
   LogOut,
   ShieldAlert,
 } from "lucide-react";
@@ -26,20 +27,32 @@ import {
   DocumentVersionItem,
   ExtractedPageItem,
   ProcessingProgressItem,
+  RetrievalHit,
   UserQuotaResponse,
   UserWorkspaceResponse,
-  TranslationBlock,
+  VisionInventoryResponse,
   apiFetch,
   cancelAiOperation,
   createAiOperation,
   fetchCitation,
   fetchDocumentDetail,
+  fetchDocumentVision,
   fetchUserQuota,
   fetchUserUsageHistory,
   fetchVersionCitations,
   fetchVersionPages,
   fetchVersionProgress,
 } from "@/lib/api";
+import {
+  clearPendingRetrievalTarget,
+  consumePendingRetrievalTarget,
+  setPendingRetrievalTarget,
+} from "@/lib/retrieval-handoff";
+import {
+  PdfHighlightTarget,
+  ReadingAnchor,
+  highlightFromRetrievalHit,
+} from "@/lib/translation-context";
 
 function generateAiIdempotencyKey(prefix: string): string {
   if (
@@ -55,6 +68,8 @@ import { ReaderToolbar } from "./ReaderToolbar";
 import { TranslationPanel } from "./TranslationPanel";
 import { AssistantPanel } from "./AssistantPanel";
 import { PdfCanvasViewer } from "./PdfCanvasViewer";
+import { RetrievalSearchPanel } from "./RetrievalSearchPanel";
+import { VisionPanel } from "./VisionPanel";
 
 export function ReaderWorkspace({
   session,
@@ -106,8 +121,20 @@ export function ReaderWorkspace({
   const [currentPage, setCurrentPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [showThumbnails, setShowThumbnails] = useState(false);
-  const [rightOpen, setRightOpen] = useState(false);
+  const [rightPanel, setRightPanel] = useState<
+    "closed" | "search" | "vision" | "assistant"
+  >("closed");
+  const [visionInventory, setVisionInventory] =
+    useState<VisionInventoryResponse | null>(null);
+  const [visionLoading, setVisionLoading] = useState(false);
+  const [visionPromptDismissed, setVisionPromptDismissed] = useState(false);
+  const [visionUpdateNonce, setVisionUpdateNonce] = useState(0);
   const [syncScroll, setSyncScroll] = useState(true);
+  const [readingAnchor, setReadingAnchor] = useState<ReadingAnchor | null>(
+    null,
+  );
+  const navSeqRef = useRef(0);
+  const highlightNonceRef = useRef(0);
 
   // Ctrl/Cmd + Wheel (or trackpad pinch) over the PDF document zooms ONLY the PDF, not the page UI.
   useEffect(() => {
@@ -123,8 +150,27 @@ export function ReaderWorkspace({
     return () => window.removeEventListener("wheel", onWheel);
   }, []);
   const [mobileTab, setMobileTab] = useState("original");
+  const [isDesktopSplit, setIsDesktopSplit] = useState(true);
+  const [isXlViewport, setIsXlViewport] = useState(true);
   const [translationActive, setTranslationActive] = useState(false);
-  const [highlight, setHighlight] = useState<TranslationBlock | null>(null);
+
+  useEffect(() => {
+    const mdQuery = window.matchMedia("(min-width: 768px)");
+    const xlQuery = window.matchMedia("(min-width: 1280px)");
+    const sync = () => {
+      setIsDesktopSplit(mdQuery.matches);
+      setIsXlViewport(xlQuery.matches);
+    };
+    const timer = setTimeout(sync, 0);
+    mdQuery.addEventListener("change", sync);
+    xlQuery.addEventListener("change", sync);
+    return () => {
+      clearTimeout(timer);
+      mdQuery.removeEventListener("change", sync);
+      xlQuery.removeEventListener("change", sync);
+    };
+  }, []);
+  const [highlight, setHighlight] = useState<PdfHighlightTarget | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState("");
 
@@ -137,8 +183,15 @@ export function ReaderWorkspace({
     abortRef.current?.abort();
     quotaRequestRef.current?.abort();
     mutationRef.current?.abort();
+    clearPendingRetrievalTarget();
+    setRightPanel("closed");
+    setVisionInventory(null);
+    setVisionLoading(false);
+    setVisionPromptDismissed(false);
+    setVisionUpdateNonce(0);
     setAiSubmitting(false);
     setHighlight(null);
+    setReadingAnchor(null);
     setTranslationActive(false);
     setDetail(null);
     setActiveVersion(null);
@@ -179,6 +232,11 @@ export function ReaderWorkspace({
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      // Read any ephemeral in-memory Day 08 resolved target before wiping state.
+      const pendingRetrievalHit = consumePendingRetrievalTarget(
+        session.user.id,
+        documentId,
+      );
       wipeSensitiveState();
       setAccessDenied(null);
       setLoading(true);
@@ -210,14 +268,32 @@ export function ReaderWorkspace({
           }
           setDetail(docRes);
           // Preserve prior READY version if latest version failed (Day 04 safety rule).
-          const preferredVersion =
+          const defaultVersion =
             docRes.latest_version?.status === "failed" &&
             docRes.latest_ready_version
               ? docRes.latest_ready_version
               : (docRes.latest_version ?? docRes.versions[0] ?? null);
+          const matchedPendingVersion = pendingRetrievalHit
+            ? docRes.versions.find(
+                (v) => v.id === pendingRetrievalHit.document_version_id,
+              ) ?? null
+            : null;
+          const preferredVersion = matchedPendingVersion ?? defaultVersion;
           setActiveVersion(preferredVersion);
           setProgress(docRes.latest_progress);
           setCitations(docRes.citations);
+          if (pendingRetrievalHit && preferredVersion) {
+            highlightNonceRef.current += 1;
+            const target = highlightFromRetrievalHit(
+              pendingRetrievalHit,
+              highlightNonceRef.current,
+            );
+            setCurrentPage(target.page_number);
+            setHighlight(target);
+            setMobileTab("original");
+          } else {
+            setCurrentPage(1);
+          }
           if (quotaRes) {
       setQuota(quotaRes);
           }
@@ -288,6 +364,46 @@ export function ReaderWorkspace({
 
   const activeVersionId = activeVersion?.id ?? null;
   const ingestionActive = ["queued", "running", "retry_wait"].includes(progress?.status ?? "");
+
+  // Read-only Vision region discovery for the active version (never sends images automatically).
+  const refreshVisionInventory = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!activeVersionId) return;
+      setVisionLoading(true);
+      try {
+        const res = await fetchDocumentVision(activeVersionId, signal);
+        if (!signal?.aborted) {
+          setVisionInventory(res);
+        }
+      } catch (err: unknown) {
+        if (signal?.aborted) return;
+        if (err instanceof ApiError) {
+          if (err.status === 401 || err.status === 403) {
+            handleApiAccessError(err);
+            return;
+          }
+          // 404/405/501 when backend does not enable Vision route yet: stay quiet & read-only.
+          setVisionInventory(null);
+        }
+      } finally {
+        if (!signal?.aborted) setVisionLoading(false);
+      }
+    },
+    [activeVersionId, handleApiAccessError],
+  );
+
+  useEffect(() => {
+    if (!activeVersionId) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setVisionPromptDismissed(false);
+      void refreshVisionInventory(controller.signal);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeVersionId, refreshVisionInventory]);
   const refreshProgress = useCallback(async (signal: AbortSignal) => {
     if (!activeVersionId) return;
     try {
@@ -299,12 +415,15 @@ export function ReaderWorkspace({
   useSmartRefresh(refreshProgress, ingestionActive, `${documentId}:${activeVersionId}`);
 
   const handleSelectVersion = useCallback(
-    async (version: DocumentVersionItem) => {
+    async (
+      version: DocumentVersionItem,
+      options: { preserveHighlight?: PdfHighlightTarget | null; targetPage?: number } = {},
+    ) => {
       setActiveVersion(version);
       setVerifiedCitation(null);
-      setHighlight(null);
+      setHighlight(options.preserveHighlight ?? null);
       setTranslationActive(false);
-      setCurrentPage(1);
+      setCurrentPage(options.targetPage ?? 1);
       mutationRef.current?.abort();
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -328,6 +447,105 @@ export function ReaderWorkspace({
       }
     },
     [handleApiAccessError],
+  );
+
+  const handleNavigatePage = useCallback(
+    (nextPage: number) => {
+      setCurrentPage(nextPage);
+      if (syncScroll) {
+        navSeqRef.current += 1;
+        setReadingAnchor({
+          pageNumber: nextPage,
+          pageRatio: 0,
+          blockId: null,
+          origin: "nav",
+          seq: navSeqRef.current,
+        });
+      }
+    },
+    [syncScroll],
+  );
+
+  const handleReadingAnchorChange = useCallback((anchor: ReadingAnchor) => {
+    setReadingAnchor(anchor);
+    if (anchor.origin === "translation") {
+      setCurrentPage((prev) =>
+        prev === anchor.pageNumber ? prev : anchor.pageNumber,
+      );
+    }
+  }, []);
+
+  const handleOpenResolvedHit = useCallback(
+    async (resolved: RetrievalHit) => {
+      if (!detail || !activeVersion) return;
+
+      highlightNonceRef.current += 1;
+      const target = highlightFromRetrievalHit(
+        resolved,
+        highlightNonceRef.current,
+      );
+
+      if (resolved.document_id === detail.document.id) {
+        if (resolved.document_version_id !== activeVersion.id) {
+          const matchedVersion = detail.versions.find(
+            (v) => v.id === resolved.document_version_id,
+          );
+          if (matchedVersion) {
+            await handleSelectVersion(matchedVersion, {
+              preserveHighlight: target,
+              targetPage: target.page_number,
+            });
+          } else {
+            setCurrentPage(target.page_number);
+            setHighlight(target);
+          }
+        } else {
+          setCurrentPage(target.page_number);
+          setHighlight(target);
+        }
+        setMobileTab("original");
+        if (typeof window !== "undefined" && window.innerWidth < 1280) {
+          setRightPanel("closed");
+        }
+        return;
+      }
+
+      // Cross-document resolved hit (when user explicitly searched notebook or library).
+      try {
+        let targetNotebookId = resolved.notebook_id;
+        if (!targetNotebookId) {
+          const targetDoc = await fetchDocumentDetail(resolved.document_id);
+          targetNotebookId = targetDoc.document.notebook_id;
+        }
+        setPendingRetrievalTarget(
+          session.user.id,
+          resolved.document_id,
+          resolved,
+        );
+        router.push(
+          `/app/notebooks/${encodeURIComponent(targetNotebookId)}/documents/${encodeURIComponent(resolved.document_id)}`,
+        );
+      } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          handleApiAccessError(err);
+        } else {
+          setToast(
+            locale === "vi"
+              ? "Không thể mở tài liệu nguồn."
+              : "Unable to open source document.",
+          );
+        }
+      }
+    },
+    [
+      detail,
+      activeVersion,
+      handleSelectVersion,
+      session.user.id,
+      router,
+      handleApiAccessError,
+      locale,
+    ],
   );
 
   const handleRefreshProgress = useCallback(async () => {
@@ -555,6 +773,16 @@ export function ReaderWorkspace({
     await logout();
   }, [wipeSensitiveState, logout]);
 
+  const handleVisionContentUpdated = useCallback(() => {
+    setVisionUpdateNonce((n) => n + 1);
+    void syncQuotaAndOperations();
+    if (activeVersionId) {
+      fetchVersionPages(activeVersionId)
+        .then((res) => setExtractedPages(res.pages))
+        .catch(() => {});
+    }
+  }, [activeVersionId, syncQuotaAndOperations]);
+
   // Dedicated Access Denied / Revoked Screen (zero leaked content!)
   if (accessDenied) {
     const isRevoked = accessDenied.code === "ACCESS_REVOKED";
@@ -635,6 +863,7 @@ export function ReaderWorkspace({
           currentPage={currentPage}
           pageCount={pageCount}
           setCurrentPage={setCurrentPage}
+          onNavigatePage={handleNavigatePage}
           zoom={zoom}
           setZoom={setZoom}
           syncScroll={syncScroll}
@@ -643,16 +872,73 @@ export function ReaderWorkspace({
           setShowThumbnails={setShowThumbnails}
           isFullscreen={isFullscreen}
           toggleFullscreen={toggleFullscreen}
-          rightOpen={rightOpen}
-          setRightOpen={setRightOpen}
+          searchOpen={rightPanel === "search"}
+          onToggleSearch={() =>
+            setRightPanel((prev) => (prev === "search" ? "closed" : "search"))
+          }
+          visionRegionCount={visionInventory?.regions.length ?? 0}
+          visionOpen={rightPanel === "vision"}
+          onToggleVision={() =>
+            setRightPanel((prev) => (prev === "vision" ? "closed" : "vision"))
+          }
+          rightOpen={rightPanel === "assistant"}
+          setRightOpen={(next) => {
+            const open =
+              typeof next === "function"
+                ? next(rightPanel === "assistant")
+                : next;
+            setRightPanel(open ? "assistant" : "closed");
+          }}
           mobileTab={mobileTab}
           setMobileTab={setMobileTab}
         />
 
+        {/* Read-First Opt-in Vision Proposal Strip (only when pages/regions need Vision) */}
+        {visionInventory &&
+        visionInventory.regions.length > 0 &&
+        !visionPromptDismissed &&
+        rightPanel !== "vision" ? (
+          <div
+            role="status"
+            data-testid="vision-proposal-banner"
+            className="mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-warning-bg px-3.5 py-2 text-xs text-ink"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Eye className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+              <p className="leading-snug">
+                {locale === "vi"
+                  ? `Phát hiện ${visionInventory.regions.length} trang/vùng cần xử lý Vision (${visionInventory.regions.filter((r) => r.cached).length} đã có cache). PDF vẫn đọc được ngay; chỉ gửi ảnh và tính phí riêng khi bạn xác nhận.`
+                  : `Detected ${visionInventory.regions.length} page/regions needing Vision (${visionInventory.regions.filter((r) => r.cached).length} cached). PDF stays readable now; images are sent with a separate fee only if you confirm.`}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                data-testid="vision-banner-read-only-btn"
+                onClick={() => setVisionPromptDismissed(true)}
+                className="!min-h-7 !rounded-lg !px-2.5 !text-[11px]"
+              >
+                {locale === "vi" ? "Chỉ đọc" : "Read only"}
+              </Button>
+              <Button
+                type="button"
+                data-testid="vision-banner-open-btn"
+                onClick={() => setRightPanel("vision")}
+                className="!min-h-7 !rounded-lg !px-2.5 !text-[11px]"
+              >
+                {locale === "vi" ? "Xem vùng cần Vision" : "Review Vision regions"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         <main
           id="main-content"
           className={`grid min-h-0 flex-1 gap-3 overflow-hidden p-3 ${
-            rightOpen ? "md:grid-cols-2 xl:grid-cols-[1fr_1fr_360px]" : "md:grid-cols-2"
+            rightPanel !== "closed"
+              ? "md:grid-cols-2 xl:grid-cols-[1fr_1fr_360px]"
+              : "md:grid-cols-2"
           }`}
         >
           {/* Left Card: Original PDF */}
@@ -679,7 +965,7 @@ export function ReaderWorkspace({
             <div className="min-h-0 flex-1 overflow-hidden">
               <PdfCanvasViewer
                 key={activeVersion.id}
-                visible={mobileTab === "original"}
+                visible={isDesktopSplit || mobileTab === "original"}
                 versionId={activeVersion.id}
                 zoom={zoom}
                 currentPage={currentPage}
@@ -688,11 +974,15 @@ export function ReaderWorkspace({
                 onAccessError={handleApiAccessError}
                 showThumbnails={showThumbnails}
                 highlight={highlight}
+                syncScroll={syncScroll}
+                readingAnchor={readingAnchor}
+                onReadingAnchorChange={handleReadingAnchorChange}
+                extractedPages={extractedPages}
               />
             </div>
           </div>
 
-          {/* Center Card: Bilingual Translation with Model Selector & Retranslate */}
+          {/* Center Card: Bilingual Translation with Context, Sentences & Sync Scroll */}
           <div
             id="reader-translation-pane"
             className={`h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
@@ -701,6 +991,7 @@ export function ReaderWorkspace({
           >
             <TranslationPanel
               key={activeVersion.id}
+              visible={isDesktopSplit || mobileTab === "translation"}
               versionId={activeVersion.id}
               csrfToken={session.csrf_token}
               currentPage={currentPage}
@@ -708,124 +999,211 @@ export function ReaderWorkspace({
               models={models}
               selectedModel={selectedModel}
               onSelectModel={setSelectedModel}
+              activeHighlight={highlight}
               onActiveChange={setTranslationActive}
-              onBlock={(block) => {
-                setHighlight(block);
-                setCurrentPage(block.page_number);
+              onSelectHighlight={(target) => {
+                setHighlight(target);
+                setCurrentPage(target.page_number);
                 setMobileTab("original");
               }}
               onAccessError={handleApiAccessError}
+              syncScroll={syncScroll}
+              readingAnchor={readingAnchor}
+              onReadingAnchorChange={handleReadingAnchorChange}
+              visionUpdateNonce={visionUpdateNonce}
             />
           </div>
 
-          {/* Right Card (xl+): Inline Chat AI & Citations */}
-          {rightOpen ? (
+          {/* Right Card (xl+): Content Search, Luna Vision OR Inline Chat AI & Citations */}
+          {rightPanel !== "closed" && isXlViewport ? (
             <aside
-              aria-label={t("Trợ lý AI & Trích dẫn")}
-              className="hidden h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs xl:block"
+              aria-label={
+                rightPanel === "search"
+                  ? t("Tìm nội dung PDF")
+                  : rightPanel === "vision"
+                    ? "Luna Vision"
+                    : t("Trợ lý AI & Trích dẫn")
+              }
+              className="h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
             >
-              <AssistantPanel
-                versions={detail.versions}
-                activeVersion={activeVersion}
-                progress={progress}
-                citations={citations}
-                extractedPages={extractedPages}
-                verifiedCitation={verifiedCitation}
-                models={models}
-                selectedModel={selectedModel}
-                quota={quota}
-                operations={operations}
-                aiSubmitting={aiSubmitting}
-                aiError={aiError}
-                retryHint={
-                  pendingRetry
-                    ? {
-                        label: pendingRetry.operationType,
-                        idempotencyKey: pendingRetry.idempotencyKey,
-                      }
-                    : null
-                }
-                onSelectModel={setSelectedModel}
-                onSelectVersion={(v) => void handleSelectVersion(v)}
-                onInspectCitation={(c) => void handleInspectCitation(c)}
-                onRefreshProgress={() => void handleRefreshProgress()}
-                onRunTranslate={() =>
-                  void executeAiOperation("translate", "", selectedModel)
-                }
-                onRunQa={(promptText) =>
-                  void executeAiOperation("qa", promptText, selectedModel)
-                }
-                onRetryPending={() => {
-                  if (!pendingRetry) return;
-                  void executeAiOperation(
-                    pendingRetry.operationType,
-                    pendingRetry.prompt,
-                    pendingRetry.model,
-                    pendingRetry.idempotencyKey,
-                  );
-                }}
-                onCancelOperation={(opId) => void handleCancelOperation(opId)}
-                onRefreshQuota={() => void syncQuotaAndOperations()}
-              />
+              {rightPanel === "search" ? (
+                <RetrievalSearchPanel
+                  userId={session.user.id}
+                  csrfToken={session.csrf_token}
+                  currentVersionId={activeVersion.id}
+                  notebookId={detail.document.notebook_id}
+                  defaultScope="current_pdf"
+                  autoFocus
+                  onOpenResolvedHit={handleOpenResolvedHit}
+                  onUnauthorized={handleApiAccessError}
+                  onRevokedCurrentDocument={handleApiAccessError}
+                  onClose={() => setRightPanel("closed")}
+                />
+              ) : rightPanel === "vision" ? (
+                <VisionPanel
+                  versionId={activeVersion.id}
+                  csrfToken={session.csrf_token}
+                  inventory={visionInventory}
+                  loadingInventory={visionLoading}
+                  onRefreshInventory={() => refreshVisionInventory()}
+                  onHighlightTarget={(target) => {
+                    setHighlight(target);
+                    setCurrentPage(target.page_number);
+                    setMobileTab("original");
+                  }}
+                  onVisionContentUpdated={handleVisionContentUpdated}
+                  onQuotaChanged={() => void syncQuotaAndOperations()}
+                  onAccessError={handleApiAccessError}
+                  onReadOnlyDismiss={() => {
+                    setVisionPromptDismissed(true);
+                    setRightPanel("closed");
+                  }}
+                />
+              ) : (
+                <AssistantPanel
+                  versions={detail.versions}
+                  activeVersion={activeVersion}
+                  progress={progress}
+                  citations={citations}
+                  extractedPages={extractedPages}
+                  verifiedCitation={verifiedCitation}
+                  models={models}
+                  selectedModel={selectedModel}
+                  quota={quota}
+                  operations={operations}
+                  aiSubmitting={aiSubmitting}
+                  aiError={aiError}
+                  retryHint={
+                    pendingRetry
+                      ? {
+                          label: pendingRetry.operationType,
+                          idempotencyKey: pendingRetry.idempotencyKey,
+                        }
+                      : null
+                  }
+                  onSelectModel={setSelectedModel}
+                  onSelectVersion={(v) => void handleSelectVersion(v)}
+                  onInspectCitation={(c) => void handleInspectCitation(c)}
+                  onRefreshProgress={() => void handleRefreshProgress()}
+                  onRunTranslate={() =>
+                    void executeAiOperation("translate", "", selectedModel)
+                  }
+                  onRunQa={(promptText) =>
+                    void executeAiOperation("qa", promptText, selectedModel)
+                  }
+                  onRetryPending={() => {
+                    if (!pendingRetry) return;
+                    void executeAiOperation(
+                      pendingRetry.operationType,
+                      pendingRetry.prompt,
+                      pendingRetry.model,
+                      pendingRetry.idempotencyKey,
+                    );
+                  }}
+                  onCancelOperation={(opId) => void handleCancelOperation(opId)}
+                  onRefreshQuota={() => void syncQuotaAndOperations()}
+                />
+              )}
             </aside>
           ) : null}
         </main>
 
-        {/* Mobile/Tablet (<xl) Drawer for Chat AI */}
-        <div className="xl:hidden">
+        {/* Mobile/Tablet (<xl) Drawer for Search PDF, Luna Vision OR Chat AI */}
+        {!isXlViewport ? (
           <Sheet
-            open={rightOpen}
+            open={rightPanel !== "closed"}
             side="right"
-            title={t("Trợ lý AI & Trích dẫn")}
-            onClose={() => setRightOpen(false)}
+            title={
+              rightPanel === "search"
+                ? t("Tìm nội dung PDF")
+                : rightPanel === "vision"
+                  ? "Luna Vision"
+                  : t("Trợ lý AI & Trích dẫn")
+            }
+            onClose={() => setRightPanel("closed")}
           >
             <div className="-m-4 h-[calc(100dvh-64px)]">
-              <AssistantPanel
-                versions={detail.versions}
-                activeVersion={activeVersion}
-                progress={progress}
-                citations={citations}
-                extractedPages={extractedPages}
-                verifiedCitation={verifiedCitation}
-                models={models}
-                selectedModel={selectedModel}
-                quota={quota}
-                operations={operations}
-                aiSubmitting={aiSubmitting}
-                aiError={aiError}
-                retryHint={
-                  pendingRetry
-                    ? {
-                        label: pendingRetry.operationType,
-                        idempotencyKey: pendingRetry.idempotencyKey,
-                      }
-                    : null
-                }
-                onSelectModel={setSelectedModel}
-                onSelectVersion={(v) => void handleSelectVersion(v)}
-                onInspectCitation={(c) => void handleInspectCitation(c)}
-                onRefreshProgress={() => void handleRefreshProgress()}
-                onRunTranslate={() =>
-                  void executeAiOperation("translate", "", selectedModel)
-                }
-                onRunQa={(promptText) =>
-                  void executeAiOperation("qa", promptText, selectedModel)
-                }
-                onRetryPending={() => {
-                  if (!pendingRetry) return;
-                  void executeAiOperation(
-                    pendingRetry.operationType,
-                    pendingRetry.prompt,
-                    pendingRetry.model,
-                    pendingRetry.idempotencyKey,
-                  );
-                }}
-                onCancelOperation={(opId) => void handleCancelOperation(opId)}
-                onRefreshQuota={() => void syncQuotaAndOperations()}
-              />
+              {rightPanel === "search" ? (
+                <RetrievalSearchPanel
+                  userId={session.user.id}
+                  csrfToken={session.csrf_token}
+                  currentVersionId={activeVersion.id}
+                  notebookId={detail.document.notebook_id}
+                  defaultScope="current_pdf"
+                  autoFocus
+                  onOpenResolvedHit={handleOpenResolvedHit}
+                  onUnauthorized={handleApiAccessError}
+                  onRevokedCurrentDocument={handleApiAccessError}
+                />
+              ) : rightPanel === "vision" ? (
+                <VisionPanel
+                  versionId={activeVersion.id}
+                  csrfToken={session.csrf_token}
+                  inventory={visionInventory}
+                  loadingInventory={visionLoading}
+                  onRefreshInventory={() => refreshVisionInventory()}
+                  onHighlightTarget={(target) => {
+                    setHighlight(target);
+                    setCurrentPage(target.page_number);
+                    setMobileTab("original");
+                    setRightPanel("closed");
+                  }}
+                  onVisionContentUpdated={handleVisionContentUpdated}
+                  onQuotaChanged={() => void syncQuotaAndOperations()}
+                  onAccessError={handleApiAccessError}
+                  onReadOnlyDismiss={() => {
+                    setVisionPromptDismissed(true);
+                    setRightPanel("closed");
+                  }}
+                />
+              ) : (
+                <AssistantPanel
+                  versions={detail.versions}
+                  activeVersion={activeVersion}
+                  progress={progress}
+                  citations={citations}
+                  extractedPages={extractedPages}
+                  verifiedCitation={verifiedCitation}
+                  models={models}
+                  selectedModel={selectedModel}
+                  quota={quota}
+                  operations={operations}
+                  aiSubmitting={aiSubmitting}
+                  aiError={aiError}
+                  retryHint={
+                    pendingRetry
+                      ? {
+                          label: pendingRetry.operationType,
+                          idempotencyKey: pendingRetry.idempotencyKey,
+                        }
+                      : null
+                  }
+                  onSelectModel={setSelectedModel}
+                  onSelectVersion={(v) => void handleSelectVersion(v)}
+                  onInspectCitation={(c) => void handleInspectCitation(c)}
+                  onRefreshProgress={() => void handleRefreshProgress()}
+                  onRunTranslate={() =>
+                    void executeAiOperation("translate", "", selectedModel)
+                  }
+                  onRunQa={(promptText) =>
+                    void executeAiOperation("qa", promptText, selectedModel)
+                  }
+                  onRetryPending={() => {
+                    if (!pendingRetry) return;
+                    void executeAiOperation(
+                      pendingRetry.operationType,
+                      pendingRetry.prompt,
+                      pendingRetry.model,
+                      pendingRetry.idempotencyKey,
+                    );
+                  }}
+                  onCancelOperation={(opId) => void handleCancelOperation(opId)}
+                  onRefreshQuota={() => void syncQuotaAndOperations()}
+                />
+              )}
             </div>
           </Sheet>
-        </div>
+        ) : null}
       </div>
 
       <Toast message={toast} onClose={() => setToast("")} />

@@ -19,6 +19,11 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { cn, formatTimestamp } from "@/lib/utils";
+import {
+  formatEstimatedCost,
+  formatPricingStatus,
+  visionPurposeLabel,
+} from "@/lib/vision";
 import { type OpsData, cell, copy, label } from "./OpsPresentation";
 
 export type FinOpsTabId =
@@ -243,25 +248,49 @@ export function FinOpsWorkspace({
       ? Math.min(100, Math.round((totalTokens / monthlyBudgetTokens) * 100))
       : 0;
 
+  const summaryEstimatedCost =
+    typeof summary.estimated_cost === "number" ? summary.estimated_cost : null;
+  const summaryPricingStatus =
+    typeof summary.pricing_status === "string" ? summary.pricing_status : null;
+  const totalCacheHits = useMemo(
+    () => serviceBreakdown.reduce((sum, r) => sum + num(r.cache_hits), 0),
+    [serviceBreakdown],
+  );
+
   const serviceItems = useMemo(() => {
-    const labels: Record<string, string> = {
-      translate: vi ? "Dịch PDF song ngữ" : "PDF Translation",
-      qa: vi ? "Chat AI Assistant" : "AI Chat Assistant",
-    };
     return serviceBreakdown.map((r, i) => {
       const code = String(r.service ?? "other");
-      const tokens = Math.max(
-        num(r.provider_tokens),
-        num(r.user_charged_tokens) + num(r.subsidized_tokens) + num(r.held_tokens),
-      );
+      const provTokens = num(r.provider_tokens);
+      const provIn = num(r.provider_input_tokens);
+      const provOut = num(r.provider_output_tokens);
+      const charged = num(r.user_charged_tokens ?? r.plan_charged_tokens);
+      const subsidized = num(r.subsidized_tokens);
+      const held = num(r.held_tokens);
+      const tokens = Math.max(provTokens, charged + subsidized + held);
+      const estCost =
+        typeof r.estimated_cost === "number" ? r.estimated_cost : null;
+      const pricingStatus =
+        typeof r.pricing_status === "string" ? r.pricing_status : null;
       return {
-        key: labels[code] ?? code,
+        code,
+        key: visionPurposeLabel(code, locale),
         tokens,
+        providerTokens: provTokens,
+        providerInputTokens: provIn,
+        providerOutputTokens: provOut,
+        userChargedTokens: charged,
+        subsidizedTokens: subsidized,
+        heldTokens: held,
+        pageCount: num(r.page_count),
+        regionCount: num(r.region_count),
+        cacheHits: num(r.cache_hits),
+        estimatedCost: estCost,
+        pricingStatus,
         calls: num(r.operation_count ?? r.call_count),
         color: CHART_COLORS[i % CHART_COLORS.length],
       };
     });
-  }, [serviceBreakdown, vi]);
+  }, [serviceBreakdown, locale]);
 
   const servicePlanMatrix = useMemo(() => {
     const planColors: Record<string, string> = {
@@ -270,31 +299,69 @@ export function FinOpsWorkspace({
       pro: "#2563EB",
       ultra: "#8B5CF6",
     };
-    const svcLabels: Record<string, string> = {
-      translate: vi ? "Dịch PDF song ngữ" : "PDF Translation",
-      qa: vi ? "Chat AI Assistant" : "AI Chat Assistant",
-    };
-    const bySvc = new Map<string, { label: string; total: number; plans: Array<{ plan: string; tokens: number; calls: number; color: string }> }>();
+    const bySvc = new Map<
+      string,
+      {
+        code: string;
+        label: string;
+        total: number;
+        providerTotal: number;
+        chargedTotal: number;
+        pageCount: number;
+        regionCount: number;
+        cacheHits: number;
+        plans: Array<{
+          plan: string;
+          tokens: number;
+          providerTokens: number;
+          chargedTokens: number;
+          calls: number;
+          cacheHits: number;
+          color: string;
+        }>;
+      }
+    >();
     for (const r of serviceByPlan) {
       const code = String(r.service ?? "other");
       const plan = String(r.plan_code ?? "free").toLowerCase();
+      const provTokens = num(r.provider_tokens);
+      const chargedTokens = num(r.user_charged_tokens ?? r.plan_charged_tokens);
       const tokens = Math.max(
-        num(r.provider_tokens),
-        num(r.user_charged_tokens) + num(r.subsidized_tokens) + num(r.held_tokens),
+        provTokens,
+        chargedTokens + num(r.subsidized_tokens) + num(r.held_tokens),
       );
       const calls = num(r.operation_count ?? r.call_count);
-      const cur = bySvc.get(code) ?? { label: svcLabels[code] ?? code, total: 0, plans: [] };
+      const cacheHits = num(r.cache_hits);
+      const cur = bySvc.get(code) ?? {
+        code,
+        label: visionPurposeLabel(code, locale),
+        total: 0,
+        providerTotal: 0,
+        chargedTotal: 0,
+        pageCount: 0,
+        regionCount: 0,
+        cacheHits: 0,
+        plans: [],
+      };
       cur.total += tokens;
+      cur.providerTotal += provTokens;
+      cur.chargedTotal += chargedTokens;
+      cur.pageCount += num(r.page_count);
+      cur.regionCount += num(r.region_count);
+      cur.cacheHits += cacheHits;
       cur.plans.push({
         plan: plan.toUpperCase(),
         tokens,
+        providerTokens: provTokens,
+        chargedTokens,
         calls,
+        cacheHits,
         color: planColors[plan] ?? "#2563EB",
       });
       bySvc.set(code, cur);
     }
     return [...bySvc.values()].sort((a, b) => b.total - a.total);
-  }, [serviceByPlan, vi]);
+  }, [serviceByPlan, locale]);
   const groupedItems = useMemo(() => {
     if (groupBy === "feature") {
       return serviceItems.map((s) => ({
@@ -467,25 +534,37 @@ export function FinOpsWorkspace({
                   <p className="text-xs font-medium text-ink-muted">
                     {vi ? "Chi phí AI (Provider)" : "AI Provider Cost"}
                   </p>
-                  <p className="mt-2 font-mono text-2xl font-bold text-ink">
-                    {vi ? "Chưa có đơn giá" : "No pricing"}
+                  <p
+                    data-testid="finops-provider-cost"
+                    className="mt-2 font-mono text-2xl font-bold text-ink"
+                  >
+                    {formatEstimatedCost(
+                      summaryEstimatedCost,
+                      summaryPricingStatus,
+                      locale,
+                    )}
                   </p>
                   <p className="mt-1 text-[11px] text-ink-muted">
-                    {vi ? "P0 mock · không thu phí API" : "P0 mock · 0 paid calls"}
+                    {formatPricingStatus(summaryPricingStatus, locale)}
+                    {realTokens === 0
+                      ? vi
+                        ? " · P0 mock"
+                        : " · P0 mock"
+                      : ""}
                   </p>
                 </div>
 
                 <div className="p-5">
                   <p className="text-xs font-medium text-ink-muted">
-                    {vi ? "Token tiêu thụ" : "Token consumption"}
+                    {vi ? "Token provider / Trừ gói" : "Provider / Plan tokens"}
                   </p>
                   <p className="mt-2 font-mono text-2xl font-bold text-ink">
-                    {fmt(totalTokens)}
+                    {fmt(providerTokens || totalTokens)}
                   </p>
                   <p className="mt-1 text-[11px] text-ink-muted">
                     {vi
-                      ? `Mô phỏng: ${fmt(simulatedTokens)} · Thật: ${fmt(realTokens)}`
-                      : `Mock: ${fmt(simulatedTokens)} · Real: ${fmt(realTokens)}`}
+                      ? `Trừ gói: ${fmt(settledTokens)} · Mô phỏng: ${fmt(simulatedTokens)} · Thật: ${fmt(realTokens)}`
+                      : `Plan: ${fmt(settledTokens)} · Mock: ${fmt(simulatedTokens)} · Real: ${fmt(realTokens)}`}
                   </p>
                 </div>
 
@@ -635,10 +714,15 @@ export function FinOpsWorkspace({
 
               {/* Bottom Row: Top 5 Tasks + Recent Financial Alerts */}
               <div className="grid gap-5 lg:grid-cols-12">
-                <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs lg:col-span-8">
+                <div
+                  data-testid="finops-service-breakdown"
+                  className="rounded-2xl border border-border bg-surface p-5 shadow-xs lg:col-span-8"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-ink">
-                      {vi ? "Token tiêu thụ theo dịch vụ (Dịch PDF · Chat AI)" : "Token consumption by service"}
+                      {vi
+                        ? "Token theo dịch vụ (Dịch PDF · Chat AI · OCR ảnh · Đọc bảng · Phân tích hình)"
+                        : "Tokens by service (Translation · Chat · OCR · Table · Figure)"}
                     </h2>
                     <button
                       type="button"
@@ -658,27 +742,69 @@ export function FinOpsWorkspace({
                         : "No token-consuming operations in this period."}
                     </p>
                   ) : (
-                    <div className="mt-4 space-y-3.5">
-                      {serviceItems.map((item) => {
-                        const maxT = Math.max(1, serviceItems[0]?.tokens ?? 1);
-                        const w = Math.max(6, Math.round((item.tokens / maxT) * 100));
-                        return (
-                          <div key={item.key} className="grid grid-cols-[155px_1fr_115px] items-center gap-3 text-xs">
-                            <span className="truncate font-semibold text-ink">
-                              {item.key}
-                            </span>
-                            <div className="h-3 overflow-hidden rounded-full bg-surface-muted">
-                              <div
-                                className="h-full rounded-full"
-                                style={{ width: `${w}%`, backgroundColor: item.color }}
-                              />
-                            </div>
-                            <span className="text-right font-mono font-semibold text-ink">
-                              {fmt(item.tokens)} <span className="text-[10px] font-normal text-ink-muted">({item.calls})</span>
-                            </span>
-                          </div>
-                        );
-                      })}
+                    <div className="mt-4 overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border text-[11px] font-semibold text-ink-muted">
+                            <th scope="col" className="py-2 pr-3">{vi ? "Dịch vụ" : "Service"}</th>
+                            <th scope="col" className="px-2 py-2 text-right">{vi ? "Trang / Vùng / Cache" : "Pages / Regions / Cache"}</th>
+                            <th scope="col" className="px-2 py-2 text-right">{vi ? "Token provider" : "Provider"}</th>
+                            <th scope="col" className="px-2 py-2 text-right">{vi ? "Token trừ gói" : "Plan"}</th>
+                            <th scope="col" className="py-2 pl-2 text-right">{vi ? "Chi phí" : "Cost"}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {serviceItems.map((item) => (
+                            <tr key={item.code} data-finops-service={item.code}>
+                              <td className="py-2.5 pr-3">
+                                <span className="inline-flex items-center gap-2 font-semibold text-ink">
+                                  <span
+                                    className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: item.color }}
+                                  />
+                                  <span>{item.key}</span>
+                                </span>
+                                <span className="ml-1.5 font-mono text-[10px] text-ink-muted">
+                                  ({item.calls})
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5 text-right font-mono text-[11px] text-ink-secondary">
+                                {fmt(item.pageCount)} / {fmt(item.regionCount)} / {fmt(item.cacheHits)}
+                              </td>
+                              <td className="px-2 py-2.5 text-right font-mono text-ink">
+                                <div>{fmt(item.providerTokens)}</div>
+                                {item.providerInputTokens > 0 || item.providerOutputTokens > 0 ? (
+                                  <div className="text-[10px] text-ink-muted">
+                                    in {fmt(item.providerInputTokens)} · out {fmt(item.providerOutputTokens)}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td className="px-2 py-2.5 text-right font-mono font-semibold text-ink">
+                                {fmt(item.userChargedTokens)}
+                                {item.subsidizedTokens > 0 ? (
+                                  <div className="text-[10px] font-normal text-ink-muted">
+                                    +{fmt(item.subsidizedTokens)} {vi ? "hỗ trợ" : "sub"}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td className="py-2.5 pl-2 text-right font-mono text-ink-secondary">
+                                <div>
+                                  {formatEstimatedCost(
+                                    item.estimatedCost,
+                                    item.pricingStatus,
+                                    locale,
+                                  )}
+                                </div>
+                                {item.pricingStatus ? (
+                                  <div className="text-[10px] text-ink-muted">
+                                    {formatPricingStatus(item.pricingStatus, locale)}
+                                  </div>
+                                ) : null}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>
@@ -773,10 +899,16 @@ export function FinOpsWorkspace({
                     3 · Provider cost
                   </p>
                   <p className="mt-1.5 font-mono text-xl font-bold text-ink">
-                    {vi ? "Chưa có đơn giá" : "Unpriced (P0)"}
+                    {formatEstimatedCost(
+                      summaryEstimatedCost,
+                      summaryPricingStatus,
+                      locale,
+                    )}
                   </p>
                   <p className="mt-1 text-xs text-ink-muted">
-                    {vi ? "Chi phí Lexora trả cho provider (tách bạch mô phỏng & thật)." : "Lexora's provider spend (mock vs real isolated)."}
+                    {vi
+                      ? "Chi phí Lexora trả cho provider (chỉ hiện giá khi đã cấu hình, phân biệt thiếu giá với 0)."
+                      : "Provider spend (shown only when priced; strictly distinguishes unpriced from 0)."}
                   </p>
                 </div>
               </div>
@@ -796,7 +928,7 @@ export function FinOpsWorkspace({
                     >
                       <option value="model">{vi ? "Mô hình (Model)" : "Model"}</option>
                       <option value="provider">Provider</option>
-                      <option value="feature">{vi ? "Tính năng (Dịch / Chat)" : "Feature"}</option>
+                      <option value="feature">{vi ? "Tính năng (Dịch / Chat / Vision)" : "Feature (Translate / Chat / Vision)"}</option>
                       <option value="plan">{vi ? "Gói người dùng" : "User plan"}</option>
                       <option value="period">{vi ? "Kỳ thanh toán" : "Billing period"}</option>
                       <option value="token_type">{vi ? "Loại token (Input/Output/Cached)" : "Token type"}</option>
@@ -843,8 +975,8 @@ export function FinOpsWorkspace({
                     </h2>
                     <p className="mt-0.5 text-xs text-ink-muted">
                       {vi
-                        ? "So sánh mức tiêu thụ của từng dịch vụ (Dịch PDF, Chat AI) trên các gói Free · Plus · Pro · Ultra"
-                        : "Compare token share across Free · Plus · Pro · Ultra tiers per AI service"}
+                        ? "So sánh mức tiêu thụ của từng dịch vụ (Dịch PDF, Chat AI, OCR ảnh, Đọc bảng, Phân tích hình) trên các gói Free · Plus · Pro · Ultra"
+                        : "Compare token share across Free · Plus · Pro · Ultra tiers per AI & Vision service"}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-ink-secondary">
@@ -869,11 +1001,18 @@ export function FinOpsWorkspace({
                 ) : (
                   <div className="mt-5 space-y-5">
                     {servicePlanMatrix.map((svc) => (
-                      <div key={svc.label} className="space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-ink">{svc.label}</span>
+                      <div key={svc.code} className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-ink">
+                            {svc.label}
+                            {svc.pageCount > 0 || svc.regionCount > 0 || svc.cacheHits > 0 ? (
+                              <span className="ml-2 font-mono text-[10.5px] font-normal text-ink-muted">
+                                {fmt(svc.pageCount)} {vi ? "trang" : "p"} · {fmt(svc.regionCount)} {vi ? "vùng" : "reg"} · {fmt(svc.cacheHits)} cache
+                              </span>
+                            ) : null}
+                          </span>
                           <span className="font-mono font-semibold text-ink">
-                            {fmt(svc.total)} token
+                            {vi ? "Provider:" : "Provider:"} {fmt(svc.providerTotal)} · {vi ? "Gói:" : "Plan:"} {fmt(svc.chargedTotal)}
                           </span>
                         </div>
                         <div className="flex h-3.5 w-full gap-1 overflow-hidden rounded-full bg-surface-muted">
@@ -916,7 +1055,7 @@ export function FinOpsWorkspace({
                   { label: vi ? "TB mỗi tài liệu" : "Avg / document", value: opsCount > 0 ? `${fmt(totalTokens)} token` : "Chưa có dữ liệu" },
                   { label: vi ? "TB mỗi hội thoại" : "Avg / conversation", value: opsCount > 0 ? `${fmt(avgTokensPerReq)} token` : "Chưa có dữ liệu" },
                   { label: vi ? "TB / user hoạt động" : "Avg / active user", value: usersData.length > 0 && totalTokens > 0 ? `${fmt(totalTokens / usersData.length)} token` : "Chưa có dữ liệu" },
-                  { label: vi ? "Tiết kiệm nhờ cache" : "Cache savings", value: vi ? "Chưa đo (P0)" : "Not measured (P0)" },
+                  { label: vi ? "Lượt dùng cache (Vision/AI)" : "Cache hits", value: totalCacheHits > 0 ? `${fmt(totalCacheHits)} ${vi ? "lượt" : "hits"}` : "0" },
                 ].map((m) => (
                   <div key={m.label} className="rounded-xl border border-border bg-surface p-4 shadow-xs">
                     <p className="text-[11px] text-ink-muted">{m.label}</p>

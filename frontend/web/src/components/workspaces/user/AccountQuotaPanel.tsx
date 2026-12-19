@@ -23,11 +23,17 @@ import {
   type AiOperationItem,
   type AuthMeResponse,
   type UserQuotaResponse,
+  type UserQuotaServiceRow,
   type UserWorkspaceResponse,
 } from "@/lib/api";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
 import { ThemeToggle } from "@/lib/theme";
 import { cn, formatTimestamp } from "@/lib/utils";
+import {
+  VISION_PURPOSES,
+  formatEstimatedCost,
+  visionPurposeLabel,
+} from "@/lib/vision";
 import { workspaceText } from "@/lib/workspace-copy";
 
 export type SettingsSubTab =
@@ -148,6 +154,100 @@ export function AccountQuotaPanel({
     Math.max(0, workspaceData.plan.tokens - workspaceData.plan.used_tokens);
   const settledTokens = quota?.settled_tokens ?? workspaceData.plan.used_tokens;
   const heldTokens = quota?.held_tokens ?? 0;
+
+  // Build service breakdown (including OCR ảnh, Đọc bảng, Phân tích hình) from quota.service_breakdown
+  // or derived from usageHistory, always distinguishing provider_tokens vs plan_charged_tokens and null cost vs 0.
+  const serviceRows: Array<{
+    service: string;
+    calls: number;
+    cacheHits: number;
+    providerTokens: number;
+    planChargedTokens: number;
+    estimatedCost: number | null;
+    pricingStatus: string | null;
+  }> = (() => {
+    const map = new Map<
+      string,
+      {
+        service: string;
+        calls: number;
+        cacheHits: number;
+        providerTokens: number;
+        planChargedTokens: number;
+        estimatedCost: number | null;
+        pricingStatus: string | null;
+      }
+    >();
+
+    // Ensure the 3 Vision services always appear in the breakdown for transparency.
+    for (const purpose of VISION_PURPOSES) {
+      map.set(purpose, {
+        service: purpose,
+        calls: 0,
+        cacheHits: 0,
+        providerTokens: 0,
+        planChargedTokens: 0,
+        estimatedCost: null,
+        pricingStatus: "unpriced",
+      });
+    }
+
+    if (quota?.service_breakdown?.length) {
+      for (const r of quota.service_breakdown as UserQuotaServiceRow[]) {
+        const key = String(r.service || "other");
+        map.set(key, {
+          service: key,
+          calls: Number(r.operation_count ?? r.call_count ?? 0),
+          cacheHits: Number(r.cache_hits ?? 0),
+          providerTokens: Number(r.provider_tokens ?? 0),
+          planChargedTokens: Number(
+            r.user_charged_tokens ?? r.plan_charged_tokens ?? 0,
+          ),
+          estimatedCost:
+            r.estimated_cost === undefined ? null : r.estimated_cost,
+          pricingStatus: r.pricing_status ?? null,
+        });
+      }
+    } else {
+      for (const op of usageHistory) {
+        const key = String(op.operation_type || "other");
+        const cur = map.get(key) ?? {
+          service: key,
+          calls: 0,
+          cacheHits: 0,
+          providerTokens: 0,
+          planChargedTokens: 0,
+          estimatedCost: null,
+          pricingStatus: "unpriced",
+        };
+        cur.calls += 1;
+        if (op.reused) cur.cacheHits += 1;
+        cur.providerTokens += Number(op.provider_tokens ?? op.actual_tokens ?? 0);
+        cur.planChargedTokens += Number(op.plan_charged_tokens ?? 0);
+        if (typeof op.estimated_cost === "number") {
+          cur.estimatedCost = (cur.estimatedCost ?? 0) + op.estimated_cost;
+          cur.pricingStatus = op.pricing_status ?? "priced";
+        }
+        map.set(key, cur);
+      }
+    }
+
+    const order = [
+      "vision_ocr",
+      "table_extraction",
+      "figure_understanding",
+      "translate",
+      "qa",
+    ];
+    return [...map.values()].sort((a, b) => {
+      const ia = order.indexOf(a.service);
+      const ib = order.indexOf(b.service);
+      if (ia !== -1 || ib !== -1) {
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      }
+      return b.providerTokens - a.providerTokens;
+    });
+  })();
 
   const navGroups: Array<{
     heading: string;
@@ -381,6 +481,82 @@ export function AccountQuotaPanel({
                       </div>
                     </div>
                   ) : null}
+                </div>
+              </div>
+
+              {/* Vision & Service Token Breakdown (strictly distinguishes Provider vs Plan tokens & Unpriced vs 0) */}
+              <div
+                data-testid="quota-vision-breakdown"
+                className="overflow-hidden rounded-2xl border border-border bg-surface"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink">
+                      {vi
+                        ? "Chi tiết theo dịch vụ · OCR ảnh, Đọc bảng, Phân tích hình"
+                        : "Usage by service · Image OCR, Table extraction, Figure understanding"}
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-ink-muted">
+                      {vi
+                        ? "Tách bạch token provider, token trừ vào gói và trạng thái đơn giá (không quy đổi tiền khi chưa có giá)."
+                        : "Separates provider tokens, plan-charged tokens, and unpriced status (never converts to currency without pricing)."}
+                    </p>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold text-ink-muted">
+                        <th scope="col" className="px-4 py-2.5">
+                          {vi ? "Dịch vụ" : "Service"}
+                        </th>
+                        <th scope="col" className="px-4 py-2.5 text-right">
+                          {vi ? "Lượt / Cache" : "Ops / Cache"}
+                        </th>
+                        <th scope="col" className="px-4 py-2.5 text-right">
+                          {vi ? "Token provider" : "Provider tokens"}
+                        </th>
+                        <th scope="col" className="px-4 py-2.5 text-right">
+                          {vi ? "Token trừ gói" : "Plan charged"}
+                        </th>
+                        <th scope="col" className="px-4 py-2.5 text-right">
+                          {vi ? "Chi phí" : "Cost"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {serviceRows.map((row) => (
+                        <tr key={row.service} data-service={row.service}>
+                          <td className="px-4 py-2.5 font-medium text-ink">
+                            {visionPurposeLabel(row.service, locale)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono text-ink-secondary">
+                            {row.calls.toLocaleString(vi ? "vi-VN" : "en-US")}
+                            {row.cacheHits > 0
+                              ? ` · ${row.cacheHits} cache`
+                              : ""}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono text-ink">
+                            {row.providerTokens.toLocaleString(
+                              vi ? "vi-VN" : "en-US",
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink">
+                            {row.planChargedTokens.toLocaleString(
+                              vi ? "vi-VN" : "en-US",
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono text-ink-muted">
+                            {formatEstimatedCost(
+                              row.estimatedCost,
+                              row.pricingStatus,
+                              locale,
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
@@ -681,18 +857,19 @@ export function AccountQuotaPanel({
                         <th scope="col" className="px-3 py-2.5">{vi ? t("Thao tác") : "Operation"}</th>
                         <th scope="col" className="px-3 py-2.5">{vi ? "Mô hình" : "Model"}</th>
                         <th scope="col" className="px-3 py-2.5">{vi ? "Trạng thái" : "Status"}</th>
-                        <th scope="col" className="px-3 py-2.5">{vi ? "Trừ gói / Hỗ trợ" : "Plan / Subsidy"}</th>
+                        <th scope="col" className="px-3 py-2.5">{vi ? "Provider / Trừ gói" : "Provider / Plan"}</th>
                         <th scope="col" className="px-3 py-2.5">{vi ? "Chi tiết" : "Details"}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {usageHistory.map((op) => {
                         const isOpen = expandedUsageOpId === op.id;
+                        const provTokens = Number(op.provider_tokens ?? op.actual_tokens ?? 0);
                         return (
                           <tr key={op.id} className="align-top">
                             <td className="px-3 py-2.5">
                               <p className="font-medium text-ink">
-                                {op.operation_type === "translate" ? "Dịch thử" : "Hỏi đáp"}
+                                {visionPurposeLabel(op.operation_type, locale)}
                               </p>
                               <p className="font-mono text-[10px] text-ink-muted">{op.id}</p>
                             </td>
@@ -713,10 +890,17 @@ export function AccountQuotaPanel({
                               </Badge>
                             </td>
                             <td className="px-3 py-2.5 font-mono text-[11px] text-ink">
-                              {op.plan_charged_tokens.toLocaleString("vi-VN")}
-                              {op.subsidized_tokens > 0
-                                ? ` (+${op.subsidized_tokens.toLocaleString("vi-VN")} hỗ trợ)`
-                                : ""}
+                              <div>
+                                {vi ? "Provider:" : "Provider:"}{" "}
+                                {provTokens.toLocaleString("vi-VN")}
+                              </div>
+                              <div>
+                                {vi ? "Gói:" : "Plan:"}{" "}
+                                {op.plan_charged_tokens.toLocaleString("vi-VN")}
+                                {op.subsidized_tokens > 0
+                                  ? ` (+${op.subsidized_tokens.toLocaleString("vi-VN")} ${vi ? "hỗ trợ" : "sub"})`
+                                  : ""}
+                              </div>
                             </td>
                             <td className="px-3 py-2.5">
                               <button

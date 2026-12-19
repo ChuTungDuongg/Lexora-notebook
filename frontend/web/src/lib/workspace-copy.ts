@@ -156,6 +156,25 @@ const EN: Record<string, string> = {
     "Blocks in this scope will be sent to the server provider. The original stays available if translation fails.",
   "Chế độ mô phỏng cục bộ; kết quả không phải bản dịch thật, không gọi API trả phí.":
     "Local mock mode; results are not real translations and make no paid API calls.",
+  "Ngữ cảnh dịch": "Translation context",
+  "Tổng quát": "General",
+  "Truy xuất thông tin": "Information retrieval",
+  "An toàn sản phẩm": "Product safety",
+  "Ngành khác…": "Other domain…",
+  "Nhập tên ngành (tối đa 80 ký tự)": "Enter domain name (max 80 chars)",
+  "Tìm trong PDF": "Search PDF",
+  "Tìm nội dung PDF": "Search PDF content",
+  "Tìm tên tệp": "Filename filter",
+  "PDF đang đọc": "Current PDF",
+  "Notebook hiện tại": "Current notebook",
+  "Toàn thư viện": "Entire library",
+  "Mở nguồn": "Open source",
+  "Đang mở nguồn…": "Opening source…",
+  "Tìm nguồn": "Search sources",
+  "Cuộn đồng bộ": "Sync scroll",
+  "Đã hiệu đính": "Edited",
+  "Mức đoạn": "Block level",
+  "Mức câu": "Sentence level",
 };
 
 export function workspaceText(locale: Locale, text: string): string {
