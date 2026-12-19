@@ -1,12 +1,60 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, BookOpen, CheckCircle2, FileText, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, BookOpen, CheckCircle2, Loader2 } from "lucide-react";
 import { Badge, BadgeTone, EmptyState } from "@/components/ui";
 import { DocumentItem } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { cn, formatBytes, formatDateShort } from "@/lib/utils";
 import { TranslationProgress } from "./TranslationProgress";
+
+const COVER_GRADIENTS = [
+  "from-blue-600 via-indigo-600 to-slate-900",
+  "from-orange-500 via-rose-500 to-slate-900",
+  "from-indigo-600 via-violet-600 to-slate-900",
+  "from-emerald-600 via-teal-600 to-slate-900",
+  "from-sky-500 via-blue-600 to-indigo-900",
+];
+
+function coverForDoc(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) % 997;
+  }
+  return COVER_GRADIENTS[hash % COVER_GRADIENTS.length];
+}
+
+function PdfCoverThumb({
+  doc,
+  isWorking,
+}: {
+  doc: DocumentItem;
+  isWorking: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "relative flex h-12 w-9 shrink-0 flex-col justify-between overflow-hidden rounded-lg bg-gradient-to-br p-1.5 text-white shadow-sm",
+        coverForDoc(doc.id),
+      )}
+      aria-hidden="true"
+    >
+      <span className="line-clamp-2 text-[6.5px] leading-[1.15] font-semibold tracking-tight text-white/95">
+        {doc.title}
+      </span>
+      <span className="font-mono text-[6px] font-medium text-white/75">PDF</span>
+      {isWorking ? (
+        <span className="absolute inset-0 flex items-center justify-center bg-slate-950/45">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-white" />
+        </span>
+      ) : doc.status === "failed" ? (
+        <span className="absolute inset-0 flex items-center justify-center bg-rose-950/65">
+          <AlertTriangle className="h-3.5 w-3.5 text-rose-200" />
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 function statusMeta(
   doc: DocumentItem,
@@ -117,16 +165,8 @@ export function DocumentList({
                   )}
                 >
                   <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                        {st.isWorking ? (
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        ) : doc.status === "failed" ? (
-                          <AlertTriangle className="h-4 w-4 text-danger" aria-hidden="true" />
-                        ) : (
-                          <FileText className="h-4 w-4" aria-hidden="true" />
-                        )}
-                      </span>
+                    <div className="flex items-center gap-3">
+                      <PdfCoverThumb doc={doc} isWorking={st.isWorking} />
                       <div className="min-w-0 max-w-[260px]">
                         <p className="truncate font-semibold text-ink" title={doc.title}>
                           {doc.title}
@@ -200,15 +240,7 @@ export function DocumentList({
           >
             <div>
               <div className="flex items-start justify-between gap-2">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
-                  {st.isWorking ? (
-                    <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                  ) : doc.status === "failed" ? (
-                    <AlertTriangle className="h-5 w-5 text-danger" aria-hidden="true" />
-                  ) : (
-                    <FileText className="h-5 w-5" aria-hidden="true" />
-                  )}
-                </span>
+                <PdfCoverThumb doc={doc} isWorking={st.isWorking} />
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <Badge tone="muted">v{doc.latest_version_number ?? 1}</Badge>
                   <Badge tone={st.tone}>{st.label}</Badge>

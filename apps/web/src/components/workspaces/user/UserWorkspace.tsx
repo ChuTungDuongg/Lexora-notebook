@@ -660,31 +660,38 @@ export function UserWorkspace({
                     <button
                       type="button"
                       aria-label={t("Bật tắt bảng thông tin")}
-                      title={t("Thông tin thư viện")}
+                      aria-pressed={infoOpen}
+                      title={t("Xem chi tiết tài liệu hoặc notebook đang chọn")}
                       onClick={() => {
                         if (window.innerWidth < 1280) setMobileInfoOpen(true);
                         else setInfoOpen((v) => !v);
                       }}
-                      className="flex h-9 w-9 items-center justify-center rounded-md text-ink-muted hover:bg-canvas hover:text-ink"
+                      className={cn(
+                        "inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+                        infoOpen
+                          ? "border-primary/40 bg-primary-soft text-primary"
+                          : "border-border bg-surface text-ink-secondary hover:border-primary/40 hover:bg-canvas hover:text-ink",
+                      )}
                     >
-                      <PanelRight size={17} aria-hidden />
+                      <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{locale === "vi" ? "Chi tiết" : "Inspector"}</span>
                     </button>
-                    <Button
-                      onClick={() => setAddPdfOpen(true)}
-                      className="!min-h-10 !px-3.5 !text-xs"
-                    >
-                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{locale === "vi" ? t("Thêm PDF") : "Upload PDF"}</span>
-                    </Button>
                     <Button
                       variant="secondary"
                       onClick={() => setCreateOpen(true)}
-                      className="!min-h-10 !border-transparent !bg-transparent !px-3 !text-xs !text-ink-secondary"
+                      className="!min-h-10 !rounded-xl !px-3.5 !text-xs"
                     >
                       <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
                         {locale === "vi" ? t("Tạo notebook") : "New notebook"}
                       </span>
+                    </Button>
+                    <Button
+                      onClick={() => setAddPdfOpen(true)}
+                      className="!min-h-10 !rounded-xl !px-4 !text-xs shadow-xs"
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{locale === "vi" ? t("Thêm PDF") : "Upload PDF"}</span>
                     </Button>
                   </div>
                 </div>
@@ -979,7 +986,7 @@ export function UserWorkspace({
                         />
                       </section>
                     ) : null}
-                    <details className="group rounded-2xl border border-border bg-surface p-5 shadow-xs"><summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden group-open:mb-4"><span>{locale === "vi" ? "Sắp xếp theo notebook" : "Organize by notebook"}</span><span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted"><span>{filteredNotebooks.length} notebook</span><ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden="true" /></span></summary>
+                    <details open className="group rounded-2xl border border-border bg-surface p-5 shadow-xs"><summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden group-open:mb-4"><span>{locale === "vi" ? "Sắp xếp theo notebook" : "Organize by notebook"}</span><span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted"><span>{filteredNotebooks.length} notebook</span><ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden="true" /></span></summary>
                       {filteredNotebooks.length === 0 ? (
                         <EmptyState
                           message={
