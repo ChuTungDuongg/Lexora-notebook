@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from lexora_web.ai.policy import MODELS_BY_ID
+from lexora_web.worker_health import health
 
 from .fixtures import FIXTURE_ID, FIXTURE_VERSION, PROMPT_VERSION, evaluate_fixture, fixture_metadata
 from .keys import KEY_ALIASES, key_summary, resolve_key_reference
@@ -127,9 +128,12 @@ class AdminOpsService:
                                         'ORDER BY updated_at DESC,id LIMIT ?',
                                         (*params, *([job_id] if job_id else []), offset + limit)).fetchall()
                     jobs.extend({**dict(row), 'kind': kind} for row in data)
+                heartbeat = health(conn, kind, now)
                 sections[kind] = {'counts': counts, 'oldest_queued_age_seconds': max(0, now - oldest) if oldest else None,
-                                  'heartbeat': {'status': 'unknown', 'last_seen_at': None},
-                                  'heartbeat_message': 'Chưa có dữ liệu heartbeat worker độc lập.'}
+                                  'heartbeat': heartbeat,
+                                  'heartbeat_message': {'unknown': 'Chưa có dữ liệu heartbeat worker độc lập.',
+                                                        'alive': 'Worker có heartbeat mới.',
+                                                        'stale': 'Heartbeat worker đã quá hạn.'}[heartbeat['status']]}
             op_names = columns(conn, 'ai_operations')
             simulated = 'o.is_simulated' if 'is_simulated' in op_names else '1'
             counts = {row['status']: row['n'] for row in conn.execute(

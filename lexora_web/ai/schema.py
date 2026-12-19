@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS free_translation_subsidies (
 CREATE TABLE IF NOT EXISTS subsidy_budget_caps (
  billing_period TEXT PRIMARY KEY, cap_tokens INTEGER NOT NULL CHECK(cap_tokens>=0), updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_ai_ops_owner_period_status ON ai_operations(owner_id,billing_period,status);
+CREATE INDEX IF NOT EXISTS idx_ai_ops_owner_history ON ai_operations(owner_id,created_at DESC,id);
+CREATE INDEX IF NOT EXISTS idx_ai_ops_owner_period_history ON ai_operations(owner_id,billing_period,created_at DESC,id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ai_ops_owner_key ON ai_operations(owner_id,idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_subsidy_owner_period_status ON free_translation_subsidies(owner_id,billing_period,status);
 CREATE INDEX IF NOT EXISTS idx_ledger_user_period_bucket ON token_ledger_entries(user_id,billing_period,bucket);

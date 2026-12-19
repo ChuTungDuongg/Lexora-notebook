@@ -638,7 +638,9 @@ finally:
             proc.wait(timeout=10)
         for pipe in (proc.stdin, proc.stdout, proc.stderr):
             pipe.close()
-    assert not stale.exists()
+    # Recovery now inventories old staging without deleting bytes based only on age.
+    assert stale.exists()
+    assert w.sql("SELECT COUNT(*) n FROM storage_reconciliation WHERE kind='stale_staging'")[0]['n'] == 1
     assert b''.join(storage.read_range(published, 0, len(data) - 1)) == original_bytes
     assert w.sql('SELECT page_number FROM document_pages WHERE document_version_id=? ORDER BY page_number',
                  (ids['version_id'],)) == [{'page_number': i} for i in (1, 2, 3)]
