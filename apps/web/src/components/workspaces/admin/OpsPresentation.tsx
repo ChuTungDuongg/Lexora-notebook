@@ -6,6 +6,7 @@ export interface OpsData {
   updated_at: number;
   summary?: RecordValue;
   breakdown?: RecordValue[];
+  service_breakdown?: RecordValue[];
   pricing?: { message: string };
   ingestion?: {
     counts: RecordValue;

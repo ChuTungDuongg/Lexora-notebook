@@ -216,41 +216,78 @@ export function FinOpsWorkspace({
 
   const summary = useMemo(() => finopsData?.summary ?? {}, [finopsData]);
   const breakdown = useMemo(() => finopsData?.breakdown ?? [], [finopsData]);
+  const serviceBreakdown = useMemo(
+    () => finopsData?.service_breakdown ?? [],
+    [finopsData],
+  );
   const jobs = useMemo(() => monitorData?.jobs ?? [], [monitorData]);
 
   const settledTokens = num(
-    summary.plan_charged_tokens ?? summary.settled_tokens ?? summary.total_settled_tokens,
+    summary.user_charged_tokens ?? summary.plan_charged_tokens ?? summary.settled_tokens,
   );
   const heldTokens = num(summary.held_tokens ?? summary.reserved_tokens);
   const subsidyTokens = num(summary.subsidized_tokens ?? summary.subsidy_tokens);
-  const simulatedTokens = num(summary.simulated_tokens);
-  const realTokens = num(summary.real_tokens);
-  const totalTokens = settledTokens + heldTokens + subsidyTokens;
+  const simulatedTokens = num(summary.mock_provider_tokens ?? summary.simulated_tokens);
+  const realTokens = num(summary.real_provider_tokens ?? summary.real_tokens);
+  const providerTokens = num(summary.provider_tokens);
+  const totalTokens = Math.max(providerTokens, settledTokens + heldTokens + subsidyTokens);
   const opsCount = num(summary.operation_count ?? summary.operations ?? summary.call_count);
-  const unknownCount = num(summary.unknown_count ?? summary.unknown_operations);
+  const unknownCount = num(summary.unknown_operations ?? summary.unknown_count);
   const avgTokensPerReq = opsCount > 0 ? Math.round(totalTokens / opsCount) : 0;
   const budgetPct =
     monthlyBudgetTokens > 0
       ? Math.min(100, Math.round((totalTokens / monthlyBudgetTokens) * 100))
       : 0;
 
+  const serviceItems = useMemo(() => {
+    const labels: Record<string, string> = {
+      translate: vi ? "Dịch PDF song ngữ" : "PDF Translation",
+      qa: vi ? "Chat AI Assistant" : "AI Chat Assistant",
+    };
+    return serviceBreakdown.map((r, i) => {
+      const code = String(r.service ?? "other");
+      const tokens = Math.max(
+        num(r.provider_tokens),
+        num(r.user_charged_tokens) + num(r.subsidized_tokens) + num(r.held_tokens),
+      );
+      return {
+        key: labels[code] ?? code,
+        tokens,
+        calls: num(r.operation_count ?? r.call_count),
+        color: CHART_COLORS[i % CHART_COLORS.length],
+      };
+    });
+  }, [serviceBreakdown, vi]);
+
   // Dynamic Group-by aggregation for Cost Explorer & Overview
   const groupedItems = useMemo(() => {
+    if (groupBy === "feature") {
+      return serviceItems.map((s) => ({
+        key: s.key,
+        tokens: s.tokens,
+        calls: s.calls,
+        simulated: s.tokens,
+        real: 0,
+        color: s.color,
+      }));
+    }
     const map = new Map<string, { tokens: number; calls: number; simulated: number; real: number }>();
     for (const row of breakdown) {
       let key = "";
-      if (groupBy === "model") key = String(row.model ?? row.model_id ?? "Lexora AI");
-      else if (groupBy === "provider") key = String(row.provider ?? (num(row.simulated_tokens) > 0 ? "Mock Gateway" : "Luna"));
-      else if (groupBy === "feature") key = String(row.operation_type ?? row.feature ?? "Dịch PDF / Q&A");
-      else if (groupBy === "plan") key = String(row.plan_code ?? "Free");
-      else if (groupBy === "period") key = String(row.period ?? row.billing_period ?? "2026-12");
-      else key = num(row.cached_tokens) > 0 ? "Cached" : "Input / Output";
+      if (groupBy === "model") key = String(row.model_id ?? row.model ?? "Lexora AI");
+      else if (groupBy === "provider") key = row.is_simulated ? "Mock Gateway (P0)" : "Luna Provider";
+      else if (groupBy === "plan") key = String(row.plan_code ?? "free").toUpperCase();
+      else if (groupBy === "period") key = String(row.billing_period ?? row.period ?? "2026-12");
+      else key = num(row.subsidized_tokens) > 0 ? (vi ? "Trợ giá Free" : "Free subsidy") : (vi ? "Tính vào gói" : "Plan-charged");
 
       const cur = map.get(key) ?? { tokens: 0, calls: 0, simulated: 0, real: 0 };
-      cur.tokens += num(row.plan_charged_tokens ?? row.settled_tokens ?? row.total_tokens ?? row.tokens);
-      cur.calls += num(row.operations ?? row.call_count ?? row.count);
-      cur.simulated += num(row.simulated_tokens);
-      cur.real += num(row.real_tokens);
+      cur.tokens += Math.max(
+        num(row.provider_tokens),
+        num(row.user_charged_tokens) + num(row.subsidized_tokens) + num(row.held_tokens),
+      );
+      cur.calls += num(row.operation_count ?? row.call_count);
+      cur.simulated += row.is_simulated ? num(row.provider_tokens) : 0;
+      cur.real += row.is_simulated ? 0 : num(row.provider_tokens);
       map.set(key, cur);
     }
     return [...map.entries()]
@@ -260,17 +297,17 @@ export function FinOpsWorkspace({
         color: CHART_COLORS[i % CHART_COLORS.length],
       }))
       .sort((a, b) => b.tokens - a.tokens);
-  }, [breakdown, groupBy]);
+  }, [breakdown, groupBy, serviceItems, vi]);
 
   const modelDonutItems = useMemo(() => {
     const map = new Map<string, number>();
     for (const row of breakdown) {
-      const k = String(row.model ?? row.model_id ?? "Lexora AI");
-      map.set(
-        k,
-        (map.get(k) ?? 0) +
-          num(row.plan_charged_tokens ?? row.settled_tokens ?? row.total_tokens ?? row.tokens),
+      const k = String(row.model_id ?? row.model ?? "Lexora AI");
+      const tok = Math.max(
+        num(row.provider_tokens),
+        num(row.user_charged_tokens) + num(row.subsidized_tokens) + num(row.held_tokens),
       );
+      map.set(k, (map.get(k) ?? 0) + tok);
     }
     return [...map.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -564,33 +601,45 @@ export function FinOpsWorkspace({
               {/* Bottom Row: Top 5 Tasks + Recent Financial Alerts */}
               <div className="grid gap-5 lg:grid-cols-12">
                 <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs lg:col-span-8">
-                  <h2 className="text-sm font-semibold text-ink">
-                    {vi ? "Top tác vụ tiêu thụ nhiều nhất" : "Top consuming operations"}
-                  </h2>
-                  {groupedItems.length === 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-ink">
+                      {vi ? "Token tiêu thụ theo dịch vụ (Dịch PDF · Chat AI)" : "Token consumption by service"}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGroupBy("feature");
+                        onNavigate("finops-explorer");
+                      }}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      {vi ? "Phân tích chi tiết →" : "Explore →"}
+                    </button>
+                  </div>
+                  {serviceItems.length === 0 ? (
                     <p className="mt-4 text-xs text-ink-muted">
                       {vi
                         ? "Chưa có tác vụ tiêu thụ token trong khoảng đo."
                         : "No token-consuming operations in this period."}
                     </p>
                   ) : (
-                    <div className="mt-4 space-y-3">
-                      {groupedItems.slice(0, 5).map((item) => {
-                        const maxT = Math.max(1, groupedItems[0]?.tokens ?? 1);
+                    <div className="mt-4 space-y-3.5">
+                      {serviceItems.map((item) => {
+                        const maxT = Math.max(1, serviceItems[0]?.tokens ?? 1);
                         const w = Math.max(6, Math.round((item.tokens / maxT) * 100));
                         return (
-                          <div key={item.key} className="grid grid-cols-[140px_1fr_90px] items-center gap-3 text-xs">
-                            <span className="truncate font-medium text-ink-secondary">
+                          <div key={item.key} className="grid grid-cols-[155px_1fr_115px] items-center gap-3 text-xs">
+                            <span className="truncate font-semibold text-ink">
                               {item.key}
                             </span>
-                            <div className="h-2.5 overflow-hidden rounded-full bg-surface-muted">
+                            <div className="h-3 overflow-hidden rounded-full bg-surface-muted">
                               <div
-                                className="h-full rounded-full bg-primary"
-                                style={{ width: `${w}%` }}
+                                className="h-full rounded-full"
+                                style={{ width: `${w}%`, backgroundColor: item.color }}
                               />
                             </div>
                             <span className="text-right font-mono font-semibold text-ink">
-                              {fmt(item.tokens)}
+                              {fmt(item.tokens)} <span className="text-[10px] font-normal text-ink-muted">({item.calls})</span>
                             </span>
                           </div>
                         );

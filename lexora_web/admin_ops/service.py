@@ -54,7 +54,7 @@ class AdminOpsService:
             simulated = 'o.is_simulated' if 'is_simulated' in names else '1'
             provider_report = 'o.provider_reported_tokens' if 'provider_reported_tokens' in names else '0'
             overrun = 'o.usage_overrun_tokens' if 'usage_overrun_tokens' in names else '0'
-            rows = conn.execute(f"""SELECT o.id,o.model_id,o.plan_code,o.billing_period,o.status,
+            rows = conn.execute(f"""SELECT o.id,o.operation_type,o.model_id,o.plan_code,o.billing_period,o.status,
                 {simulated} AS is_simulated, {overrun} AS usage_overrun_tokens,
                 MAX({provider_report},COALESCE(u.tokens,0)) AS provider_tokens,
                 COALESCE(a.calls,0) AS call_count,COALESCE(l.held,0) AS held_tokens,
@@ -95,9 +95,19 @@ class AdminOpsService:
             groups[key]['operation_count'] += 1
         breakdown = sorted(groups.values(), key=lambda row: (row['billing_period'], row['model_id'], row['plan_code'],
                                                             row['is_simulated']), reverse=True)
+        svc_groups: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            svc = str(row['operation_type'] or 'other')
+            if svc not in svc_groups:
+                svc_groups[svc] = {'service': svc, 'operation_count': 0, **{name: 0 for name in fields}}
+            for name in fields:
+                svc_groups[svc][name] += row[name]
+            svc_groups[svc]['operation_count'] += 1
+        service_breakdown = sorted(svc_groups.values(), key=lambda r: (r['provider_tokens'], r['user_charged_tokens']), reverse=True)
         return {'updated_at': int(time.time()), 'window': period, 'unit': 'tokens',
                 'cohort': 'operations_created_in_window; lifetime events for those operations',
                 'summary': summary, 'breakdown': breakdown[offset:offset + limit],
+                'service_breakdown': service_breakdown,
                 'total': len(breakdown), 'limit': limit, 'offset': offset,
                 'pricing': {'status': 'unavailable', 'message': 'Chưa có dữ liệu giá', 'estimated_cost': None},
                 'accounting_notes': ['Chỉ cộng bucket total; Pro/Ultra là hạn mức con.',
