@@ -210,7 +210,8 @@ class Vision:
             if (
                 not previous
                 and c.execute(
-                    "SELECT 1 FROM ai_operations WHERE owner_id=%s AND idempotency_key=%s", (uid, key)
+                    "SELECT 1 FROM ai_operations WHERE owner_id=%s AND idempotency_key=%s "
+                    "UNION ALL SELECT 1 FROM qa_answers WHERE owner_id=%s AND request_key=%s", (uid, key, uid, key)
                 ).fetchone()
             ):
                 raise error("IDEMPOTENCY_CONFLICT")

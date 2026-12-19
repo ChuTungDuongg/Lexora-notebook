@@ -1,6 +1,7 @@
 """Reusable evidence service. A fresh SQL snapshot fences both search and resolve."""
 
 import json
+from contextlib import nullcontext
 from typing import Any, Never
 
 from fastapi import HTTPException
@@ -74,7 +75,7 @@ def pieces(row: Any, whole: bool) -> list[tuple[str, list[Hit]]]:
     return [(s["source_text"], [span(s)]) for s in sentences(row, row) if s["rects"]]
 
 
-def rank(rows: Any, words: list[str], branch: str) -> list[Hit]:
+def rank(rows: Any, words: list[str], branch: str, *, full: bool = False) -> list[Hit]:
     results = []
     wanted = set(words)
     for row in rows:
@@ -109,7 +110,7 @@ def rank(rows: Any, words: list[str], branch: str) -> list[Hit]:
             }
             hit.update(
                 spans=spans,
-                excerpt=text[:500],
+                excerpt=text if full else text[:500],
                 matched_language="vi" if branch == "C" else "en",
                 order=(row["title"], row["page_number"], row["block_index"], index),
             )
@@ -122,12 +123,12 @@ class Retrieval:
         self.db = db
         self.settings = settings
 
-    def access(self, ctx: Any, scope: Scope) -> tuple[list[str], list[str]]:
+    def access(self, ctx: Any, scope: Scope, *, conn: Any = None) -> tuple[list[str], list[str]]:
         if ctx.user.role != "user":
             deny(403)
         ids = scope.ids if scope.type == "document_versions" else None
         book = scope.ids[0] if scope.type == "notebook" else None
-        with self.db.connect() as conn:
+        with nullcontext(conn) if conn is not None else self.db.connect() as conn:
             rows = conn.execute(
                 queries.ACCESS, dict(uid=ctx.user.id, sid=ctx.session.id, ids=ids, book=book)
             ).fetchall()
@@ -146,7 +147,7 @@ class Retrieval:
         with self.db.connect() as conn:
             return [dict(r) for r in conn.execute(query + queries.LOAD, params)]
 
-    def search(self, ctx: Any, body: Search, mode: str = "D") -> Hit:
+    def search(self, ctx: Any, body: Search, mode: str = "D", *, page: int | None = None) -> Hit:
         profile = resolve_context(body.context)
         versions, initial = self.access(ctx, body.scope)
         warnings = initial.copy()
@@ -155,6 +156,7 @@ class Retrieval:
             warnings.append("no_search_terms")
         params = dict(
             versions=versions,
+            page=page,
             context=profile["requested_context"],
             profile=json.dumps(profile, sort_keys=True),
             prompt=profile["prompt_version"],

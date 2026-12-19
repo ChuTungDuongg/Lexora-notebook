@@ -69,7 +69,7 @@ SOURCE = (
     + """, matches AS MATERIALIZED (
  SELECT b.id,b.page_id,b.block_index,b.document_version_id,ts_rank(search_vector(b.text),q.terms) score
  FROM document_blocks b CROSS JOIN q
- WHERE b.document_version_id=ANY(%(versions)s) AND search_vector(b.text) @@ q.terms
+ WHERE b.document_version_id=ANY(%(versions)s) AND (%(page)s::int IS NULL OR b.page_number=%(page)s) AND search_vector(b.text) @@ q.terms
 ), candidates AS (
  SELECT coalesce(a.id,m.id) AS id,NULL::text AS aligned,sum(m.score) AS score
  FROM matches m LEFT JOIN document_blocks a ON a.page_id=m.page_id
@@ -84,7 +84,7 @@ TARGET = (
     + """, candidates AS (
  SELECT t.block_id AS id,CASE WHEN t.edited_at IS NULL THEN t.sentences_json END AS aligned,ts_rank(search_vector(t.target_text),q.terms) AS score
  FROM chosen JOIN translated_blocks t USING(job_id,block_id) CROSS JOIN q
- WHERE search_vector(t.target_text) @@ q.terms
+ WHERE (%(page)s::int IS NULL OR EXISTS (SELECT FROM document_blocks b WHERE b.id=t.block_id AND b.page_number=%(page)s)) AND search_vector(t.target_text) @@ q.terms
 )"""
 )
 DIRECT = "WITH candidates AS (SELECT %(block)s::text AS id,NULL::text AS aligned,1 AS score)"

@@ -57,7 +57,7 @@ class AdminOpsService:
             overrun = 'o.usage_overrun_tokens' if 'usage_overrun_tokens' in names else '0'
             rows = conn.execute(f"""SELECT o.id,o.operation_type,o.model_id,o.plan_code,o.billing_period,o.status,
                 o.document_version_id,o.provider_input_tokens,o.provider_output_tokens,
-                v.page_number,v.region_id,v.state vision_state,v.elapsed_ms,v.cached_input_tokens,v.image_tokens,
+                v.page_number,v.region_id,v.state vision_state,v.elapsed_ms,coalesce(v.cached_input_tokens,qm.cached_tokens) cached_input_tokens,v.image_tokens,
                 COALESCE(k.hits,0) cache_hits,rc.input_per_million,rc.cached_per_million,rc.output_per_million,
                 {simulated} AS is_simulated, {overrun} AS usage_overrun_tokens,
                 GREATEST({provider_report},COALESCE(u.tokens,0)) AS provider_tokens,
@@ -68,11 +68,12 @@ class AdminOpsService:
                 COALESCE(s.subsidized_tokens,0) AS subsidy_recorded_tokens
                 FROM ai_operations o
                 LEFT JOIN vision_jobs v ON v.operation_id=o.id
+                LEFT JOIN qa_meter qm ON qm.operation_id=o.id
                 LEFT JOIN translation_jobs tj ON tj.operation_id=o.id
                 LEFT JOIN (SELECT job_id,count(*) hits FROM vision_keys WHERE cache_hit GROUP BY job_id) k ON k.job_id=o.id
                 LEFT JOIN LATERAL (SELECT input_per_million,cached_per_million,output_per_million
                     FROM provider_rate_cards WHERE verified AND provider='openai' AND image_in_input
-                    AND model=coalesce(v.provider_model,tj.provider_model) AND valid_from<=o.created_at
+                    AND model=coalesce(v.provider_model,tj.provider_model,qm.model) AND valid_from<=o.created_at
                     AND valid_until>o.created_at ORDER BY valid_from DESC LIMIT 1) rc ON true
                 LEFT JOIN (SELECT operation_id,COUNT(*) calls FROM ai_attempts GROUP BY operation_id) a ON a.operation_id=o.id
                 LEFT JOIN (SELECT operation_id,SUM(delta_tokens) tokens FROM ai_usage_events GROUP BY operation_id) u

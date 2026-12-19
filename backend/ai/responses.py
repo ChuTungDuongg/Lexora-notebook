@@ -1,6 +1,31 @@
 """One bounded, non-retrying server-side Responses transport."""
 
 import http.client
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Usage:
+    input: int
+    output: int
+    cached: int | None = None
+    image: int | None = None
+
+    def __post_init__(self) -> None:
+        if any(type(x) is not int or x < 0 or x > 100_000_000 for x in (self.input, self.output)):
+            raise ValueError("Invalid usage")
+        if any(
+            x is not None and (type(x) is not int or not 0 <= x <= self.input)
+            for x in (self.cached, self.image)
+        ):
+            raise ValueError("Invalid usage details")
+
+
+@dataclass(frozen=True)
+class Outcome:
+    usage: Usage | None
+    output: str = ""
+    rejected: bool = False
 
 
 def post_response(key: str, body: bytes, request_id: str) -> tuple[int, bytes]:

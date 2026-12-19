@@ -311,7 +311,9 @@ class TokenLedgerRepository:
                     )
                 return self._operation(conn, user.id, old["id"]), True
             if conn.execute(
-                "SELECT 1 FROM vision_keys WHERE owner_id=%s AND request_key=%s", (user.id, idempotency_key)
+                "SELECT 1 FROM vision_keys WHERE owner_id=%s AND request_key=%s "
+                "UNION ALL SELECT 1 FROM qa_answers WHERE owner_id=%s AND request_key=%s",
+                (user.id, idempotency_key, user.id, idempotency_key),
             ).fetchone():
                 raise LedgerError(409, "IDEMPOTENCY_CONFLICT", "Khóa yêu cầu đã được dùng cho nội dung khác.")
             if estimated_tokens < 0:
@@ -489,6 +491,11 @@ class TokenLedgerRepository:
     ) -> Row:
         with self.db.transaction() as conn:
             op = self._operation(conn, owner_id, operation_id)
+            if (
+                op["operation_type"] == "qa"
+                and conn.execute("SELECT 1 FROM qa_meter WHERE operation_id=%s", (operation_id,)).fetchone()
+            ):
+                raise LedgerError(409, "QA_RECONCILIATION_REQUIRED", "Đối soát qua dịch vụ hỏi đáp.")
             if op["operation_type"] in ("vision_ocr", "table_extraction", "figure_understanding"):
                 raise LedgerError(409, "VISION_RECONCILIATION_REQUIRED", "Đối soát tại checkpoint Vision.")
             if conn.execute(
@@ -684,6 +691,19 @@ class TokenLedgerRepository:
             "UPDATE ai_attempts SET status='failed',error_code=COALESCE(%s,error_code),finished_at=%s WHERE operation_id=%s",
             (error_code, now, op["id"]),
         )
+        if op["operation_type"] == "qa":
+            conn.execute(
+                """UPDATE qa_answers SET state=%s,available_after=(
+                SELECT granted_tokens-held_tokens-settled_tokens FROM token_buckets
+                WHERE user_id=%s AND billing_period=%s AND bucket='total')
+                WHERE operation_id=%s""",
+                (
+                    "cancelled" if reason == "cancelled_before_dispatch" else "provider_error",
+                    op["owner_id"],
+                    op["billing_period"],
+                    op["id"],
+                ),
+            )
         return self._operation(conn, op["owner_id"], op["id"])
 
     def release_operation(

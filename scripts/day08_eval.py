@@ -149,6 +149,7 @@ def main() -> None:
             params = dict(
                 versions=list(ids.values()),
                 words=["light", "sales", "basket"],
+                page=None,
                 uid=ctx.user.id,
                 sid=ctx.session.id,
                 book=None,

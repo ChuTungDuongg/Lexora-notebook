@@ -37,8 +37,14 @@ def usage(request: Request, ctx: AuthCtxDep, db: DbDep, settings: SettingsDep,
           limit: Annotated[int, Query(ge=1, le=200)] = 50,
           offset: Annotated[int, Query(ge=0)] = 0) -> dict[str, Any]:
     authorize(request, ctx, db)
-    return TokenLedgerRepository(db, settings).list_operations(
+    result = TokenLedgerRepository(db, settings).list_operations(
         ctx.user.id, billing_period=billing_period, limit=limit, offset=offset)
+    # Financial history is not a transcript. Keep old package totals even
+    # when a private answer or the underlying document no longer exists.
+    for op in result['operations']:
+        if op['operation_type'] == 'qa':
+            op.update(result_text=None, document_id='', document_version_id='', scope='')
+    return result
 
 
 @ai_router.get('/ai/operations', response_model=UsageHistoryResponse)
@@ -46,9 +52,7 @@ def list_ai_operations(request: Request, ctx: AuthCtxDep, db: DbDep, settings: S
                        billing_period: Annotated[str | None, Query(pattern=r'^\d{4}-(0[1-9]|1[0-2])$')] = None,
                        limit: Annotated[int, Query(ge=1, le=200)] = 50,
                        offset: Annotated[int, Query(ge=0)] = 0) -> dict[str, Any]:
-    authorize(request, ctx, db)
-    return TokenLedgerRepository(db, settings).list_operations(
-        ctx.user.id, billing_period=billing_period, limit=limit, offset=offset)
+    return usage(request, ctx, db, settings, billing_period, limit, offset)
 
 
 @ai_router.post('/ai/operations', dependencies=[Depends(verify_csrf)])
@@ -58,7 +62,7 @@ def create(request: Request, ctx: AuthCtxDep, db: DbDep, body: CreateAiOperation
     authorize(request, ctx, db)
     try:
         result = request.app.state.ai_gateway.create_and_dispatch(
-            ctx.user, **body.model_dump(), idempotency_key=idempotency_key, request=request)
+            ctx.user, **{**body.model_dump(), 'client_source': 'web'}, idempotency_key=idempotency_key, request=request)
         if isinstance(result, tuple):
             operation, reused = result
             return {**operation, 'reused': reused}
@@ -76,7 +80,7 @@ def owned_operation(request: Request, ctx: Any, db: Any, settings: Any, operatio
         raise HTTPException(404, detail={'code': 'OPERATION_NOT_FOUND', 'message': 'Không tìm thấy thao tác AI.'})
     # Reuse library policy to enforce document permission revocation.
     request.app.state.library.policy.authorize(
-        request, ctx, 'document', op['document_id'], owner_only=op['operation_type'] == 'translate')
+        request, ctx, 'document_version', op['document_version_id'], owner_only=op['operation_type'] == 'translate')
     return op
 
 

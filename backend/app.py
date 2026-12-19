@@ -85,9 +85,9 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
         response.headers["X-Request-ID"] = request.state.request_id
         # Authentication dependencies execute before route handlers, including CSRF.
         # Audit failed authentication here so all library endpoints are covered.
-        if request.url.path.startswith("/api/retrieval/"):
+        if request.url.path.startswith(("/api/retrieval/", "/api/qa/", "/api/ai/", "/api/user/")):
             response.headers["Cache-Control"] = "private, no-store"
-        prefixes = ("/api/retrieval", "/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations", "/api/ai", "/api/user/quota", "/api/user/usage")
+        prefixes = ("/api/qa", "/api/retrieval", "/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations", "/api/ai", "/api/user/quota", "/api/user/usage")
         if response.status_code == 401 and any(request.url.path == p or request.url.path.startswith(p + "/") for p in prefixes):
             from backend.library.policy import audit_denial
             from backend.security import SESSION_COOKIE_NAME
@@ -140,6 +140,10 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     from backend.retrieval.service import Retrieval
     app.state.retrieval = Retrieval(db, resolved)
     app.include_router(retrieval_router)
+    from backend.qa.router import qa_router
+    from backend.qa.service import Questions
+    app.state.qa = Questions(app.state.ai_gateway, app.state.retrieval)
+    app.include_router(qa_router)
     from backend.vision.router import router as vision_router
     from backend.vision.service import Vision
     app.state.vision = Vision(app.state.ai_gateway, storage)

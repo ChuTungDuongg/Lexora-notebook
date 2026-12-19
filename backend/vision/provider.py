@@ -4,11 +4,12 @@ import base64
 import json
 import math
 import os
-from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.ai.responses import Outcome as Outcome
+from backend.ai.responses import Usage as Usage
 from backend.ai.responses import post_response
 from backend.translation.provider import provider_availability
 
@@ -29,30 +30,6 @@ class Reading(BaseModel):
     text: str = Field(max_length=4500)
     description: str = Field(max_length=800)
     uncertain: bool
-
-
-@dataclass(frozen=True)
-class Usage:
-    input: int
-    output: int
-    cached: int | None = None
-    image: int | None = None
-
-    def __post_init__(self) -> None:
-        if any(type(x) is not int or x < 0 or x > 100_000_000 for x in (self.input, self.output)):
-            raise ValueError("Invalid usage")
-        if any(
-            x is not None and (type(x) is not int or not 0 <= x <= self.input)
-            for x in (self.cached, self.image)
-        ):
-            raise ValueError("Invalid usage details")
-
-
-@dataclass(frozen=True)
-class Outcome:
-    usage: Usage | None
-    output: str = ""
-    rejected: bool = False
 
 
 def payload(model: str, region: Row, image: bytes = b"") -> Row:

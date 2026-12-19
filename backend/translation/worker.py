@@ -578,13 +578,17 @@ def main():
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
+    from backend.qa.service import Questions
+    from backend.retrieval.service import Retrieval
     from backend.vision.service import Vision
+    qa = Questions(worker.gateway, Retrieval(worker.db, settings))
     recovery = Vision(worker.gateway, None)
     next_check = 0.0
     with closing(worker.db), worker.heartbeat.running():
         while not worker.stopped:
             if time.monotonic() >= next_check:
                 recovery.recover()
+                qa.recover()
                 next_check = time.monotonic() + 30
             result = worker.process_one_job(max_batches=args.max_batches)
             if args.once and (not result or args.max_batches):

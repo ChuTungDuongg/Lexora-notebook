@@ -98,6 +98,10 @@ class AiGatewayService:
         """Only invoked after a durable dispatch claim, outside SQL transactions."""
         return provider.extract(job, image)
 
+    def answer_question(self, provider: Any, request: Any, attempt_id: str) -> Any:
+        """Only after the durable QA claim. No network retries."""
+        return provider.answer(request, attempt_id)
+
     def translate_batch(self, provider, job, batch, blocks):
         """Single server Gateway boundary; worker journals dispatch before invoking this."""
         return provider.translate(job, batch, blocks)
