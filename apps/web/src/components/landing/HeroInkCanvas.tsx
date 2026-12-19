@@ -212,7 +212,7 @@ function rotateAround(
   return [cx + dx * c - dy * s, cy + dx * s + dy * c];
 }
 
-export function HeroInkCanvas() {
+export function HeroInkCanvas({ hideControls = false }: { hideControls?: boolean } = {}) {
   const { locale } = useLocale();
   const { theme } = useTheme();
   const isDarkRef = useRef(theme === "dark");
@@ -300,8 +300,9 @@ export function HeroInkCanvas() {
     resize();
 
     const firstCloud: CloudPoint[] = clouds[SCIENCE_FORMS[0].id];
-    const scaleFor = () => Math.min(width * 0.4, height * 0.34);
-    const centerFor = () => ({ cx: width * 0.5, cy: height * 0.37 });
+    const scaleFor = () =>
+      hideControls ? Math.min(width, height) * 0.43 : Math.min(width * 0.4, height * 0.34);
+    const centerFor = () => ({ cx: width * 0.5, cy: hideControls ? height * 0.5 : height * 0.37 });
 
     const { cx: initCx, cy: initCy } = centerFor();
     const initScale = scaleFor();
@@ -863,7 +864,7 @@ export function HeroInkCanvas() {
       canvas.removeEventListener("click", handleClick);
       window.removeEventListener("resize", resize);
     };
-  }, [clouds, reducedMotion, selectForm]);
+  }, [clouds, hideControls, reducedMotion, selectForm]);
 
   const currentForm = SCIENCE_FORMS[activeIndex];
   const activeCopy =
@@ -886,6 +887,7 @@ export function HeroInkCanvas() {
       />
 
       {/* Active Discipline Caption & Interactive Morph Switcher */}
+      {!hideControls && (
       <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-2 sm:inset-x-3 sm:bottom-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="pointer-events-auto h-[78px] w-full max-w-[330px] rounded-2xl border border-primary/20 bg-surface/92 px-3.5 py-2.5 shadow-sm backdrop-blur-md">
@@ -971,6 +973,7 @@ export function HeroInkCanvas() {
           })}
         </div>
       </div>
+      )}
     </div>
   );
 }
