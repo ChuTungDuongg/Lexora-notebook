@@ -1,6 +1,7 @@
 "use client";
+import Link from "next/link";
 import { AccountQuotaPanel } from "./AccountQuotaPanel";
-import { SegmentedBarCard, TickBarMetric } from "../admin/OpsCharts";
+import { DonutQuotaCard, SegmentedBarCard } from "../admin/OpsCharts";
 import { useSmartRefresh } from "@/lib/useSmartRefresh";
 import { workspaceText } from "@/lib/workspace-copy";
 
@@ -689,50 +690,137 @@ export function UserWorkspace({
                 </div>
                 </div>
 
-                {/* Tactile Sypher-Style Real-Data Library Overview Strip */}
+                {/* Budget Quota Left (Donut Pie Chart) + Equal-Height Library Summary */}
                 {!activeNotebook ? (() => {
                   const readyCount = allDocuments.filter((d) => d.status === "ready").length;
                   const processingCount = allDocuments.filter((d) => d.status === "processing" || d.status === "pending").length;
                   const failedCount = allDocuments.filter((d) => d.status === "failed").length;
                   const totalPages = allDocuments.reduce((sum, d) => sum + (d.page_count || d.pages || 0), 0);
-                  const tokenRatio = quota && quota.plan_tokens > 0 ? quota.available_tokens / quota.plan_tokens : 1;
-                  const uploadLimit = quota?.upload_usage.upload_limit ?? null;
-                  const usedUploads = quota?.upload_usage.used_uploads ?? allDocuments.length;
-                  const uploadRatio = uploadLimit && uploadLimit > 0 ? Math.min(1, usedUploads / uploadLimit) : (allDocuments.length > 0 ? 1 : 0);
+                  const pctLeft =
+                    quota && quota.plan_tokens > 0
+                      ? Math.round((quota.available_tokens / quota.plan_tokens) * 100)
+                      : 100;
+                  const continueDocs = allDocuments.slice(0, 3);
+                  const cardThemes = [
+                    {
+                      bg: "bg-blue-50/80 dark:bg-blue-950/35 border-blue-200/70 dark:border-blue-800/40",
+                      cover: "from-blue-600 via-indigo-600 to-slate-900",
+                    },
+                    {
+                      bg: "bg-amber-50/80 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/40",
+                      cover: "from-orange-500 via-rose-500 to-slate-900",
+                    },
+                    {
+                      bg: "bg-violet-50/80 dark:bg-violet-950/35 border-violet-200/70 dark:border-violet-800/40",
+                      cover: "from-indigo-600 via-violet-600 to-slate-900",
+                    },
+                  ];
+                  const nbMap = new Map(notebooks.map((nb) => [nb.id, nb.title]));
+
                   return (
-                    <div className="grid gap-4 lg:grid-cols-12">
-                      {quota ? (
-                        <button type="button" onClick={() => setSection("account")} data-testid="library-quota-summary" className="text-left transition-transform hover:-translate-y-0.5 lg:col-span-4">
-                          <TickBarMetric
-                            title={locale === "vi" ? "Token khả dụng · Mô phỏng" : "Available tokens · Mock"}
-                            valueLabel={quota.available_tokens.toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}
-                            sublabel={locale === "vi" ? `Đang giữ: ${quota.held_tokens.toLocaleString("vi-VN")} →` : `Held: ${quota.held_tokens.toLocaleString("en-US")} →`}
-                            ratio={tokenRatio}
-                            accentColor="#2563EB"
-                          />
-                        </button>
+                    <div className="space-y-6">
+                      <div className="grid items-stretch gap-4 lg:grid-cols-12">
+                        {quota ? (
+                          <button
+                            type="button"
+                            onClick={() => setSection("account")}
+                            data-testid="library-quota-summary"
+                            className="h-full text-left transition-transform hover:-translate-y-0.5 lg:col-span-6"
+                          >
+                            <DonutQuotaCard
+                              title={locale === "vi" ? "Hạn mức Token còn lại · Mô phỏng" : "Budget Quota Left · Mock"}
+                              centerValue={`${pctLeft}%`}
+                              centerLabel={locale === "vi" ? "còn lại" : "left"}
+                              footerNote={locale === "vi" ? "Chi tiết sổ token →" : "Token ledger →"}
+                              segments={[
+                                { label: locale === "vi" ? "Khả dụng" : "Available", value: quota.available_tokens, color: "#2563EB" },
+                                { label: locale === "vi" ? "Đã chốt" : "Settled", value: quota.settled_tokens, color: "#10B981" },
+                                { label: locale === "vi" ? "Đang giữ" : "Held", value: quota.held_tokens, color: "#F59E0B" },
+                              ]}
+                            />
+                          </button>
+                        ) : null}
+                        <div className={quota ? "h-full lg:col-span-6" : "h-full lg:col-span-12"}>
+                          <div className="h-full [&>div]:h-full">
+                            <SegmentedBarCard
+                              title={
+                                locale === "vi"
+                                  ? `Trạng thái thư viện · ${totalPages} trang`
+                                  : `Library status · ${totalPages} pages`
+                              }
+                              unit="PDF"
+                              segments={[
+                                { label: locale === "vi" ? "Sẵn sàng" : "Ready", value: readyCount, color: "#2563EB" },
+                                { label: locale === "vi" ? "Đang xử lý" : "Processing", value: processingCount, color: "#F59E0B" },
+                                { label: locale === "vi" ? "Cần kiểm tra" : "Failed", value: failedCount, color: "#EF4444" },
+                              ]}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {continueDocs.length > 0 ? (
+                        <section aria-label={locale === "vi" ? "Đọc tiếp" : "Continue reading"} className="space-y-3">
+                          <h2 className="text-base font-semibold tracking-tight text-ink">
+                            {locale === "vi" ? "Đọc tiếp" : "Continue reading"}
+                          </h2>
+                          <div className="grid gap-4 md:grid-cols-3">
+                            {continueDocs.map((doc, idx) => {
+                              const theme = cardThemes[idx % cardThemes.length];
+                              const pages = doc.page_count || doc.pages || 1;
+                              const pct = doc.progress_percent ?? (doc.status === "ready" ? 100 : 25);
+                              const nbName = nbMap.get(doc.notebook_id) || "Notebook";
+                              return (
+                                <Link
+                                  key={doc.id}
+                                  href={`/app/notebooks/${doc.notebook_id}/documents/${doc.id}`}
+                                  className={`group flex items-center gap-4 rounded-2xl border p-4 no-underline transition-all hover:-translate-y-0.5 hover:shadow-md ${theme.bg}`}
+                                >
+                                  <div
+                                    className={`flex h-24 w-18 shrink-0 flex-col justify-between rounded-xl bg-gradient-to-br p-2.5 text-white shadow-md ${theme.cover}`}
+                                  >
+                                    <span className="line-clamp-3 text-[10px] leading-tight font-semibold">
+                                      {doc.title}
+                                    </span>
+                                    <span className="font-mono text-[9px] text-white/75">
+                                      PDF
+                                    </span>
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-[11px] font-medium text-ink-muted">
+                                      {nbName}
+                                    </p>
+                                    <h3 className="mt-0.5 truncate text-sm font-semibold text-ink group-hover:text-primary">
+                                      {doc.title}
+                                    </h3>
+                                    <div className="mt-3 flex items-center gap-2">
+                                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+                                        <div
+                                          className="h-full rounded-full bg-primary"
+                                          style={{ width: `${Math.max(8, Math.min(100, pct))}%` }}
+                                        />
+                                      </div>
+                                      <span className="font-mono text-[11px] font-medium text-ink-secondary">
+                                        {pct}%
+                                      </span>
+                                    </div>
+                                    <p className="mt-1.5 text-[11px] text-ink-muted">
+                                      {locale === "vi" ? `${pages} trang` : `${pages} pages`} ·{" "}
+                                      {doc.status === "ready"
+                                        ? locale === "vi"
+                                          ? "Sẵn sàng"
+                                          : "Ready"
+                                        : locale === "vi"
+                                          ? "Đang xử lý"
+                                          : "Processing"}
+                                    </p>
+                                  </div>
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </section>
                       ) : null}
-                      <div className={quota ? "lg:col-span-5" : "lg:col-span-8"}>
-                        <SegmentedBarCard
-                          title={locale === "vi" ? "Trạng thái tài liệu PDF" : "PDF library status"}
-                          unit="PDF"
-                          segments={[
-                            { label: locale === "vi" ? "Sẵn sàng" : "Ready", value: readyCount, color: "#2563EB" },
-                            { label: locale === "vi" ? "Đang xử lý" : "Processing", value: processingCount, color: "#F59E0B" },
-                            { label: locale === "vi" ? "Cần kiểm tra" : "Failed", value: failedCount, color: "#EF4444" },
-                          ]}
-                        />
-                      </div>
-                      <div className={quota ? "lg:col-span-3" : "lg:col-span-4"}>
-                        <TickBarMetric
-                          title={locale === "vi" ? "Lượt tải & quy mô" : "Uploads & pages"}
-                          valueLabel={uploadLimit !== null ? `${usedUploads}/${uploadLimit}` : `${allDocuments.length} PDF`}
-                          sublabel={`${totalPages} ${locale === "vi" ? "trang" : "pages"}`}
-                          ratio={uploadRatio}
-                          accentColor="#10B981"
-                          ticks={16}
-                        />
-                      </div>
                     </div>
                   );
                 })() : null}

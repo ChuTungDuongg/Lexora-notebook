@@ -16,6 +16,110 @@ export interface TrendSeries {
   values: number[];
 }
 
+export function DonutQuotaCard({
+  title,
+  centerValue,
+  centerLabel,
+  segments,
+  footerNote,
+}: {
+  title: string;
+  centerValue: string;
+  centerLabel: string;
+  segments: ChartSegment[];
+  footerNote?: string;
+}) {
+  const total = Math.max(
+    1,
+    segments.reduce((sum, s) => sum + Math.max(0, s.value), 0),
+  );
+  const r = 34;
+  const circ = 2 * Math.PI * r;
+  const rings = segments.reduce<Array<{ label: string; color: string; dash: number; offset: number }>>(
+    (list, seg) => {
+      const frac = Math.max(0, seg.value) / total;
+      const dash = frac * circ;
+      const prevEnd = list.length > 0 ? list[list.length - 1].offset - list[list.length - 1].dash : 0;
+      return [...list, { label: seg.label, color: seg.color, dash, offset: prevEnd }];
+    },
+    [],
+  );
+
+  return (
+    <div className="flex h-full flex-col justify-between rounded-2xl border border-border bg-surface p-5 shadow-xs">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
+          {title}
+        </h3>
+        {footerNote ? (
+          <span className="text-xs font-medium text-primary">{footerNote}</span>
+        ) : null}
+      </div>
+
+      <div className="mt-3 flex items-center gap-5">
+        <div className="relative h-24 w-24 shrink-0">
+          <svg
+            viewBox="0 0 88 88"
+            className="h-full w-full -rotate-90"
+            role="img"
+            aria-label={`${title}: ${centerValue}`}
+          >
+            <circle
+              cx="44"
+              cy="44"
+              r={r}
+              fill="none"
+              stroke="var(--color-border)"
+              strokeWidth="10"
+              opacity="0.45"
+            />
+            {rings.map((ring) => {
+              if (ring.dash <= 0) return null;
+              return (
+                <circle
+                  key={ring.label}
+                  cx="44"
+                  cy="44"
+                  r={r}
+                  fill="none"
+                  stroke={ring.color}
+                  strokeWidth="10"
+                  strokeDasharray={`${ring.dash} ${circ}`}
+                  strokeDashoffset={ring.offset}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+          </svg>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="font-mono text-sm font-bold text-ink">
+              {centerValue}
+            </span>
+            <span className="text-[10px] text-ink-muted">{centerLabel}</span>
+          </div>
+        </div>
+
+        <ul className="min-w-0 flex-1 space-y-2 text-xs">
+          {segments.map((seg) => (
+            <li key={seg.label} className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-1.5 text-ink-secondary">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: seg.color }}
+                />
+                <span className="truncate">{seg.label}</span>
+              </span>
+              <span className="font-mono font-semibold text-ink">
+                {seg.value.toLocaleString("vi-VN")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 export function TickBarMetric({
   title,
   valueLabel,
