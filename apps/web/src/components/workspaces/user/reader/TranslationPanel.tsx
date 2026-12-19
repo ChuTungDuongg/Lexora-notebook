@@ -25,7 +25,7 @@ const STATUS: Record<string, string> = {
   cancelled: "Đã hủy",
   cancel_requested: "Đang hủy có kiểm soát",
   failed: "Dịch thất bại",
-  unknown: "UNKNOWN · chờ đối soát",
+  unknown: "Đang xác minh kết quả",
   needs_confirmation: "Cần xác nhận lại ngân sách",
   blocked: "Cần xử lý trước khi tiếp tục",
 };
@@ -324,7 +324,9 @@ export function TranslationPanel({
                 <span className="font-mono text-[11px] text-ink-muted">
                   {job.status === "completed"
                     ? `${t("Anh → Việt")} · ${job.model}`
-                    : `${job.completed_batches}/${job.total_batches} batch · ${job.model}`}
+                    : locale === "vi"
+                      ? `Đã xử lý ${job.completed_batches}/${job.total_batches} phần (${job.total_batches > 0 ? Math.round((job.completed_batches / job.total_batches) * 100) : 0}%)`
+                      : `${job.completed_batches}/${job.total_batches} parts (${job.total_batches > 0 ? Math.round((job.completed_batches / job.total_batches) * 100) : 0}%)`}
                 </span>
               </div>
 
@@ -376,12 +378,18 @@ export function TranslationPanel({
               </div>
             ) : null}
 
-            {job.error_message ? (
+            {job.error_message || job.status === "unknown" ? (
               <p
                 role="alert"
-                className="rounded-lg border border-danger/25 bg-danger-bg px-2.5 py-1.5 text-[11px] text-danger"
+                className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-[11.5px] leading-5 text-ink"
               >
-                {job.error_code}: {job.error_message}
+                {job.status === "unknown"
+                  ? locale === "vi"
+                    ? "Kết nối tới máy chủ dịch tạm thời gián đoạn. Hệ thống đang đối soát tự động và đảm bảo không tính phí lặp — bạn vẫn đọc được bản gốc bình thường."
+                    : "Connection to the translation service was interrupted. Your balance is protected against duplicate charges while we reconcile."
+                  : locale === "vi"
+                    ? "Không thể hoàn tất lượt dịch này. Bạn có thể bấm Dịch lại sau ít phút."
+                    : "Could not complete this translation. Please try again shortly."}
               </p>
             ) : null}
           </div>

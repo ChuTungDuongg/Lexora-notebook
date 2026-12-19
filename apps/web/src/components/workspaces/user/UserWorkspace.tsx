@@ -546,26 +546,23 @@ export function UserWorkspace({
         >
           {/* Notebook context is shown only inside a notebook. */}
           {section === "library" && activeNotebook ? (
-            <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 lg:px-6">
-              <div className="flex min-w-0 items-center gap-2">
-
-            {section === "library" && activeNotebook ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveNotebookId(null);
-                      setSelectedDocument(null);
-                    }}
-                    aria-label={
-                      locale === "vi"
-                        ? "Quay lại danh sách notebook"
-                        : "Back to notebooks"
-                    }
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-canvas hover:text-ink"
-                  >
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                ) : null}
+            <header className="flex h-12 shrink-0 items-center border-b border-border bg-surface/90 px-4 backdrop-blur-sm lg:px-8">
+              <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveNotebookId(null);
+                    setSelectedDocument(null);
+                  }}
+                  aria-label={
+                    locale === "vi"
+                      ? "Quay lại danh sách notebook"
+                      : "Back to notebooks"
+                  }
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-canvas hover:text-ink"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
 
                 <nav
                   aria-label="Breadcrumb"
@@ -582,50 +579,14 @@ export function UserWorkspace({
                   >
                     {locale === "vi" ? t("Thư viện") : "Library"}
                   </button>
-                  {section === "library" && activeNotebook ? (
-                    <>
-                      <ChevronRight
-                        className="h-3.5 w-3.5 shrink-0 opacity-60"
-                        aria-hidden="true"
-                      />
-                      <span className="truncate font-semibold text-ink">
-                        {activeNotebook.title}
-                      </span>
-                    </>
-                  ) : null}
-                </nav>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      typeof window !== "undefined" &&
-                      window.innerWidth < 1280
-                    ) {
-                      setMobileInfoOpen(true);
-                    } else {
-                      setInfoOpen((v) => !v);
-                    }
-                  }}
-                  aria-label={
-                    locale === "vi"
-                      ? t("Bật tắt bảng thông tin")
-                      : "Toggle info panel"
-                  }
-                  className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
-                    infoOpen
-                      ? "border-primary/40 bg-primary-soft text-primary"
-                      : "border-border bg-surface text-ink-secondary hover:bg-canvas",
-                  )}
-                >
-                  <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">
-                    {locale === "vi" ? "Thông tin" : "Info"}
+                  <ChevronRight
+                    className="h-3.5 w-3.5 shrink-0 opacity-60"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-semibold text-ink">
+                    {activeNotebook.title}
                   </span>
-                </button>
+                </nav>
               </div>
             </header>
           ) : null}
