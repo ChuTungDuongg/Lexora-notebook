@@ -108,6 +108,20 @@ export function ReaderWorkspace({
   const [showThumbnails, setShowThumbnails] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
   const [syncScroll, setSyncScroll] = useState(true);
+
+  // Ctrl/Cmd + Wheel (or trackpad pinch) over the PDF document zooms ONLY the PDF, not the page UI.
+  useEffect(() => {
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest("#reader-original-pane")) return;
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 10 : -10;
+      setZoom((prev) => Math.max(50, Math.min(220, prev + step)));
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, []);
   const [mobileTab, setMobileTab] = useState("original");
   const [translationActive, setTranslationActive] = useState(false);
   const [highlight, setHighlight] = useState<TranslationBlock | null>(null);
