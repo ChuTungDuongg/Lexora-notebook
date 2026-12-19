@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Check, Clock, Sparkles } from "lucide-react";
+import { ArrowUpRight, BarChart3, Check, Clock, Compass, Sparkles } from "lucide-react";
 import { Badge, Button, EmptyState } from "@/components/ui";
 import {
   type AiOperationItem,
@@ -28,6 +28,46 @@ const COVER_GRADIENTS = [
 ];
 
 const CHART_COLORS = ["#2563EB", "#10B981", "#8B5CF6", "#F59E0B", "#0EA5E9", "#EC4899"];
+
+const DISCIPLINE_CATALOG: Array<{
+  id: string;
+  vi: string;
+  en: string;
+  keywords: string[];
+}> = [
+  { id: "dna", vi: "Sinh học phân tử", en: "Molecular Biology", keywords: ["dna", "rna", "gene", "bio", "sinh học", "cell", "protein", "genome"] },
+  { id: "microscope", vi: "Y sinh & Vi sinh", en: "Biomedicine", keywords: ["clinical", "medical", "y học", "y sinh", "virus", "vaccine", "patient", "cancer", "health"] },
+  { id: "botany", vi: "Thực vật & Sinh thái", en: "Botany & Ecology", keywords: ["plant", "botany", "ecology", "thực vật", "sinh thái", "forest", "climate"] },
+  { id: "chemistry", vi: "Hóa học", en: "Chemistry", keywords: ["chem", "molecule", "polymer", "acid", "hóa học", "reaction", "catalyst"] },
+  { id: "math", vi: "Toán học", en: "Mathematics", keywords: ["math", "theorem", "calculus", "algebra", "toán", "probability", "statistics", "matrix"] },
+  { id: "atom", vi: "Vật lý & Quang học", en: "Physics & Optics", keywords: ["physics", "quantum", "light", "color", "optic", "atom", "vật lý", "quang học", "ánh sáng", "energy"] },
+  { id: "telescope", vi: "Thiên văn học", en: "Astronomy", keywords: ["astro", "galaxy", "star", "planet", "thiên văn", "cosmos", "redshift"] },
+  { id: "spacecraft", vi: "Hàng không vũ trụ", en: "Aerospace", keywords: ["aerospace", "orbit", "satellite", "rocket", "vũ trụ", "flight"] },
+  { id: "binary", vi: "Khoa học máy tính & AI", en: "Computer Science & AI", keywords: ["ai", "neural", "learning", "transformer", "algorithm", "software", "máy tính", "trí tuệ", "llm", "deep", "code", "data"] },
+  { id: "microchip", vi: "Điện tử & Vi mạch", en: "Electronics", keywords: ["chip", "circuit", "semiconductor", "điện tử", "vi mạch", "fpga", "sensor"] },
+  { id: "gear", vi: "Kỹ thuật cơ khí", en: "Mechanical Eng.", keywords: ["mechanical", "torque", "gear", "robot", "cơ khí", "thermodynamic"] },
+  { id: "automotive", vi: "Công nghệ ô tô", en: "Automotive", keywords: ["automotive", "vehicle", "engine", "ô tô", "ev", "battery"] },
+  { id: "architecture", vi: "Xây dựng & Kiến trúc", en: "Architecture", keywords: ["architecture", "structural", "civil", "kiến trúc", "xây dựng", "urban"] },
+  { id: "economics", vi: "Kinh tế & Thị trường", en: "Economics & Markets", keywords: ["econ", "market", "finance", "trade", "kinh tế", "thị trường", "price", "vendor", "sales", "business", "bank"] },
+  { id: "law", vi: "Luật học", en: "Law & Policy", keywords: ["law", "legal", "court", "statute", "luật", "pháp lý", "policy", "contract"] },
+  { id: "criminology", vi: "Tội phạm học & Pháp y", en: "Criminology", keywords: ["forensic", "crime", "fingerprint", "tội phạm", "pháp y", "investigation"] },
+  { id: "military", vi: "Chiến lược & An ninh", en: "Defense & Security", keywords: ["defense", "security", "military", "quân sự", "an ninh", "cyber"] },
+  { id: "psychology", vi: "Tâm lý & Khoa học thần kinh", en: "Psychology", keywords: ["psych", "cognitive", "brain", "tâm lý", "behavior", "memory"] },
+  { id: "journalism", vi: "Báo chí & Truyền thông", en: "Journalism & Media", keywords: ["media", "journalism", "press", "báo chí", "truyền thông", "news"] },
+  { id: "history", vi: "Lịch sử", en: "History", keywords: ["history", "ancient", "century", "lịch sử", "archive", "war"] },
+  { id: "book", vi: "Nhân văn & Ngôn ngữ", en: "Humanities & Languages", keywords: ["language", "reading", "literature", "philosophy", "nhân văn", "ngôn ngữ", "translation", "design"] },
+  { id: "music", vi: "Nghệ thuật & Âm nhạc", en: "Arts & Music", keywords: ["music", "art", "acoustic", "âm nhạc", "nghệ thuật", "harmony"] },
+];
+
+function detectDiscipline(doc: DocumentItem, notebookTitle: string) {
+  const haystack = `${doc.title} ${doc.original_filename} ${doc.category} ${notebookTitle}`.toLowerCase();
+  for (const d of DISCIPLINE_CATALOG) {
+    if (d.keywords.some((kw) => haystack.includes(kw))) {
+      return d;
+    }
+  }
+  return DISCIPLINE_CATALOG[20]; // Default: Humanities & Languages
+}
 
 export function RecentReadingPanel({
   documents,
@@ -139,6 +179,7 @@ export function PersonalStatsPanel({
 }) {
   const { locale } = useLocale();
   const vi = locale === "vi";
+  const [subTab, setSubTab] = useState<"overview" | "disciplines">("overview");
   const totalPages = documents.reduce((sum, d) => sum + (d.page_count || d.pages || 0), 0);
   const totalBytes = documents.reduce((sum, d) => sum + (d.file_size || 0), 0);
   const readyDocs = documents.filter((d) => d.status === "ready").length;
@@ -146,6 +187,27 @@ export function PersonalStatsPanel({
     quota && quota.plan_tokens > 0
       ? Math.round((quota.available_tokens / quota.plan_tokens) * 100)
       : 100;
+
+  const nbMap = new Map(notebooks.map((nb) => [nb.id, nb.title]));
+  const classifiedDocs = documents.map((doc) => ({
+    doc,
+    discipline: detectDiscipline(doc, nbMap.get(doc.notebook_id) ?? ""),
+  }));
+  const disciplineCounts = classifiedDocs.reduce<Record<string, number>>((acc, item) => {
+    acc[item.discipline.id] = (acc[item.discipline.id] ?? 0) + 1;
+    return acc;
+  }, {});
+  const detectedDisciplineItems = Object.entries(disciplineCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, count], idx) => {
+      const def = DISCIPLINE_CATALOG.find((d) => d.id === id) ?? DISCIPLINE_CATALOG[20];
+      return {
+        id,
+        label: vi ? def.vi : def.en,
+        value: count,
+        color: CHART_COLORS[idx % CHART_COLORS.length],
+      };
+    });
 
   const nbItems = notebooks.map((nb, i) => ({
     label: nb.title,
@@ -170,13 +232,144 @@ export function PersonalStatsPanel({
           </h1>
           <p className="mt-1 text-sm text-ink-muted">
             {documents.length} PDF · {totalPages} {vi ? "trang" : "pages"} · {formatBytes(totalBytes)} ·{" "}
-            {usageHistory.length} {vi ? "lượt AI kỳ này" : "AI operations this period"}
+            {detectedDisciplineItems.length}/22 {vi ? "lĩnh vực khoa học" : "scientific fields"}
           </p>
         </div>
-        <Button variant="secondary" onClick={onOpenAccount}>
-          {vi ? "Xem chi tiết sổ Token →" : "Open full Token Ledger →"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-border bg-canvas p-1">
+            <button
+              type="button"
+              onClick={() => setSubTab("overview")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                subTab === "overview"
+                  ? "bg-surface text-primary shadow-2xs"
+                  : "text-ink-muted hover:text-ink",
+              )}
+            >
+              <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{vi ? "Tổng quan" : "Overview"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab("disciplines")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                subTab === "disciplines"
+                  ? "bg-surface text-primary shadow-2xs"
+                  : "text-ink-muted hover:text-ink",
+              )}
+            >
+              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {vi ? "Ngành khoa học" : "Disciplines"} ({detectedDisciplineItems.length})
+              </span>
+            </button>
+          </div>
+          <Button variant="secondary" onClick={onOpenAccount}>
+            {vi ? "Sổ Token →" : "Token Ledger →"}
+          </Button>
+        </div>
       </div>
+
+      {subTab === "disciplines" ? (
+        <div className="space-y-5">
+          <div className="grid items-stretch gap-4 lg:grid-cols-12">
+            <div className="lg:col-span-6">
+              <DonutQuotaCard
+                title={vi ? "Phân bổ ngành khoa học đã đọc" : "Detected scientific disciplines"}
+                centerValue={`${detectedDisciplineItems.length}/22`}
+                centerLabel={vi ? "lĩnh vực" : "fields"}
+                footerNote={vi ? "Tự nhận diện PDF (P0)" : "Auto-detected (P0)"}
+                segments={
+                  detectedDisciplineItems.length > 0
+                    ? detectedDisciplineItems.slice(0, 5)
+                    : [{ label: vi ? "Chưa có PDF" : "No PDFs", value: 1, color: "#CBD5E1" }]
+                }
+              />
+            </div>
+            <div className="lg:col-span-6">
+              <div className="h-full [&>div]:h-full">
+                <CategoryBreakdownCard
+                  title={vi ? "Tỷ trọng tài liệu theo ngành" : "Documents by discipline"}
+                  items={detectedDisciplineItems}
+                  unit="PDF"
+                  emptyText={
+                    vi
+                      ? "Tải PDF lên để hệ thống tự động nhận diện lĩnh vực khoa học."
+                      : "Upload PDFs to automatically classify their scientific disciplines."
+                  }
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 22-Discipline Coverage Matrix */}
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-ink">
+                {vi ? "Bản đồ phủ 22 lĩnh vực khoa học" : "22 Scientific Disciplines Coverage"}
+              </h2>
+              <Badge tone="muted">
+                {vi ? "Phân loại tự động · Sẵn sàng nối AI Day 07" : "Auto-classified · Ready for Day 07 AI"}
+              </Badge>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {DISCIPLINE_CATALOG.map((d) => {
+                const cnt = disciplineCounts[d.id] ?? 0;
+                return (
+                  <span
+                    key={d.id}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium",
+                      cnt > 0
+                        ? "border-primary/40 bg-primary-soft text-primary"
+                        : "border-border bg-canvas/50 text-ink-muted",
+                    )}
+                  >
+                    <span>{vi ? d.vi : d.en}</span>
+                    {cnt > 0 ? (
+                      <span className="rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-on-primary">
+                        {cnt}
+                      </span>
+                    ) : null}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Per-Document Detected Discipline Table */}
+          {classifiedDocs.length > 0 ? (
+            <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+              <div className="border-b border-border px-5 py-3.5 text-sm font-semibold text-ink">
+                {vi ? "Kết quả nhận diện theo từng tài liệu PDF" : "Per-document discipline detection"}
+              </div>
+              <div className="divide-y divide-border">
+                {classifiedDocs.map(({ doc, discipline }) => (
+                  <Link
+                    key={doc.id}
+                    href={`/app/notebooks/${doc.notebook_id}/documents/${doc.id}`}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs no-underline transition-colors hover:bg-canvas/70"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-ink">{doc.title}</p>
+                      <p className="truncate font-mono text-[11px] text-ink-muted">
+                        {nbMap.get(doc.notebook_id) ?? "Notebook"} · {doc.original_filename}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge>{vi ? discipline.vi : discipline.en}</Badge>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <>
 
       <div className="grid items-stretch gap-4 lg:grid-cols-12">
         {quota ? (
@@ -237,6 +430,8 @@ export function PersonalStatsPanel({
           />
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
