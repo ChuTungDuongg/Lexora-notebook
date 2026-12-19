@@ -233,7 +233,7 @@ def test_upload_contract_idempotency_dedup_and_conflict(client):
     assert counts(client.app.state.db)==before
     usage=client.get('/api/user/upload-usage').json()
     assert usage['used_uploads']==1 and usage['remaining_uploads']==2
-    assert usage['token_allowance_is_sample_data'] is True
+    assert usage['token_allowance_is_sample_data'] is False
     for url in (f"/api/ingestion-jobs/{accepted['job_id']}",f"/api/document-versions/{accepted['version_id']}/progress",f"/api/documents/{accepted['document_id']}"):
         body=client.get(url)
         assert body.status_code==200
