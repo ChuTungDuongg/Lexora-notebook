@@ -78,6 +78,11 @@ class AiAttemptResponse(StrictModel):
 
 
 class AiOperationResponse(StrictModel):
+    is_simulated: int = 1
+    provider_input_tokens: int = 0
+    provider_output_tokens: int = 0
+    provider_reported_tokens: int = 0
+    usage_overrun_tokens: int = 0
     id: str
     owner_id: str
     idempotency_key: str

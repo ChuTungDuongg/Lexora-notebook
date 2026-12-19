@@ -53,7 +53,12 @@ def login(page: Page, email: str = "minh.nguyen@lexora.local", home: str = "/app
     # Local Dev IdP renders account anchors, not radio inputs or a password form.
     page.locator('a[href^="/api/auth/login?"]').filter(has_text=email).click()
     expect(page).to_have_url(re.compile(re.escape(home) + r"(?:\?.*)?$"))
-    expect(page.get_by_role("button", name="Đăng xuất", exact=True)).to_be_visible()
+    if home == "/app":
+        page.get_by_role("button", name="Menu tài khoản", exact=True).click()
+        expect(page.get_by_role("menuitem", name="Đăng xuất", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+    else:
+        expect(page.get_by_role("button", name="Đăng xuất", exact=True)).to_be_visible()
 
 
 def no_overflow(page: Page) -> None:
@@ -100,7 +105,8 @@ def test_UI_03_login_logout(page: Page) -> None:
     expect(page).to_have_url(re.compile(r"/login$"))
     page.locator('a[href^="/api/auth/login?"]').filter(has_text="minh.nguyen@lexora.local").click()
     expect(page).to_have_url(re.compile(r"/app$"))
-    page.get_by_role("button", name="Đăng xuất", exact=True).click()
+    page.get_by_role("button", name="Menu tài khoản", exact=True).click()
+    page.get_by_role("menuitem", name="Đăng xuất", exact=True).click()
     expect(page).to_have_url(re.compile(r"/login\?reason=logged_out"))
     assert (page.request.get("/api/auth/me")).status == 401
     page.goto("/app")
@@ -110,42 +116,49 @@ def test_UI_03_login_logout(page: Page) -> None:
 def test_UI_04_user_and_u02(page: Page) -> None:
     login(page)
     expect(page.get_by_role("heading", name="Tài liệu của bạn")).to_be_visible()
+    page.get_by_role("button", name="Dạng danh sách", exact=True).click()
     documents = page.get_by_role("table", name="Danh sách tài liệu PDF", exact=True)
     document = documents.get_by_role("row").filter(has=page.get_by_text("Light and Color", exact=True))
     expect(document).to_be_visible()
     expect(document.get_by_role("link", name="Đọc PDF", exact=True)).to_have_attribute(
         "href", "/app/notebooks/nb_minh_science/documents/doc_minh_light_color"
     )
-    page.get_by_role("button", name="Tài khoản", exact=True).click()
-    # Day 03 labels sample quota on the Account screen instead of the old card.
-    expect(page.get_by_text("Hạn mức mẫu P0", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Menu tài khoản", exact=True).click()
+    page.get_by_role("menuitem", name="Tài khoản & hạn mức", exact=True).click()
+    # Day 05 replaced sample quota with the actual ledger; Day 06 keeps that contract.
+    expect(page.get_by_test_id("account-quota-summary")).to_be_visible()
     workspace = page.request.get("/api/user/workspace")
-    assert workspace.status == 200 and workspace.json()["plan"]["is_sample_data"] is True
+    assert workspace.status == 200 and workspace.json()["plan"]["is_sample_data"] is False
     expect(page.get_by_role("combobox", name="Mô hình AI", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Lexora Desktop", exact=True).click()
-    page.get_by_role("button", name="Kiểm tra và tải Desktop").click()
-    release_dialog = page.get_by_role("dialog", name="Kiểm tra Lexora Desktop", exact=True)
-    expect(release_dialog).to_be_visible()
+    # Day 06 product navigation moves Desktop to the public landing page.
+    page.goto("/#desktop")
+    desktop = page.locator("#desktop")
+    expect(desktop).to_be_visible()
     with page.expect_response(lambda response: "/v1/releases/latest?" in response.url) as pending:
-        release_dialog.get_by_role("button", name="Kiểm tra phiên bản", exact=True).click()
+        desktop.get_by_role("button", name="Kiểm tra phiên bản", exact=True).click()
     response = pending.value
     assert response.status == 200
     body = response.json()
     assert body["channel"] == "stable" and body["latest_version"] == "1.3.0"
-    expect(release_dialog.get_by_role("link", name="Tải bản 1.3.0 từ nguồn chính thức")).to_be_visible()
+    expect(desktop.get_by_role("link", name="Tải bản 1.3.0 từ nguồn chính thức")).to_be_visible()
+
 
 
 def test_UI_05_admin(page: Page) -> None:
     login(page, "an.pham@lexora.local", "/admin")
-    expect(page.get_by_role("heading", name="Toàn cảnh Lexora")).to_be_visible()
-    for button, caption in (
-        ("Người dùng", "Người dùng"),
-        ("Nhân viên và quyền", "Nhân viên và quyền truy cập"),
-        ("Phiên bản Desktop", "Toàn bộ bản phát hành Desktop"),
-        ("Nhật ký kiểm toán", "Nhật ký kiểm toán gần đây"),
+    expect(page.get_by_role("heading", name="Tổng quan", exact=True)).to_be_visible()
+    for group, link, caption in (
+        ("Tài khoản và quyền", "Người dùng", "Người dùng"),
+        ("Tài khoản và quyền", "Nhân viên và quyền", "Nhân viên và quyền"),
+        ("Hệ thống", "Phiên bản Desktop", "Phiên bản Desktop"),
+        ("Hệ thống", "Nhật ký kiểm toán và truy cập", "Nhật ký kiểm toán và truy cập"),
     ):
-        page.get_by_role("button", name=button, exact=True).click()
+        branch = page.get_by_role("button", name=group, exact=True)
+        if branch.get_attribute("aria-expanded") != "true":
+            branch.click()
+        page.get_by_role("link", name=link, exact=True).click()
         expect(page.get_by_role("table", name=caption, exact=True)).to_be_visible()
+
 
 
 @pytest.mark.parametrize("expired", [False, True])

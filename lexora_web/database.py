@@ -198,6 +198,10 @@ class LexoraDatabase:
             migrate_ingestion(conn)
             from lexora_web.ai.schema import migrate as migrate_ai
             migrate_ai(conn)
+            from lexora_web.translation.schema import migrate as migrate_translation
+            migrate_translation(conn)
+            from lexora_web.admin_ops.schema import migrate as migrate_admin_ops
+            migrate_admin_ops(conn)
 
     def seed_dev_fixtures(self, issuer: str = DEV_ISSUER) -> None:
         """Seed deterministic P0 dev/test identities, staff grants, and desktop releases."""

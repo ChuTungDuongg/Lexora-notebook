@@ -443,7 +443,8 @@ export async function apiFetch<T>(
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
   }
-  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
   if (options.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -504,7 +505,9 @@ export async function fetchNotebooks(
   if (params.limit !== undefined) sp.set("limit", String(params.limit));
   if (params.offset !== undefined) sp.set("offset", String(params.offset));
   const qs = sp.toString();
-  return apiFetch<NotebookListResponse>(`/api/notebooks${qs ? `?${qs}` : ""}`, { signal });
+  return apiFetch<NotebookListResponse>(`/api/notebooks${qs ? `?${qs}` : ""}`, {
+    signal,
+  });
 }
 
 export async function createNotebook(
@@ -523,11 +526,14 @@ export async function renameNotebook(
   payload: { title?: string; description?: string },
   csrfToken?: string,
 ): Promise<NotebookItem> {
-  return apiFetch<NotebookItem>(`/api/notebooks/${encodeURIComponent(notebookId)}`, {
-    method: "PATCH",
-    body: JSON.stringify(payload),
-    csrfToken,
-  });
+  return apiFetch<NotebookItem>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      csrfToken,
+    },
+  );
 }
 
 export async function fetchNotebookDocuments(
@@ -548,7 +554,12 @@ export async function fetchNotebookDocuments(
 }
 
 export async function fetchDocuments(
-  params: { q?: string; notebook_id?: string; limit?: number; offset?: number } = {},
+  params: {
+    q?: string;
+    notebook_id?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
   signal?: AbortSignal,
 ): Promise<DocumentListResponse> {
   const sp = new URLSearchParams();
@@ -557,16 +568,21 @@ export async function fetchDocuments(
   if (params.limit !== undefined) sp.set("limit", String(params.limit));
   if (params.offset !== undefined) sp.set("offset", String(params.offset));
   const qs = sp.toString();
-  return apiFetch<DocumentListResponse>(`/api/documents${qs ? `?${qs}` : ""}`, { signal });
+  return apiFetch<DocumentListResponse>(`/api/documents${qs ? `?${qs}` : ""}`, {
+    signal,
+  });
 }
 
 export async function fetchDocumentDetail(
   documentId: string,
   signal?: AbortSignal,
 ): Promise<DocumentDetailResponse> {
-  return apiFetch<DocumentDetailResponse>(`/api/documents/${encodeURIComponent(documentId)}`, {
-    signal,
-  });
+  return apiFetch<DocumentDetailResponse>(
+    `/api/documents/${encodeURIComponent(documentId)}`,
+    {
+      signal,
+    },
+  );
 }
 
 export async function fetchVersionProgress(
@@ -593,10 +609,16 @@ export async function fetchCitation(
   citationId: string,
   signal?: AbortSignal,
 ): Promise<CitationItem> {
-  return apiFetch<CitationItem>(`/api/citations/${encodeURIComponent(citationId)}`, { signal });
+  return apiFetch<CitationItem>(
+    `/api/citations/${encodeURIComponent(citationId)}`,
+    { signal },
+  );
 }
 
-export function documentVersionContentUrl(versionId: string, download = false): string {
+export function documentVersionContentUrl(
+  versionId: string,
+  download = false,
+): string {
   const base = `/api/document-versions/${encodeURIComponent(versionId)}/content`;
   return download ? `${base}?download=1` : base;
 }
@@ -624,6 +646,7 @@ export async function uploadNotebookPdf(
   options: {
     title?: string;
     autoTranslate?: boolean;
+    translationConfirmed?: boolean;
     idempotencyKey: string;
     csrfToken?: string;
     signal?: AbortSignal;
@@ -636,6 +659,14 @@ export async function uploadNotebookPdf(
   }
   if (options.autoTranslate) {
     form.append("auto_translate", "true");
+    form.append("translation_model", "lexora");
+    form.append("source_language", "en");
+    form.append("target_language", "vi");
+    form.append("translation_context", "general");
+    form.append(
+      "translation_confirmed",
+      String(options.translationConfirmed === true),
+    );
   }
   return apiFetch<UploadDocumentResponse>(
     `/api/notebooks/${encodeURIComponent(notebookId)}/documents`,
@@ -651,13 +682,57 @@ export async function uploadNotebookPdf(
   );
 }
 
+export interface TranslationEstimate {
+  estimated_tokens: number;
+  model: string;
+  provider_mode: string;
+  source_language: string;
+  target_language: string;
+  scope: string;
+  external_processing: boolean;
+  available: boolean;
+  unavailable_reason?: string | null;
+}
+export interface TranslationJob {
+  id: string;
+  status: string;
+  operation_id: string | null;
+  model: string;
+  source_language: string;
+  target_language: string;
+  context: string;
+  prompt_version: string;
+  total_batches: number;
+  completed_batches: number;
+  error_code?: string | null;
+  error_message?: string | null;
+  is_simulated: boolean;
+  estimated_tokens: number;
+}
+export interface TranslationBlock {
+  block_id: string;
+  page_number: number;
+  source_text: string;
+  target_text: string;
+  bbox: number[];
+  is_simulated: boolean;
+}
+export interface DocumentTranslation {
+  job: TranslationJob | null;
+  blocks: TranslationBlock[];
+  needs_ocr_pages: number[];
+}
+
 export async function fetchIngestionJob(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<IngestionJobItem> {
-  return apiFetch<IngestionJobItem>(`/api/ingestion-jobs/${encodeURIComponent(jobId)}`, {
-    signal,
-  });
+  return apiFetch<IngestionJobItem>(
+    `/api/ingestion-jobs/${encodeURIComponent(jobId)}`,
+    {
+      signal,
+    },
+  );
 }
 
 export async function fetchVersionPages(
@@ -670,11 +745,15 @@ export async function fetchVersionPages(
   );
 }
 
-export async function fetchUploadUsage(signal?: AbortSignal): Promise<UploadUsageSummary> {
+export async function fetchUploadUsage(
+  signal?: AbortSignal,
+): Promise<UploadUsageSummary> {
   return apiFetch<UploadUsageSummary>("/api/user/upload-usage", { signal });
 }
 
-export async function fetchUserQuota(signal?: AbortSignal): Promise<UserQuotaResponse> {
+export async function fetchUserQuota(
+  signal?: AbortSignal,
+): Promise<UserQuotaResponse> {
   return apiFetch<UserQuotaResponse>("/api/user/quota", { signal });
 }
 
@@ -687,7 +766,10 @@ export async function fetchUserUsageHistory(
   if (params.limit !== undefined) sp.set("limit", String(params.limit));
   if (params.offset !== undefined) sp.set("offset", String(params.offset));
   const qs = sp.toString();
-  return apiFetch<UserUsageHistoryResponse>(`/api/user/usage${qs ? `?${qs}` : ""}`, { signal });
+  return apiFetch<UserUsageHistoryResponse>(
+    `/api/user/usage${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
 }
 
 export async function createAiOperation(
@@ -713,9 +795,12 @@ export async function fetchAiOperation(
   operationId: string,
   signal?: AbortSignal,
 ): Promise<AiOperationItem> {
-  return apiFetch<AiOperationItem>(`/api/ai/operations/${encodeURIComponent(operationId)}`, {
-    signal,
-  });
+  return apiFetch<AiOperationItem>(
+    `/api/ai/operations/${encodeURIComponent(operationId)}`,
+    {
+      signal,
+    },
+  );
 }
 
 export async function cancelAiOperation(

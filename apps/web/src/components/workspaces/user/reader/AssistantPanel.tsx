@@ -190,7 +190,8 @@ export function AssistantPanel({
               </button>
             </div>
             <p className="mt-1 leading-snug text-ink-secondary" data-testid="reader-quota-summary">
-              {quota.status_summary_vi}
+              {locale === "vi" ? quota.status_summary_vi :
+                `Used ${quota.settled_tokens.toLocaleString("en-US")}/${quota.plan_tokens.toLocaleString("en-US")} tokens. ${quota.subsidized_tokens > 0 ? `Lexora subsidized ${quota.subsidized_tokens.toLocaleString("en-US")} tokens. ` : ""}${quota.available_tokens.toLocaleString("en-US")} tokens remaining this period.`}
             </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-muted">
               {hasHeldTokens ? (

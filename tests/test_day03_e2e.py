@@ -65,7 +65,7 @@ def no_overflow(page: Page) -> None:
 
 def assert_reader_loaded(page: Page) -> None:
     # Use the always-present tool rail and PDF workspace, not collapsed side panels.
-    expect(page.get_by_role("link", name=re.compile(r"^(Quay về Thư viện|Back to Library)$"))).to_be_visible()
+    expect(page.get_by_role("link", name=re.compile(r"^(Thư viện Lexora|Lexora library)$"))).to_be_visible()
     expect(page.get_by_role("main")).to_be_visible()
     expect(page.get_by_role("main").locator("canvas").first).to_be_visible()
 
@@ -146,7 +146,8 @@ def test_library_reader_responsive(dual: Dual, width: int) -> None:
 
 def test_logout_account_switch_back_has_no_previous_identity(dual: Dual) -> None:
     reader_url = open_reader(dual.pa)
-    dual.pa.get_by_role("button", name=re.compile(r"Đăng xuất|Log out|Sign out", re.I)).click()
+    dual.pa.get_by_role("button",name="Menu tài khoản",exact=True).click()
+    dual.pa.get_by_role("menuitem",name="Đăng xuất",exact=True).click()
     expect(dual.pa).to_have_url(re.compile(r"/login(?:\?.*)?$"))
     assert dual.a.request.get(CONTENT).status == 401
     login(dual.pa, B)
@@ -200,7 +201,7 @@ def test_resource_grant_revocation_browser_back(dual: Dual, browser: Browser, li
         assert dual.b.request.get(CONTENT).status == 200
         dual.pb.goto(reader_url)
         assert_reader_loaded(dual.pb)
-        dual.pb.get_by_role("link", name="Quay về Thư viện", exact=True).click()
+        dual.pb.get_by_role("link", name="Thư viện Lexora", exact=True).click()
         expect(dual.pb).to_have_url(re.compile(r"/app$"))
         response = admin.request.post(f"/api/admin/resource-grants/{quote(grant, safe='')}/revoke",
                                       headers={"X-CSRF-Token": me["csrf_token"]})

@@ -38,7 +38,7 @@ async def upload_document(notebook_id: str, request: Request, ctx: AuthCtxDep):
         async for chunk in request.stream():
             for offset in range(0,len(chunk),65536):
                 yield chunk[offset:offset+65536]
-    parser = BoundedUploadParser(request.headers,bounded_chunks(),max_files=1,max_fields=4,
+    parser = BoundedUploadParser(request.headers,bounded_chunks(),max_files=1,max_fields=12,
                                  max_part_size=65536,upload_max_bytes=ingestion.settings.upload_max_bytes)
     try:
         form = await parser.parse()
@@ -65,6 +65,11 @@ async def upload_document(notebook_id: str, request: Request, ctx: AuthCtxDep):
         result = await run_in_threadpool(
             ingestion.upload, ctx.user, notebook_id, chunks(), uploaded.filename,
             operation_key, title, uploaded.content_type, auto_translate=auto_translate,
+            translation_model=str(form.get('translation_model','lexora')),
+            source_language=str(form.get('source_language','en')),
+            target_language=str(form.get('target_language','vi')),
+            translation_context=str(form.get('translation_context','general')),
+            translation_confirmed=str(form.get('translation_confirmed','false')).lower() in {'1','true','yes'},
         )
     finally:
         await form.close()

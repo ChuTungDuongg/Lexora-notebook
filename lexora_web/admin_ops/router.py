@@ -1,0 +1,84 @@
+"""Admin-only operations API. No endpoint serializes keys or document contents."""
+from __future__ import annotations
+
+import time
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from lexora_web.security import DbDep, SettingsDep, verify_csrf
+from lexora_web.workspaces_router import AdminDep, audit
+
+from .keys import key_summary
+from .service import AdminOpsService, window
+
+admin_ops_router = APIRouter(prefix='/api/admin', tags=['admin-operations'])
+TimeFilter = Annotated[int | None, Query(ge=0)]
+Limit = Annotated[int, Query(ge=1, le=200)]
+Offset = Annotated[int, Query(ge=0)]
+
+
+class ConfigureKeyRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    alias: str = Field(min_length=1, max_length=64)
+    enabled: bool
+    confirmed: Literal[True]
+
+
+class EvaluationRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    fixture_id: str = Field(min_length=1, max_length=80)
+    confirmed: Literal[True]
+
+
+@admin_ops_router.get('/finops')
+def finops(_ctx: AdminDep, db: DbDep, settings: SettingsDep,
+           from_ts: TimeFilter = None, to_ts: TimeFilter = None,
+           limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return AdminOpsService(db, settings).finops(window(from_ts, to_ts), limit, offset)
+
+
+@admin_ops_router.get('/monitoring')
+def monitoring(_ctx: AdminDep, db: DbDep, settings: SettingsDep,
+               from_ts: TimeFilter = None, to_ts: TimeFilter = None,
+               limit: Limit = 50, offset: Offset = 0,
+               actor_user_id: Annotated[str | None, Query(max_length=120)] = None,
+               action: Annotated[str | None, Query(max_length=160)] = None,
+               decision: Literal['allow', 'deny'] | None = None,
+               job_id: Annotated[str | None, Query(max_length=120)] = None) -> dict[str, Any]:
+    return AdminOpsService(db, settings).monitoring(window(from_ts, to_ts), limit, offset,
+        actor_user_id=actor_user_id, action=action, decision=decision, job_id=job_id)
+
+
+@admin_ops_router.get('/mlops')
+def mlops(_ctx: AdminDep, db: DbDep, settings: SettingsDep,
+          from_ts: TimeFilter = None, to_ts: TimeFilter = None,
+          limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return AdminOpsService(db, settings).mlops(window(from_ts, to_ts), limit, offset)
+
+
+@admin_ops_router.post('/mlops/evaluations', dependencies=[Depends(verify_csrf)])
+def evaluate(ctx: AdminDep, db: DbDep, settings: SettingsDep, body: EvaluationRequest) -> dict[str, Any]:
+    result = AdminOpsService(db, settings).run_evaluation(body.fixture_id, ctx.user.id)
+    audit(db, ctx, 'admin.mlops.evaluate', result['id'], metadata={
+        'fixture_id': result['fixture_id'], 'fixture_version': result['fixture_version'],
+        'status': result['status'], 'provider_mode': 'mock'})
+    return result
+
+
+@admin_ops_router.get('/provider-keys')
+def provider_keys(_ctx: AdminDep, db: DbDep, settings: SettingsDep) -> dict[str, Any]:
+    return {'updated_at': int(time.time()), **key_summary(db, settings)}
+
+
+@admin_ops_router.post('/provider-keys/configure', dependencies=[Depends(verify_csrf)])
+def configure_key(ctx: AdminDep, db: DbDep, settings: SettingsDep, body: ConfigureKeyRequest) -> dict[str, Any]:
+    try:
+        result = AdminOpsService(db, settings).configure_key(body.alias, body.enabled, ctx.user.id)
+    except HTTPException as exc:
+        # Never echo a rejected alias: a hostile client may submit a secret as its alias.
+        audit(db, ctx, 'admin.provider_key.configure', 'luna', 'deny', metadata={'status_code': exc.status_code})
+        raise
+    audit(db, ctx, 'admin.provider_key.configure', 'luna', metadata={'alias': body.alias, 'enabled': body.enabled})
+    return {'updated_at': int(time.time()), **result}

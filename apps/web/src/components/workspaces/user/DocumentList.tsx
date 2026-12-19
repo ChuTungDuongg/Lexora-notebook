@@ -6,6 +6,7 @@ import { Badge, BadgeTone, EmptyState } from "@/components/ui";
 import { DocumentItem } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { cn, formatBytes, formatDateShort } from "@/lib/utils";
+import { TranslationProgress } from "./TranslationProgress";
 
 function statusMeta(
   doc: DocumentItem,
@@ -148,6 +149,7 @@ export function DocumentList({
                   <td className="px-4 py-3">
                     <div className="space-y-1">
                       <Badge tone={st.tone}>{st.label}</Badge>
+                      <TranslationProgress versionId={doc.latest_version_id} />
                       {st.isWorking ? (
                         <div className="h-1.5 w-28 overflow-hidden rounded-full bg-canvas-subtle">
                           <div
@@ -219,6 +221,7 @@ export function DocumentList({
               <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted" title={doc.original_filename}>
                 {doc.original_filename}
               </p>
+              <TranslationProgress versionId={doc.latest_version_id} />
 
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary">
                 <span>

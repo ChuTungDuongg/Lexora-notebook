@@ -1,4 +1,5 @@
 "use client";
+import { workspaceText } from "@/lib/workspace-copy";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -8,13 +9,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  MoreHorizontal,
+  Bot,
   FileText,
   Layers,
   LogOut,
   Maximize2,
   Minimize2,
-  PanelRightClose,
-  PanelRightOpen,
   ShieldAlert,
   ZoomIn,
   ZoomOut,
@@ -23,9 +24,13 @@ import {
   Badge,
   Button,
   LoadingState,
-  ResizableSplit,
+  Sheet,
   Toast,
-  Tooltip,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "@/components/ui";
 import {
   AiOperationItem,
@@ -38,6 +43,7 @@ import {
   ProcessingProgressItem,
   UserQuotaResponse,
   UserWorkspaceResponse,
+  TranslationBlock,
   apiFetch,
   cancelAiOperation,
   createAiOperation,
@@ -52,13 +58,17 @@ import {
 } from "@/lib/api";
 
 function generateAiIdempotencyKey(prefix: string): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`;
   }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
 }
-import { LanguageToggle, useLocale } from "@/lib/i18n";
-import { ThemeToggle } from "@/lib/theme";
+import { useLocale } from "@/lib/i18n";
+import { UserTopBar } from "../UserTopBar";
+import { TranslationPanel } from "./TranslationPanel";
 import { AssistantPanel } from "./AssistantPanel";
 import { PdfCanvasViewer } from "./PdfCanvasViewer";
 
@@ -74,14 +84,18 @@ export function ReaderWorkspace({
   documentId: string;
 }) {
   const { locale } = useLocale();
+  const t = (text: string) => workspaceText(locale, text);
   const router = useRouter();
 
   const [detail, setDetail] = useState<DocumentDetailResponse | null>(null);
-  const [activeVersion, setActiveVersion] = useState<DocumentVersionItem | null>(null);
+  const [activeVersion, setActiveVersion] =
+    useState<DocumentVersionItem | null>(null);
   const [progress, setProgress] = useState<ProcessingProgressItem | null>(null);
   const [citations, setCitations] = useState<CitationItem[]>([]);
   const [extractedPages, setExtractedPages] = useState<ExtractedPageItem[]>([]);
-  const [verifiedCitation, setVerifiedCitation] = useState<CitationItem | null>(null);
+  const [verifiedCitation, setVerifiedCitation] = useState<CitationItem | null>(
+    null,
+  );
   const [models, setModels] = useState<{ name: string; enabled: boolean }[]>([
     { name: "Lexora AI", enabled: true },
   ]);
@@ -108,7 +122,9 @@ export function ReaderWorkspace({
   const [currentPage, setCurrentPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [showThumbnails, setShowThumbnails] = useState(false);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState("original");
+  const [highlight, setHighlight] = useState<TranslationBlock | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState("");
 
@@ -133,7 +149,9 @@ export function ReaderWorkspace({
     (err: ApiError) => {
       if (err.status === 401) {
         wipeSensitiveState();
-        router.replace(`/login?reason=${encodeURIComponent(err.code || "session_revoked")}`);
+        router.replace(
+          `/login?reason=${encodeURIComponent(err.code || "session_revoked")}`,
+        );
         return;
       }
       if (err.status === 403 || err.status === 404) {
@@ -161,11 +179,13 @@ export function ReaderWorkspace({
 
       Promise.all([
         fetchDocumentDetail(documentId, controller.signal),
-        apiFetch<UserWorkspaceResponse>("/api/user/workspace", { signal: controller.signal }).catch(
+        apiFetch<UserWorkspaceResponse>("/api/user/workspace", {
+          signal: controller.signal,
+        }).catch(() => null),
+        fetchUserQuota(controller.signal).catch(() => null),
+        fetchUserUsageHistory({ limit: 50 }, controller.signal).catch(
           () => null,
         ),
-        fetchUserQuota(controller.signal).catch(() => null),
-        fetchUserUsageHistory({ limit: 50 }, controller.signal).catch(() => null),
       ])
         .then(([docRes, wsRes, quotaRes, usageRes]) => {
           if (controller.signal.aborted) return;
@@ -184,9 +204,10 @@ export function ReaderWorkspace({
           setDetail(docRes);
           // Preserve prior READY version if latest version failed (Day 04 safety rule).
           const preferredVersion =
-            docRes.latest_version?.status === "failed" && docRes.latest_ready_version
+            docRes.latest_version?.status === "failed" &&
+            docRes.latest_ready_version
               ? docRes.latest_ready_version
-              : docRes.latest_version ?? docRes.versions[0] ?? null;
+              : (docRes.latest_version ?? docRes.versions[0] ?? null);
           setActiveVersion(preferredVersion);
           setProgress(docRes.latest_progress);
           setCitations(docRes.citations);
@@ -198,7 +219,8 @@ export function ReaderWorkspace({
               usageRes.operations.filter(
                 (op) =>
                   op.document_id === docRes.document.id ||
-                  (preferredVersion && op.document_version_id === preferredVersion.id),
+                  (preferredVersion &&
+                    op.document_version_id === preferredVersion.id),
               ),
             );
           }
@@ -225,7 +247,9 @@ export function ReaderWorkspace({
             status: 500,
             code: "load_failed",
             message:
-              err instanceof Error ? err.message : "Không thể tải tài liệu được bảo vệ.",
+              err instanceof Error
+                ? err.message
+                : "Không thể tải tài liệu được bảo vệ.",
           });
         });
     }, 0);
@@ -234,7 +258,14 @@ export function ReaderWorkspace({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [documentId, notebookId, session.user.id, locale, wipeSensitiveState, handleApiAccessError]);
+  }, [
+    documentId,
+    notebookId,
+    session.user.id,
+    locale,
+    wipeSensitiveState,
+    handleApiAccessError,
+  ]);
 
   // Guard against browser back/forward cache (BFCache) restoring revoked document content.
   useEffect(() => {
@@ -266,7 +297,9 @@ export function ReaderWorkspace({
       try {
         const [latestProg, pagesRes] = await Promise.all([
           fetchVersionProgress(activeVersionId, controller.signal),
-          fetchVersionPages(activeVersionId, controller.signal).catch(() => null),
+          fetchVersionPages(activeVersionId, controller.signal).catch(
+            () => null,
+          ),
         ]);
         if (cancelled) return;
         setProgress(latestProg);
@@ -280,7 +313,12 @@ export function ReaderWorkspace({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [activeVersionId, activeProgressStatus, progress?.pages_processed, handleApiAccessError]);
+  }, [
+    activeVersionId,
+    activeProgressStatus,
+    progress?.pages_processed,
+    handleApiAccessError,
+  ]);
 
   const handleSelectVersion = useCallback(
     async (version: DocumentVersionItem) => {
@@ -313,7 +351,11 @@ export function ReaderWorkspace({
     try {
       const latest = await fetchVersionProgress(activeVersion.id);
       setProgress(latest);
-      setToast(locale === "vi" ? "Đã xác minh tiến độ mới nhất từ máy chủ." : "Progress verified.");
+      setToast(
+        locale === "vi"
+          ? "Đã xác minh tiến độ mới nhất từ máy chủ."
+          : "Progress verified.",
+      );
     } catch (err: unknown) {
       if (err instanceof ApiError) handleApiAccessError(err);
     }
@@ -336,9 +378,15 @@ export function ReaderWorkspace({
     const el = containerRef.current;
     if (!el) return;
     if (!document.fullscreenElement) {
-      void el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+      void el
+        .requestFullscreen?.()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {});
     } else {
-      void document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+      void document
+        .exitFullscreen?.()
+        .then(() => setIsFullscreen(false))
+        .catch(() => {});
     }
   }, []);
 
@@ -372,7 +420,11 @@ export function ReaderWorkspace({
     };
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
+    // Some desktop/browser shells do not emit focus when switching windows.
+    // A bounded read-only refresh also picks up worker settlement from another tab.
+    const timer = window.setInterval(onFocusOrVisible, 3000);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
@@ -388,7 +440,9 @@ export function ReaderWorkspace({
       if (!activeVersion) return;
       const key =
         existingKey ||
-        generateAiIdempotencyKey(operationType === "translate" ? "ai_tr" : "ai_qa");
+        generateAiIdempotencyKey(
+          operationType === "translate" ? "ai_tr" : "ai_qa",
+        );
       setAiSubmitting(true);
       setAiError("");
       try {
@@ -398,7 +452,10 @@ export function ReaderWorkspace({
             model: modelName,
             document_version_id: activeVersion.id,
             prompt,
-            scope: operationType === "translate" ? "full_document" : `page_${currentPage}`,
+            scope:
+              operationType === "translate"
+                ? "full_document"
+                : `page_${currentPage}`,
             client_source: "web",
           },
           {
@@ -407,7 +464,10 @@ export function ReaderWorkspace({
           },
         );
         setPendingRetry(null);
-        setOperations((prev) => [result, ...prev.filter((item) => item.id !== result.id)]);
+        setOperations((prev) => [
+          result,
+          ...prev.filter((item) => item.id !== result.id),
+        ]);
         await syncQuotaAndOperations();
         setToast(
           result.status === "unknown"
@@ -425,7 +485,11 @@ export function ReaderWorkspace({
       } catch (err: unknown) {
         if (err instanceof ApiError) {
           if (err.status === 401 || err.status === 403 || err.status === 404) {
-            if (err.code === "RESOURCE_NOT_FOUND" || err.code === "ACCESS_REVOKED" || err.status === 401) {
+            if (
+              err.code === "RESOURCE_NOT_FOUND" ||
+              err.code === "ACCESS_REVOKED" ||
+              err.status === 401
+            ) {
               handleApiAccessError(err);
               return;
             }
@@ -459,14 +523,26 @@ export function ReaderWorkspace({
         setAiSubmitting(false);
       }
     },
-    [activeVersion, currentPage, session.csrf_token, syncQuotaAndOperations, handleApiAccessError, locale],
+    [
+      activeVersion,
+      currentPage,
+      session.csrf_token,
+      syncQuotaAndOperations,
+      handleApiAccessError,
+      locale,
+    ],
   );
 
   const handleCancelOperation = useCallback(
     async (operationId: string) => {
       try {
-        const updated = await cancelAiOperation(operationId, session.csrf_token);
-        setOperations((prev) => prev.map((op) => (op.id === updated.id ? updated : op)));
+        const updated = await cancelAiOperation(
+          operationId,
+          session.csrf_token,
+        );
+        setOperations((prev) =>
+          prev.map((op) => (op.id === updated.id ? updated : op)),
+        );
         await syncQuotaAndOperations();
         setToast(
           locale === "vi"
@@ -529,11 +605,15 @@ export function ReaderWorkspace({
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-primary no-underline hover:bg-primary-hover"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>{locale === "vi" ? "Quay về Thư viện cá nhân" : "Back to Personal Library"}</span>
+              <span>
+                {locale === "vi"
+                  ? "Quay về Thư viện cá nhân"
+                  : "Back to Personal Library"}
+              </span>
             </Link>
             <Button variant="secondary" onClick={() => void handleLogout()}>
               <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span>{locale === "vi" ? "Đăng xuất" : "Sign out"}</span>
+              <span>{locale === "vi" ? t("Đăng xuất") : "Sign out"}</span>
             </Button>
           </div>
         </div>
@@ -552,116 +632,35 @@ export function ReaderWorkspace({
   return (
     <div
       ref={containerRef}
-      className="flex h-dvh w-full overflow-hidden bg-canvas text-ink"
+      className="lexora-user-shell flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink"
     >
-      {/* A. Slim Vertical Tool Rail (Ref 03 structure, Lexora Emerald) */}
-      <aside
-        aria-label={locale === "vi" ? "Thanh công cụ trình đọc" : "Reader tool rail"}
-        className="flex w-14 shrink-0 flex-col items-center justify-between border-r border-border bg-surface py-3"
-      >
-        <div className="flex flex-col items-center gap-2">
-          <Tooltip label={locale === "vi" ? "Quay về Thư viện" : "Back to Library"}>
-            <Link
-              href="/app"
-              aria-label={locale === "vi" ? "Quay về Thư viện" : "Back to Library"}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-on-primary no-underline shadow-xs transition-colors hover:bg-primary-hover"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </Tooltip>
-
-          <div className="my-1 h-px w-7 bg-border" />
-
-          <Tooltip label={locale === "vi" ? "Xem trang thu nhỏ" : "Toggle thumbnails"}>
-            <button
-              type="button"
-              aria-pressed={showThumbnails}
-              aria-label={locale === "vi" ? "Xem trang thu nhỏ" : "Toggle thumbnails"}
-              onClick={() => setShowThumbnails((v) => !v)}
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                showThumbnails
-                  ? "bg-primary-soft text-primary"
-                  : "text-ink-secondary hover:bg-canvas hover:text-ink"
-              }`}
-            >
-              <Layers className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </Tooltip>
-
-          <Tooltip label={locale === "vi" ? "Bật/tắt bảng AI & Trích dẫn" : "Toggle AI & Citations panel"}>
-            <button
-              type="button"
-              aria-pressed={rightOpen}
-              aria-label={locale === "vi" ? "Bật/tắt bảng trợ lý" : "Toggle assistant panel"}
-              onClick={() => setRightOpen((v) => !v)}
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                rightOpen
-                  ? "bg-primary-soft text-primary"
-                  : "text-ink-secondary hover:bg-canvas hover:text-ink"
-              }`}
-            >
-              {rightOpen ? (
-                <PanelRightClose className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-          </Tooltip>
-
-          <Tooltip label={locale === "vi" ? "Tải bản PDF được phép" : "Download authorized PDF"}>
-            <a
-              href={documentVersionContentUrl(activeVersion.id, true)}
-              download
-              aria-label={locale === "vi" ? "Tải PDF" : "Download PDF"}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-ink-secondary transition-colors hover:bg-canvas hover:text-primary"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-            </a>
-          </Tooltip>
-        </div>
-
-        <div className="flex flex-col items-center gap-2">
-          <ThemeToggle />
-          <Tooltip label={locale === "vi" ? "Đăng xuất" : "Sign out"}>
-            <button
-              type="button"
-              aria-label={locale === "vi" ? "Đăng xuất" : "Sign out"}
-              onClick={() => void handleLogout()}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border text-ink-secondary transition-colors hover:border-danger/40 hover:bg-danger-bg hover:text-danger"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </Tooltip>
-        </div>
-      </aside>
-
+      <UserTopBar session={session} logout={handleLogout} />
       {/* Main Column: Top Document Tab Bar + Resizable Split Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* B. Top Document Bar */}
         <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
             {/* Active Document Tab Pill */}
-            <div className="inline-flex max-w-[340px] items-center gap-2 rounded-full border border-primary/35 bg-primary-soft/60 px-3 py-1 text-xs font-semibold text-primary">
-              <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+            <div className="inline-flex min-w-0 max-w-[340px] items-center gap-2 text-sm font-medium text-ink">
               <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">{detail.document.title}</span>
               <span className="font-mono text-[10px] opacity-80">
                 v{activeVersion.version_number}
               </span>
             </div>
-            <span className="hidden truncate text-xs text-ink-muted md:inline">
+            <span className="hidden truncate border-l border-border pl-3 text-xs text-ink-muted xl:inline">
               {detail.notebook?.title ?? ""}
             </span>
           </div>
 
           {/* Page & Zoom Controls */}
           <div className="flex shrink-0 items-center gap-1.5">
-            <div className="hidden items-center gap-1 rounded-lg border border-border bg-surface-muted px-1.5 py-0.5 text-xs sm:flex">
+            <div className="flex items-center gap-1 px-1 text-xs">
               <button
                 type="button"
                 disabled={currentPage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                aria-label="Trang trước"
+                aria-label={t("Trang trước")}
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -672,20 +671,22 @@ export function ReaderWorkspace({
               <button
                 type="button"
                 disabled={currentPage >= pageCount}
-                onClick={() => setCurrentPage((p) => Math.min(pageCount, p + 1))}
-                aria-label="Trang sau"
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(pageCount, p + 1))
+                }
+                aria-label={t("Trang sau")}
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
               >
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="hidden items-center gap-1 rounded-lg border border-border bg-surface-muted px-1.5 py-0.5 text-xs md:flex">
+            <div className="hidden items-center gap-1 border-l border-border px-2 text-xs md:flex">
               <button
                 type="button"
                 disabled={zoom <= 75}
                 onClick={() => setZoom((z) => Math.max(75, z - 25))}
-                aria-label="Thu nhỏ"
+                aria-label={t("Thu nhỏ")}
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
               >
                 <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
@@ -697,91 +698,169 @@ export function ReaderWorkspace({
                 type="button"
                 disabled={zoom >= 175}
                 onClick={() => setZoom((z) => Math.min(175, z + 25))}
-                aria-label="Phóng to"
+                aria-label={t("Phóng to")}
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
               >
                 <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              aria-label={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
-              className="hidden h-8 w-8 items-center justify-center rounded-lg border border-border text-ink-secondary hover:bg-canvas sm:inline-flex"
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-            </button>
-
-            <LanguageToggle compact />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  aria-label={t("Công cụ PDF và trợ lý")}
+                  className="flex h-9 w-9 items-center justify-center rounded-md text-ink-secondary hover:bg-canvas"
+                >
+                  <MoreHorizontal size={20} aria-hidden />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setShowThumbnails((v) => !v)}>
+                  <Layers size={15} aria-hidden />
+                  {showThumbnails
+                    ? t("Ẩn trang thu nhỏ")
+                    : t("Hiện trang thu nhỏ")}
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a
+                    href={documentVersionContentUrl(activeVersion.id, true)}
+                    download
+                  >
+                    <Download size={15} aria-hidden />
+                    {t("Tải PDF gốc")}
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={toggleFullscreen}>
+                  {isFullscreen ? (
+                    <Minimize2 size={15} aria-hidden />
+                  ) : (
+                    <Maximize2 size={15} aria-hidden />
+                  )}
+                  {isFullscreen ? t("Thoát toàn màn hình") : t("Toàn màn hình")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setRightOpen(true)}>
+                  <Bot size={15} aria-hidden />
+                  {t("Mở trợ lý AI")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
-        {/* C & D. Resizable Split View: PDF Reading Canvas + AI/Citations Panel */}
-        <main id="main-content" className="min-h-0 flex-1 overflow-hidden">
-          <ResizableSplit
-            rightOpen={rightOpen}
-            defaultRightPercent={31}
-            left={
-              <div className="flex h-full min-h-0 flex-col bg-surface">
-                <PdfCanvasViewer
-                  versionId={activeVersion.id}
-                  zoom={zoom}
-                  currentPage={currentPage}
-                  onPagesLoaded={setPageCount}
-                  onPageSelect={setCurrentPage}
-                  onAccessError={handleApiAccessError}
-                  showThumbnails={showThumbnails}
-                />
-              </div>
-            }
-            right={
-              <AssistantPanel
-                versions={detail.versions}
-                activeVersion={activeVersion}
-                progress={progress}
-                citations={citations}
-                extractedPages={extractedPages}
-                verifiedCitation={verifiedCitation}
-                models={models}
-                selectedModel={selectedModel}
-                quota={quota}
-                operations={operations}
-                aiSubmitting={aiSubmitting}
-                aiError={aiError}
-                retryHint={
-                  pendingRetry
-                    ? {
-                        label: pendingRetry.operationType,
-                        idempotencyKey: pendingRetry.idempotencyKey,
-                      }
-                    : null
-                }
-                onSelectModel={setSelectedModel}
-                onSelectVersion={(v) => void handleSelectVersion(v)}
-                onInspectCitation={(c) => void handleInspectCitation(c)}
-                onRefreshProgress={() => void handleRefreshProgress()}
-                onRunTranslate={() => void executeAiOperation("translate", "", selectedModel)}
-                onRunQa={(promptText) => void executeAiOperation("qa", promptText, selectedModel)}
-                onRetryPending={() => {
-                  if (!pendingRetry) return;
-                  void executeAiOperation(
-                    pendingRetry.operationType,
-                    pendingRetry.prompt,
-                    pendingRetry.model,
-                    pendingRetry.idempotencyKey,
-                  );
-                }}
-                onCancelOperation={(opId) => void handleCancelOperation(opId)}
-                onRefreshQuota={() => void syncQuotaAndOperations()}
-              />
-            }
-          />
+        <div className="shrink-0 border-b border-border bg-surface md:hidden">
+          <div
+            role="tablist"
+            aria-label={t("Nội dung đọc")}
+            className="flex w-full bg-surface px-3"
+          >
+            <button
+              role="tab"
+              aria-selected={mobileTab === "original"}
+              onClick={() => setMobileTab("original")}
+              className={`flex-1 border-b-2 py-3 text-sm ${mobileTab === "original" ? "border-primary font-medium text-primary" : "border-transparent text-ink-muted"}`}
+            >
+              {t("Gốc")}
+            </button>
+            <button
+              role="tab"
+              aria-selected={mobileTab === "translation"}
+              onClick={() => setMobileTab("translation")}
+              className={`flex-1 border-b-2 py-3 text-sm ${mobileTab === "translation" ? "border-primary font-medium text-primary" : "border-transparent text-ink-muted"}`}
+            >
+              {t("Bản dịch")}
+            </button>
+          </div>
+        </div>
+        <main
+          id="main-content"
+          className="grid min-h-0 flex-1 overflow-hidden md:grid-cols-2"
+        >
+          <div
+            className={`h-full min-h-0 min-w-0 overflow-hidden ${mobileTab === "original" ? "block" : "hidden"} md:block`}
+            aria-label={t("PDF gốc")}
+          >
+            <PdfCanvasViewer
+              versionId={activeVersion.id}
+              zoom={zoom}
+              currentPage={currentPage}
+              onPagesLoaded={setPageCount}
+              onPageSelect={setCurrentPage}
+              onAccessError={handleApiAccessError}
+              showThumbnails={showThumbnails}
+              highlight={highlight}
+            />
+          </div>
+          <div
+            className={`h-full min-h-0 min-w-0 overflow-hidden ${mobileTab === "translation" ? "block" : "hidden"} md:block`}
+          >
+            <TranslationPanel
+              key={activeVersion.id}
+              versionId={activeVersion.id}
+              csrfToken={session.csrf_token}
+              currentPage={currentPage}
+              pages={extractedPages}
+              onBlock={(block) => {
+                setHighlight(block);
+                setCurrentPage(block.page_number);
+                setMobileTab("original");
+              }}
+              onAccessError={handleApiAccessError}
+            />
+          </div>
         </main>
+        <Sheet
+          open={rightOpen}
+          side="right"
+          title={t("Trợ lý AI & Trích dẫn")}
+          onClose={() => setRightOpen(false)}
+        >
+          <div className="-m-4 h-[calc(100dvh-64px)]">
+            <AssistantPanel
+              versions={detail.versions}
+              activeVersion={activeVersion}
+              progress={progress}
+              citations={citations}
+              extractedPages={extractedPages}
+              verifiedCitation={verifiedCitation}
+              models={models}
+              selectedModel={selectedModel}
+              quota={quota}
+              operations={operations}
+              aiSubmitting={aiSubmitting}
+              aiError={aiError}
+              retryHint={
+                pendingRetry
+                  ? {
+                      label: pendingRetry.operationType,
+                      idempotencyKey: pendingRetry.idempotencyKey,
+                    }
+                  : null
+              }
+              onSelectModel={setSelectedModel}
+              onSelectVersion={(v) => void handleSelectVersion(v)}
+              onInspectCitation={(c) => void handleInspectCitation(c)}
+              onRefreshProgress={() => void handleRefreshProgress()}
+              onRunTranslate={() =>
+                void executeAiOperation("translate", "", selectedModel)
+              }
+              onRunQa={(promptText) =>
+                void executeAiOperation("qa", promptText, selectedModel)
+              }
+              onRetryPending={() => {
+                if (!pendingRetry) return;
+                void executeAiOperation(
+                  pendingRetry.operationType,
+                  pendingRetry.prompt,
+                  pendingRetry.model,
+                  pendingRetry.idempotencyKey,
+                );
+              }}
+              onCancelOperation={(opId) => void handleCancelOperation(opId)}
+              onRefreshQuota={() => void syncQuotaAndOperations()}
+            />
+          </div>
+        </Sheet>
       </div>
 
       <Toast message={toast} onClose={() => setToast("")} />

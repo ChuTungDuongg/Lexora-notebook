@@ -61,9 +61,15 @@ class WebSettings:
     ai_max_concurrent_ops: int = 20
     ai_default_qa_hold: int = 1_500
     ai_default_translate_hold: int = 6_000
+    ai_provider_mode: str = 'mock'
+    ai_luna_model_id: str = ''
+    ai_luna_model_verified: bool = False
+    ai_online_budget_tokens: int = 0
 
     def validate(self) -> None:
         """Fail closed when unsafe configurations are requested in production."""
+        if self.ai_provider_mode not in {'mock', 'luna'} or self.ai_online_budget_tokens < 0:
+            raise RuntimeError('Invalid server AI provider mode or authorized budget.')
         if self.free_subsidy_budget_cap < 0 or min(
             self.ai_max_concurrent_ops, self.ai_default_qa_hold, self.ai_default_translate_hold
         ) < 1:
@@ -149,6 +155,10 @@ class WebSettings:
         if any(value < 1 for value in ingestion_settings.values()):
             raise RuntimeError('Day 04 limits and timeouts must be positive integers.')
         settings = cls(
+            ai_provider_mode=os.environ.get('LEXORA_AI_PROVIDER_MODE', 'mock'),
+            ai_luna_model_id=os.environ.get('LEXORA_AI_LUNA_MODEL_ID', '').strip(),
+            ai_luna_model_verified=_parse_bool(os.environ.get('LEXORA_AI_LUNA_MODEL_VERIFIED'), False),
+            ai_online_budget_tokens=int(os.environ.get('LEXORA_AI_ONLINE_BUDGET_TOKENS', '0')),
             **{name: int(os.environ.get('LEXORA_' + name.upper(), str(default)))
                for name, default in (
                    ('free_subsidy_budget_cap', 10_000_000), ('ai_max_concurrent_ops', 20),

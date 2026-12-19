@@ -183,13 +183,16 @@ def ack_alert(
 
 @workspaces_router.get("/admin/overview")
 def overview(_ctx: AdminDep, settings: SettingsDep, db: DbDep) -> dict[str, Any]:
+    with db.connect() as conn:
+        document_count = conn.execute("SELECT COUNT(*) FROM documents WHERE status!='archived'").fetchone()[0]
+        job_count = conn.execute("SELECT COUNT(*) FROM ingestion_jobs WHERE status IN ('queued','running','retry_wait')").fetchone()[0]
     return {
         "status": "ok",
         "service_mode": settings.service_mode,
-        "metrics": {"documents": 2, "jobs": 1, "is_sample_data": True},
+        "metrics": {"documents": document_count, "jobs": job_count, "is_sample_data": False},
         "telemetry": telemetry(db),
         "plans": PLANS,
-        "is_sample_data": True,
+        "is_sample_data": False,
     }
 
 
