@@ -52,7 +52,6 @@ function generateAiIdempotencyKey(prefix: string): string {
 }
 import { useLocale } from "@/lib/i18n";
 import { ReaderToolbar } from "./ReaderToolbar";
-import { UserTopBar } from "../UserTopBar";
 import { TranslationPanel } from "./TranslationPanel";
 import { AssistantPanel } from "./AssistantPanel";
 import { PdfCanvasViewer } from "./PdfCanvasViewer";
@@ -613,7 +612,6 @@ export function ReaderWorkspace({
       ref={containerRef}
       className="lexora-user-shell flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink"
     >
-      <UserTopBar session={session} logout={handleLogout} />
       {/* Main Column: Top Document Tab Bar + Resizable Split Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* B. Elevated Floating Document Toolbar */}
