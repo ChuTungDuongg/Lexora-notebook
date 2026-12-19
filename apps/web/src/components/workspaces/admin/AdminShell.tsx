@@ -37,7 +37,11 @@ export const ADMIN_VIEWS = [
   { id: "models", label: "Mô hình AI", group: "Vận hành AI" },
   { id: "mlops", label: "MLOps", group: "Vận hành AI" },
   { id: "provider-keys", label: "API Keys", group: "Vận hành AI" },
-  { id: "finops", label: "FinOps", group: "Chi phí và hạn mức" },
+  { id: "finops", label: "Tổng quan FinOps", group: "FinOps" },
+  { id: "finops-explorer", label: "Phân tích chi phí", group: "FinOps" },
+  { id: "finops-quota", label: "Tiêu thụ & hạn mức", group: "FinOps" },
+  { id: "finops-budgets", label: "Ngân sách & cảnh báo", group: "FinOps" },
+  { id: "finops-ledger", label: "Sổ giao dịch & đối soát", group: "FinOps" },
   { id: "plans", label: "Gói và hạn mức", group: "Chi phí và hạn mức" },
   { id: "monitoring", label: "Monitoring", group: "Hệ thống" },
   { id: "releases", label: "Phiên bản Desktop", group: "Hệ thống" },
@@ -67,7 +71,7 @@ export function AdminShell({
 }) {
   const { locale } = useLocale();
   const t = (text: string) => workspaceText(locale, text);
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [groups, setGroups] = useState<string[]>([]);
   const active = ADMIN_VIEWS.find((v) => v.id === view) ?? ADMIN_VIEWS[0];
@@ -208,43 +212,6 @@ export function AdminShell({
                 {t(active.label)}
               </span>
             </div>
-            <nav
-              aria-label={t("Điều hướng nhanh quản trị")}
-              className="no-scrollbar hidden items-center gap-1 overflow-x-auto lg:flex"
-            >
-              {[
-                "overview",
-                "finops",
-                "monitoring",
-                "mlops",
-                "provider-keys",
-                "users",
-                "audit-logs",
-              ].map((id) => {
-                const itemDef = ADMIN_VIEWS.find((v) => v.id === id);
-                if (!itemDef) return null;
-                const isActive = view === id;
-                return (
-                  <a
-                    key={id}
-                    href={`?view=${id}`}
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onSelect(id);
-                    }}
-                    className={cn(
-                      "whitespace-nowrap border-b-2 px-3 py-2 text-xs font-medium no-underline transition-colors",
-                      isActive
-                        ? "border-primary font-semibold text-ink"
-                        : "border-transparent text-ink-muted hover:text-ink",
-                    )}
-                  >
-                    {t(itemDef.label)}
-                  </a>
-                );
-              })}
-            </nav>
             <div className="flex items-center gap-2">
             <ThemeToggle />
             <LanguageToggle compact />
@@ -266,28 +233,25 @@ export function AdminShell({
           id="main-content"
           className="mx-auto max-w-[1440px] space-y-5 p-4 lg:p-6"
         >
-          <div className="flex items-center justify-between gap-3">
-            <div>
+          {!view.startsWith("finops") ? (
+            <div className="flex items-center justify-between gap-3">
               <h1 className="text-xl font-semibold tracking-tight">
                 {t(active.label)}
               </h1>
-              <p className="mt-1 text-xs text-ink-muted">
-                {t("Dữ liệu nội bộ · Quyền quản trị được kiểm tra tại máy chủ")}
-              </p>
+              <Button
+                variant="secondary"
+                onClick={onRefresh}
+                disabled={refreshing}
+              >
+                <RefreshCw
+                  size={15}
+                  className={refreshing ? "animate-spin" : ""}
+                  aria-hidden
+                />
+                <span>{t("Làm mới")}</span>
+              </Button>
             </div>
-            <Button
-              variant="secondary"
-              onClick={onRefresh}
-              disabled={refreshing}
-            >
-              <RefreshCw
-                size={15}
-                className={refreshing ? "animate-spin" : ""}
-                aria-hidden
-              />
-              <span>{t("Làm mới")}</span>
-            </Button>
-          </div>
+          ) : null}
           {children}
         </main>
       </div>

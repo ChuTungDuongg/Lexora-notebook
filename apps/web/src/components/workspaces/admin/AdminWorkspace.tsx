@@ -15,6 +15,7 @@ import { AuthMeResponse, apiFetch } from "@/lib/api";
 import { formatTimestamp } from "@/lib/utils";
 import { AdminShell, ADMIN_VIEWS } from "./AdminShell";
 import { AdminOpsPanel, OpsTable } from "./AdminOpsPanel";
+import { FinOpsWorkspace, type FinOpsTabId } from "./FinOpsWorkspace";
 import {
   CategoryBreakdownCard,
   SegmentedBarCard,
@@ -34,7 +35,14 @@ type AdminData = {
   releases?: Row[];
   logs?: Row[];
 };
-const OPS = ["finops", "mlops", "monitoring", "provider-keys"];
+const FINOPS_VIEWS: FinOpsTabId[] = [
+  "finops",
+  "finops-explorer",
+  "finops-quota",
+  "finops-budgets",
+  "finops-ledger",
+];
+const OPS = [...FINOPS_VIEWS, "mlops", "monitoring", "provider-keys"];
 const TELEMETRY: Record<string, string> = {
   total_users: "Tổng tài khoản",
   active_users: "Tài khoản hoạt động",
@@ -214,7 +222,13 @@ export function AdminWorkspace({
       refreshing={loading}
       logout={logout}
     >
-      {OPS.includes(view) ? (
+      {FINOPS_VIEWS.includes(view as FinOpsTabId) ? (
+        <FinOpsWorkspace
+          key={`${view}-${revision}`}
+          tab={view as FinOpsTabId}
+          onNavigate={select}
+        />
+      ) : OPS.includes(view) ? (
         <AdminOpsPanel
           key={`${view}-${revision}`}
           view={view}
