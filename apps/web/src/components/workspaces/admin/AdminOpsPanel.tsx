@@ -452,76 +452,131 @@ export function AdminOpsPanel({
                 );
               })()}
               <div className="grid gap-4 xl:grid-cols-3">
-                {(["ingestion", "translation"] as const).map((kind) => (
-                  <Card
-                    key={kind}
-                    title={copy(
-                      kind === "ingestion" ? "Trích xuất PDF" : "Dịch PDF",
-                      locale,
-                    )}
-                  >
-                    <div className="space-y-2 p-4 text-xs">
-                      {Object.entries(data[kind]?.counts ?? {}).map(
-                        ([k, v]) => (
-                          <div key={k} className="flex justify-between gap-2">
-                            <span>{label(k, locale)}</span>
-                            <strong className="font-mono">
-                              {cell(v, locale)}
-                            </strong>
-                          </div>
-                        ),
-                      )}
-                      <p className="border-t border-border pt-2">
-                        {locale === "vi"
-                          ? "Tuổi job chờ lâu nhất:"
-                          : "Oldest queued job age:"}{" "}
-                        {data[kind]?.oldest_queued_age_seconds == null
-                          ? copy("Chưa có job chờ", locale)
-                          : `${data[kind]?.oldest_queued_age_seconds} ${locale === "vi" ? "giây" : "seconds"}`}
+                {(["ingestion", "translation"] as const).map((kind) => {
+                  const sec = data[kind];
+                  const counts = sec?.counts ?? {};
+                  const done = num(counts.completed);
+                  const issues = num(counts.failed) + num(counts.unknown);
+                  const hbStatus = sec?.heartbeat?.status ?? "no_data";
+                  return (
+                    <div
+                      key={kind}
+                      className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 shadow-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-semibold text-ink">
+                          {copy(
+                            kind === "ingestion" ? "Worker Trích xuất PDF" : "Worker Dịch PDF",
+                            locale,
+                          )}
+                        </h2>
+                        <Badge
+                          tone={
+                            hbStatus === "alive"
+                              ? "default"
+                              : hbStatus === "stale"
+                                ? "warning"
+                                : "muted"
+                          }
+                        >
+                          {hbStatus === "alive"
+                            ? locale === "vi"
+                              ? "● Trực tuyến (alive)"
+                              : "● Online (alive)"
+                            : hbStatus}
+                        </Badge>
+                      </div>
+
+                      <div className="mt-4 grid grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-border bg-canvas/50 p-3">
+                          <p className="text-[11px] text-ink-muted">
+                            {locale === "vi" ? "Hoàn tất" : "Completed"}
+                          </p>
+                          <p className="mt-1 font-mono text-2xl font-bold text-emerald-600">
+                            {done}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-border bg-canvas/50 p-3">
+                          <p className="text-[11px] text-ink-muted">
+                            {locale === "vi" ? "Lỗi / UNKNOWN" : "Failed / UNKNOWN"}
+                          </p>
+                          <p
+                            className={`mt-1 font-mono text-2xl font-bold ${
+                              issues > 0 ? "text-rose-600" : "text-ink"
+                            }`}
+                          >
+                            {issues}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[11px] text-ink-muted">
+                        <span>
+                          {locale === "vi" ? "Hàng chờ:" : "Queue:"}{" "}
+                          <strong className="font-medium text-ink">
+                            {sec?.oldest_queued_age_seconds == null
+                              ? copy("Không có job chờ", locale)
+                              : `${sec.oldest_queued_age_seconds}s`}
+                          </strong>
+                        </span>
+                        <span className="font-mono">
+                          {sec?.heartbeat?.last_seen_at
+                            ? formatTimestamp(sec.heartbeat.last_seen_at, locale)
+                            : copy("Chưa có nhịp", locale)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-ink">
+                      {locale === "vi" ? "AI Gateway & Độ trễ" : "AI Gateway & Latency"}
+                    </h2>
+                    <Badge tone="muted">
+                      {num(data.gateway?.latency?.sample_count)}{" "}
+                      {locale === "vi" ? "mẫu đo" : "samples"}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-border bg-canvas/50 p-3">
+                      <p className="text-[11px] text-ink-muted">
+                        {locale === "vi" ? "Đã chốt (settled)" : "Settled"}
                       </p>
-                      <p>
-                        Worker heartbeat: <Badge tone={data[kind]?.heartbeat?.status === "alive" ? "default" : data[kind]?.heartbeat?.status === "stale" ? "warning" : "muted"}>{data[kind]?.heartbeat?.status ?? "no_data"}</Badge>{" "}
-                        {data[kind]?.heartbeat?.last_seen_at
-                          ? formatTimestamp(
-                              data[kind]?.heartbeat.last_seen_at,
-                              locale,
-                            )
-                          : copy("Chưa biết", locale)}
+                      <p className="mt-1 font-mono text-2xl font-bold text-emerald-600">
+                        {num(data.gateway?.counts?.settled)}
                       </p>
                     </div>
-                  </Card>
-                ))}
-                <Card title={copy("Gateway · độ trễ", locale)}>
-                  <div className="space-y-2 p-4 text-xs">
-                    {[
-                      [locale === "vi" ? "Đã chốt (settled)" : "Settled", data.gateway?.counts?.settled ?? 0],
-                      [locale === "vi" ? "Đang giữ (held)" : "Held", data.gateway?.counts?.held ?? 0],
-                      [locale === "vi" ? "Đã hoàn (released)" : "Released", data.gateway?.counts?.released ?? 0],
-                      [locale === "vi" ? "Chờ đối soát (unknown)" : "Unknown", data.gateway?.counts?.unknown ?? 0],
-                    ].map(([k, v]) => (
-                      <div key={String(k)} className="flex justify-between gap-2">
-                        <span className="text-ink-secondary">{String(k)}</span>
-                        <strong className="font-mono text-ink">{cell(v, locale)}</strong>
-                      </div>
-                    ))}
-                    <div className="space-y-1.5 border-t border-border pt-2">
-                      <div className="flex justify-between gap-2">
-                        <span className="text-ink-secondary">p50 / p95 / p99</span>
-                        <strong className="font-mono text-ink">
-                          {cell(data.gateway?.latency?.p50_ms, locale)} / {cell(data.gateway?.latency?.p95_ms, locale)} / {cell(data.gateway?.latency?.p99_ms, locale)} ms
-                        </strong>
-                      </div>
-                      <div className="flex justify-between gap-2">
-                        <span className="text-ink-secondary">
-                          {locale === "vi" ? "Số mẫu đo độ trễ" : "Latency samples"}
-                        </span>
-                        <strong className="font-mono text-ink">
-                          {cell(data.gateway?.latency?.sample_count ?? 0, locale)}
-                        </strong>
-                      </div>
+                    <div className="rounded-xl border border-border bg-canvas/50 p-3">
+                      <p className="text-[11px] text-ink-muted">
+                        {locale === "vi" ? "Đang giữ / UNKNOWN" : "Held / UNKNOWN"}
+                      </p>
+                      <p
+                        className={`mt-1 font-mono text-2xl font-bold ${
+                          num(data.gateway?.counts?.unknown) > 0
+                            ? "text-rose-600"
+                            : "text-primary"
+                        }`}
+                      >
+                        {num(data.gateway?.counts?.held) +
+                          num(data.gateway?.counts?.unknown)}
+                      </p>
                     </div>
                   </div>
-                </Card>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[11px] text-ink-muted">
+                    <span>p50 / p95 / p99</span>
+                    <span className="font-mono font-semibold text-ink">
+                      {data.gateway?.latency?.p50_ms != null
+                        ? `${cell(data.gateway.latency.p50_ms, locale)} / ${cell(data.gateway.latency.p95_ms, locale)} / ${cell(data.gateway.latency.p99_ms, locale)} ms`
+                        : locale === "vi"
+                          ? "Chưa có mẫu đo"
+                          : "No samples yet"}
+                    </span>
+                  </div>
+                </div>
               </div>
               <Card title={copy("Job và operation · chỉ siêu dữ liệu", locale)}>
                 <OpsTable rows={data.jobs ?? []} />
