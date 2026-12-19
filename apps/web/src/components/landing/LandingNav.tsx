@@ -3,24 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Menu, X } from "lucide-react";
+import { LexoraLogo } from "@/components/ui/LexoraLogo";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
 import { ThemeToggle } from "@/lib/theme";
-
-function LexoraBrandMark() {
-  return (
-    <svg
-      viewBox="0 0 40 40"
-      fill="none"
-      className="h-8 w-8 shrink-0"
-      aria-hidden="true"
-    >
-      <rect width="40" height="40" rx="11" fill="#165B52" />
-      <path d="M7 9.5Q13 9.5 19 13.25V32Q13 28.25 7 28.25Z" fill="#FFFFFF" />
-      <path d="M21 13.25Q27 9.5 33 9.5V28.25Q27 28.25 21 32Z" fill="#97F5DF" />
-      <path d="M26 6.5h3V17l-1.5-1.75L26 17z" fill="#EEF7A2" />
-    </svg>
-  );
-}
 
 const NAV_COPY = {
   vi: {
@@ -82,8 +67,7 @@ export function LandingNav() {
             href="/"
             className="inline-flex items-center gap-2.5 pr-1 text-base font-semibold tracking-tight text-ink"
           >
-            <LexoraBrandMark />
-            <span>Lexora</span>
+            <LexoraLogo size="md" />
           </Link>
 
           <nav

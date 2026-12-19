@@ -1,471 +1,787 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, CheckCircle2, FileUp, Languages, ShieldCheck } from "lucide-react";
-import { useLocale } from "@/lib/i18n";
-import { ReleaseCheck } from "@/components/workspaces/user/ReleaseCheck";
-import { LandingNav } from "@/components/landing/LandingNav";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Atom,
+  Binary,
+  BookOpen,
+  Brain,
+  Check,
+  Cog,
+  Compass,
+  Cpu,
+  Dna,
+  FileText,
+  Fingerprint,
+  FlaskConical,
+  Landmark,
+  Languages,
+  Laptop,
+  Microscope,
+  Music,
+  Scale,
+  ShieldCheck,
+  Sparkles,
+  Telescope,
+  Zap,
+} from "lucide-react";
 import { HeroInkCanvas } from "@/components/landing/HeroInkCanvas";
-import { ProductPreviewSection } from "@/components/landing/ProductPreviewSection";
-import { FeatureShowcaseSection } from "@/components/landing/FeatureShowcaseSection";
-import { SectionSnapRail } from "@/components/landing/SectionSnapRail";
+import { LandingNav } from "@/components/landing/LandingNav";
+import { LexoraLogo } from "@/components/ui/LexoraLogo";
+import { ReleaseCheck } from "@/components/workspaces/user/ReleaseCheck";
+import { useLocale } from "@/lib/i18n";
 
-const LANDING_COPY = {
-  vi: {
-    skip: "Chuyển đến nội dung chính",
-    eyebrow: "LEXORA · KHÔNG GIAN NGHIÊN CỨU AI",
-    headlineLine1: "Đọc sâu hơn.",
-    headlineLine2: "Hiểu xa hơn.",
-    heroSub:
-      "Đọc tài liệu song ngữ, dịch theo ngữ cảnh và tìm câu trả lời có dẫn chứng ngay trên từng trang tài liệu — từ khoa học máy tính, y sinh, vật lý, cơ khí đến nhân văn.",
-    platformNote: "Web ưu tiên nghiên cứu · Desktop Windows tùy chọn ngoại tuyến",
-    primaryCta: "Bắt đầu sử dụng",
-    secondaryCta: "Khám phá Lexora",
-    capabilityTags: [
-      "Đọc PDF song ngữ",
-      "Dịch theo ngữ cảnh",
-      "Hỏi đáp có dẫn chứng",
-      "Khoa học đa ngành",
-      "Lexora Desktop Windows",
-    ],
-    howEyebrow: "CÁCH HOẠT ĐỘNG",
-    howHeading: "Một quy trình rõ ràng từ trang PDF đến kết luận có căn cứ",
-    howSub:
-      "Giữ nguyên định danh đoạn văn xuyên suốt đọc, dịch và hỏi đáp — không thất lạc nguồn khi chuyển thiết bị hay hiệu đính lại.",
-    stepPrefix: "BƯỚC",
-    steps: [
-      {
-        number: "01",
-        title: "Thêm tài liệu",
-        description:
-          "Tải PDF tiếng Anh thuộc bất kỳ chuyên ngành nào vào sổ nghiên cứu cá nhân hoặc mở cục bộ trên Lexora Desktop.",
-        icon: FileUp,
-      },
-      {
-        number: "02",
-        title: "Đọc và dịch",
-        description:
-          "Theo dõi bản gốc và bản dịch tiếng Việt song song, chọn ngữ cảnh lĩnh vực, giữ số liệu, đơn vị và bản hiệu đính riêng.",
-        icon: Languages,
-      },
-      {
-        number: "03",
-        title: "Hỏi đáp và kiểm chứng",
-        description:
-          "Đặt câu hỏi bằng tiếng Việt và nhấp vào trích dẫn để quay về đúng trang, đúng bảng gốc — minh bạch số dư token.",
-        icon: ShieldCheck,
-      },
-    ],
-    plansEyebrow: "PHƯƠNG ÁN GÓI DỊCH VỤ (ĐỀ XUẤT P0)",
-    plansHeading: "Hạn mức minh bạch theo token",
-    plansDisclaimer:
-      "Bảng dưới là phương án đề xuất theo hồ sơ kỹ thuật ngày 18/12/2026. Giai đoạn P0 Demo không thu tiền và chỉ mở Lexora AI (Luna).",
-    planBadge: "Đề xuất P0",
-    perMonth: "/ tháng",
-    modelLabel: "Mô hình:",
-    tokenRule: "Đếm đúng mỗi token 1 lần",
-    plans: [
-      {
-        name: "Free",
-        price: "0 đ / tháng",
-        tokens: "200.000 token",
-        models: "Lexora AI (Luna)",
-        note: "Tối đa 3 PDF/tháng khi còn token. Dịch trọn tệp đã nhận.",
-      },
-      {
-        name: "Plus",
-        price: "39.000 đ / tháng",
-        tokens: "800.000 token",
-        models: "Lexora AI (Luna)",
-        note: "Không giới hạn 3 tệp/tháng. Lưu ghi chú & vị trí đọc.",
-      },
-      {
-        name: "Pro",
-        price: "99.000 đ / tháng",
-        tokens: "2.000.000 token",
-        models: "Lexora AI + Pro (tối đa 100.000)",
-        note: "Phân tích chuyên sâu cho nghiên cứu nhiều tài liệu.",
-      },
-      {
-        name: "Ultra",
-        price: "449.000 đ / tháng",
-        tokens: "10.000.000 token",
-        models: "Lexora AI + Pro + Ultra",
-        note: "Hạn mức lớn nhất cho khối lượng đọc & kiểm chứng cao.",
-      },
-    ],
-    finalEyebrow: "SẴN SÀNG TRẢI NGHIỆM",
-    finalHeading: "Bước vào không gian đọc song ngữ và kiểm chứng nguồn",
-    finalSub:
-      "Đăng nhập để vào đúng không gian làm việc theo vai trò được máy chủ xác thực: Người dùng, Nhân viên vận hành hoặc Quản trị hệ thống.",
-    finalPrimary: "Đăng nhập vào Lexora",
-    finalSecondary: "Xem lại tính năng",
-    footerTagline:
-      "Đọc đa ngôn ngữ. Nghiên cứu có bằng chứng. Phiên bản triển khai Sprint 01 · Day 02 (19/12/2026).",
-    footerNavAria: "Liên kết chân trang",
-    footerLinks: {
-      features: "Tính năng",
-      how: "Cách hoạt động",
-      plans: "Gói đề xuất",
-      login: "Đăng nhập",
-    },
-  },
-  en: {
-    skip: "Skip to main content",
-    eyebrow: "LEXORA · AI RESEARCH WORKSPACE",
-    headlineLine1: "Read deeper.",
-    headlineLine2: "Understand further.",
-    heroSub:
-      "Read bilingual PDFs side by side, translate in disciplinary context, and get grounded answers linked straight to the source page — across computer science, biomedicine, physics, engineering, and humanities.",
-    platformNote: "Research-first Web · Optional offline Windows Desktop",
-    primaryCta: "Get started",
-    secondaryCta: "Explore Lexora",
-    capabilityTags: [
-      "Bilingual PDF reader",
-      "Contextual translation",
-      "Cited AI Q&A",
-      "Multidisciplinary science",
-      "Lexora Desktop Windows",
-    ],
-    howEyebrow: "HOW IT WORKS",
-    howHeading: "One verifiable workflow from source PDF to grounded conclusions",
-    howSub:
-      "Every paragraph preserves its stable block ID across reading, translation, and Q&A — so citations never break across devices or edits.",
-    stepPrefix: "STEP",
-    steps: [
-      {
-        number: "01",
-        title: "Add documents",
-        description:
-          "Upload English PDFs from any academic field into your private research notebook or open locally in Lexora Desktop.",
-        icon: FileUp,
-      },
-      {
-        number: "02",
-        title: "Read and translate",
-        description:
-          "Follow original text and Vietnamese translation side by side with domain context, preserved figures, units, and custom edits.",
-        icon: Languages,
-      },
-      {
-        number: "03",
-        title: "Ask and verify",
-        description:
-          "Ask questions in Vietnamese or English and click any citation to jump back to the exact source page and table with transparent token accounting.",
-        icon: ShieldCheck,
-      },
-    ],
-    plansEyebrow: "PROPOSED SERVICE TIERS (P0 DRAFT)",
-    plansHeading: "Transparent token-based allowances",
-    plansDisclaimer:
-      "The table below reflects proposed tiers from the 18/12/2026 Engineering Report. P0 Demo does not collect payment and runs Lexora AI (Luna) only.",
-    planBadge: "P0 Draft",
-    perMonth: "/ month",
-    modelLabel: "Models:",
-    tokenRule: "Every token counted strictly once",
-    plans: [
-      {
-        name: "Free",
-        price: "0 VND / mo",
-        tokens: "200,000 tokens",
-        models: "Lexora AI (Luna)",
-        note: "Up to 3 PDFs/month within token balance. Full-file translation included.",
-      },
-      {
-        name: "Plus",
-        price: "39,000 VND / mo",
-        tokens: "800,000 tokens",
-        models: "Lexora AI (Luna)",
-        note: "No 3-PDF monthly cap. Sync notes and reading positions.",
-      },
-      {
-        name: "Pro",
-        price: "99,000 VND / mo",
-        tokens: "2,000,000 tokens",
-        models: "Lexora AI + Pro (up to 100,000)",
-        note: "Deeper synthesis across multi-document literature reviews.",
-      },
-      {
-        name: "Ultra",
-        price: "449,000 VND / mo",
-        tokens: "10,000,000 tokens",
-        models: "Lexora AI + Pro + Ultra",
-        note: "Highest allowance for heavy reading and citation verification.",
-      },
-    ],
-    finalEyebrow: "READY TO EXPLORE",
-    finalHeading: "Step into a calmer bilingual research workspace",
-    finalSub:
-      "Sign in to enter the workspace authorized by the server for your role: User, Operations Staff, or System Administrator.",
-    finalPrimary: "Sign in to Lexora",
-    finalSecondary: "Review features",
-    footerTagline:
-      "Multilingual reading. Evidence-backed research. Sprint 01 · Day 02 implementation (19/12/2026).",
-    footerNavAria: "Footer navigation",
-    footerLinks: {
-      features: "Features",
-      how: "How it works",
-      plans: "Proposed plans",
-      login: "Sign in",
-    },
-  },
-} as const;
+const SCIENCE_TILES_ROW_1 = [
+  { id: "dna", Icon: Dna, color: "text-blue-600 dark:text-blue-400" },
+  { id: "microscope", Icon: Microscope, color: "text-indigo-600 dark:text-indigo-400" },
+  { id: "atom", Icon: Atom, color: "text-sky-600 dark:text-sky-400" },
+  { id: "chemistry", Icon: FlaskConical, color: "text-violet-600 dark:text-violet-400" },
+  { id: "binary", Icon: Binary, color: "text-blue-700 dark:text-blue-300" },
+  { id: "cpu", Icon: Cpu, color: "text-cyan-600 dark:text-cyan-400" },
+  { id: "gear", Icon: Cog, color: "text-slate-700 dark:text-slate-300" },
+];
+
+const SCIENCE_TILES_ROW_2 = [
+  { id: "law", Icon: Scale, color: "text-indigo-600 dark:text-indigo-400" },
+  { id: "criminology", Icon: Fingerprint, color: "text-blue-600 dark:text-blue-400" },
+  { id: "telescope", Icon: Telescope, color: "text-sky-600 dark:text-sky-400" },
+  { id: "psychology", Icon: Brain, color: "text-violet-600 dark:text-violet-400" },
+  { id: "humanities", Icon: BookOpen, color: "text-blue-700 dark:text-blue-300" },
+  { id: "history", Icon: Landmark, color: "text-slate-700 dark:text-slate-300" },
+  { id: "music", Icon: Music, color: "text-indigo-500 dark:text-indigo-300" },
+];
 
 export default function LandingPage() {
   const { locale } = useLocale();
-  const t = LANDING_COPY[locale];
+  const vi = locale === "vi";
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-xs focus:font-medium focus:text-on-primary focus:shadow-md"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-on-primary"
       >
-        {t.skip}
+        {vi ? "Chuyển đến nội dung chính" : "Skip to main content"}
       </a>
+
       <LandingNav />
-      <SectionSnapRail />
 
-      <main id="main-content">
-        {/* Section 02 — Asymmetric Dantora-inspired Hero */}
-        <section id="hero" className="relative overflow-hidden px-4 pb-10 pt-4 sm:px-6 lg:px-8 lg:pb-14 lg:pt-6">
-          <div className="mx-auto max-w-7xl">
-            <div className="relative grid min-h-[450px] grid-cols-1 items-center gap-6 lg:min-h-[500px] lg:grid-cols-12">
-              {/* Left Editorial Copy (Lexend tight geometric display matching user typography) */}
-              <div className="relative z-10 max-w-xl lg:col-span-5">
-                <p className="text-xs font-medium tracking-[0.18em] text-primary uppercase">
-                  {t.eyebrow}
-                </p>
-                <h1 className="mt-3 text-5xl font-normal tracking-[-0.03em] text-ink sm:text-6xl lg:text-[4.1rem] lg:leading-[1.04]">
-                  {t.headlineLine1}
-                  <br />
-                  {t.headlineLine2}
-                </h1>
-                <p className="mt-5 max-w-lg text-base leading-relaxed text-ink-secondary sm:text-lg lg:min-h-[112px]">
-                  {t.heroSub}
-                </p>
-              </div>
-
-              {/* Right Organic Ink-Particle Cloud Morphing Across 20 Multidisciplinary Symbols */}
-              <div className="relative h-[430px] w-full sm:h-[460px] lg:col-span-7 lg:h-[505px]">
-                <HeroInkCanvas />
-              </div>
+      <main id="main-content" className="mx-auto max-w-[1360px] px-4 pt-20 pb-16 sm:px-6 lg:px-8">
+        {/* 1. HERO — Tactile Dotted Canvas + Centered Cycling Science Canvas + 4 Floating Cards */}
+        <section
+          aria-label={vi ? "Giới thiệu Lexora" : "Lexora Hero"}
+          className="lx-dot-grid relative overflow-hidden rounded-[2rem] border border-border bg-surface px-5 pt-10 pb-14 shadow-sm sm:px-10 sm:pt-14 sm:pb-20 lg:min-h-[640px]"
+        >
+          {/* Floating Top-Left: Bilingual Note Sticky Card */}
+          <div className="pointer-events-none hidden lg:block">
+            <div className="absolute top-10 left-8 w-56 -rotate-6 rounded-2xl border border-amber-200/80 bg-amber-100/95 p-4 text-slate-800 shadow-lg dark:border-amber-400/25 dark:bg-amber-950/60 dark:text-amber-100">
+              <span className="mx-auto mb-2 block h-2.5 w-2.5 rounded-full bg-rose-500 shadow-xs" />
+              <p className="text-xs leading-5 font-medium italic">
+                {vi
+                  ? "“Đặt bản gốc cạnh bản dịch, bấm bất kỳ câu nào để đối chiếu đúng tọa độ trên trang PDF.”"
+                  : "“Keep original and translation side by side—click any sentence to verify its exact PDF coordinate.”"}
+              </p>
             </div>
-
-            {/* Bottom Utility Hairline Bar (Dantora signature layout) */}
-            <div className="mt-4 flex flex-col gap-5 border-t border-border pt-5 lg:flex-row lg:items-end lg:justify-between">
-              <div>
-                <div className="flex items-center gap-3 text-xs text-ink-secondary">
-                  <span>{t.platformNote}</span>
-                  <span className="hidden h-px w-10 bg-border-strong sm:inline-block" />
-                </div>
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <Link
-                    href="/login"
-                    className="inline-flex min-w-[180px] items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-medium text-on-primary shadow-xs transition-colors hover:bg-primary-hover"
-                  >
-                    <span>{t.primaryCta}</span>
-                    <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  </Link>
-                  <a
-                    href="#preview"
-                    className="inline-flex min-w-[164px] items-center justify-center gap-2 rounded-full bg-accent px-6 py-3 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
-                  >
-                    <span>{t.secondaryCta}</span>
-                  </a>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2 lg:max-w-md lg:justify-end">
-                {t.capabilityTags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-full border border-border bg-surface/90 px-3.5 py-1.5 text-xs font-medium text-ink-secondary"
-                  >
-                    {tag}
-                  </span>
-                ))}
+            <div className="lx-tactile-tile absolute top-44 left-24 flex h-14 w-14 rotate-6 items-center justify-center rounded-2xl border border-border bg-surface">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-on-primary">
+                <Languages size={18} />
               </div>
             </div>
           </div>
-        </section>
 
-        {/* Section 03 — Product Preview */}
-        <ProductPreviewSection />
-
-        {/* Section 04 — Horizontal Feature Showcase */}
-        <FeatureShowcaseSection />
-
-        {/* Section 05 — How It Works (Elevated Editorial White Sheet) */}
-        <section
-          id="how-it-works"
-          className="relative z-30 mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24"
-        >
-          <div className="rounded-[28px] border border-border bg-surface p-8 shadow-sm sm:p-12 lg:p-16">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="text-xs font-medium tracking-[0.16em] text-primary uppercase">
-                {t.howEyebrow}
+          {/* Floating Top-Right: Source Anchor / BBox Citation Card */}
+          <div className="pointer-events-none hidden lg:block">
+            <div className="absolute top-12 right-8 w-60 rotate-6 rounded-2xl border border-border bg-surface/95 p-4 shadow-lg backdrop-blur-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-ink">
+                <span>{vi ? "Đối chiếu nguồn" : "Source anchor"}</span>
+                <span className="text-ink-muted">EN → VI</span>
+              </div>
+              <p className="mt-2 text-xs font-medium text-ink">
+                {vi ? "Trang 03 · Đoạn 02" : "Page 03 · Block 02"}
               </p>
-              <h2 className="mt-3 text-3xl font-normal tracking-[-0.025em] text-ink sm:text-4xl lg:text-[2.75rem] lg:leading-[1.12]">
-                {t.howHeading}
-              </h2>
-              <p className="mt-4 text-sm leading-relaxed text-ink-secondary sm:text-base">
-                {t.howSub}
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Light-and-Color.pdf · v2
               </p>
+              <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-primary-soft px-2.5 py-1 text-[11px] font-medium text-primary">
+                <Compass size={12} />
+                <span>bbox: 60, 325 → 550, 435</span>
+              </div>
             </div>
+            <div className="lx-tactile-tile absolute top-24 right-60 flex h-14 w-14 -rotate-6 items-center justify-center rounded-2xl border border-border bg-surface text-primary">
+              <BookOpen size={22} />
+            </div>
+          </div>
 
-            <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-              {t.steps.map((step) => {
-                const Icon = step.icon;
-                return (
-                  <div
-                    key={step.number}
-                    className="flex flex-col justify-between rounded-2xl border border-border bg-canvas/70 p-6"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-xs font-semibold text-primary">
-                          {t.stepPrefix} {step.number}
-                        </span>
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-surface text-primary shadow-xs">
-                          <Icon className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                      </div>
-                      <h3 className="mt-5 text-xl font-medium text-ink">
-                        {step.title}
-                      </h3>
-                      <p className="mt-2.5 text-sm leading-relaxed text-ink-secondary">
-                        {step.description}
-                      </p>
-                    </div>
+          {/* Floating Bottom-Left: Reading & Translation Queue Card */}
+          <div className="pointer-events-none hidden lg:block">
+            <div className="absolute bottom-8 left-10 w-64 -rotate-3 rounded-2xl border border-border bg-surface/95 p-4 shadow-lg backdrop-blur-sm">
+              <p className="text-xs font-semibold text-ink">
+                {vi ? "Tài liệu đang nghiên cứu" : "Active reading queue"}
+              </p>
+              <div className="mt-3 space-y-2.5">
+                <div className="rounded-xl border border-border bg-canvas/70 p-2.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-ink">Light-and-Color.pdf</span>
+                    <span className="font-mono text-primary">100%</span>
                   </div>
-                );
-              })}
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+                    <div className="h-full w-full rounded-full bg-primary" />
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border bg-canvas/70 p-2.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-ink">Molecular-Bio.pdf</span>
+                    <span className="font-mono text-ink-muted">64%</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+                    <div className="h-full w-2/3 rounded-full bg-sky-500" />
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-        </section>
 
-        {/* Transparent Proposed Tiers (Grounded strictly in docs/vision.md) */}
-        <section
-          id="plans"
-          className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-20"
-        >
-          <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xs font-medium tracking-[0.16em] text-primary uppercase">
-                {t.plansEyebrow}
+          {/* Floating Bottom-Right: 22+ Scientific Disciplines Cluster */}
+          <div className="pointer-events-none hidden lg:block">
+            <div className="absolute right-10 bottom-8 w-60 rotate-3 rounded-2xl border border-border bg-surface/95 p-4 shadow-lg backdrop-blur-sm">
+              <p className="text-xs font-semibold text-ink">
+                {vi ? "22+ lĩnh vực khoa học" : "22+ scientific fields"}
               </p>
-              <h2 className="mt-2 text-3xl font-normal tracking-[-0.025em] text-ink sm:text-4xl">
-                {t.plansHeading}
-              </h2>
+              <div className="mt-3 flex items-center justify-center gap-2.5">
+                <div className="lx-tactile-tile flex h-12 w-12 -rotate-6 items-center justify-center rounded-2xl border border-border bg-surface text-blue-600 dark:text-blue-400">
+                  <Dna size={22} />
+                </div>
+                <div className="lx-tactile-tile flex h-13 w-13 items-center justify-center rounded-2xl border border-border bg-surface text-indigo-600 dark:text-indigo-400">
+                  <Atom size={24} />
+                </div>
+                <div className="lx-tactile-tile flex h-12 w-12 rotate-6 items-center justify-center rounded-2xl border border-border bg-surface text-sky-600 dark:text-sky-400">
+                  <Scale size={22} />
+                </div>
+              </div>
             </div>
-            <p className="max-w-md text-xs leading-relaxed text-ink-muted">
-              {t.plansDisclaimer}
+          </div>
+
+          {/* Centerpiece: Smoothly Cycling 22-Discipline Ink Sculpture (No Legend Bar!) + Headline + CTA */}
+          <div className="relative z-10 mx-auto flex max-w-2xl flex-col items-center text-center">
+            <div
+              className="lx-tactile-tile mb-6 h-44 w-44 overflow-hidden rounded-[2rem] border border-border bg-surface/95 sm:h-52 sm:w-52"
+              title={
+                vi
+                  ? "Biểu tượng 22 ngành khoa học biến hình luân phiên (nhấp để chuyển nhanh)"
+                  : "22 scientific discipline emblems morphing automatically (click to cycle)"
+              }
+            >
+              <HeroInkCanvas hideControls />
+            </div>
+
+            <h1 className="text-4xl leading-[1.08] font-semibold tracking-tight text-ink sm:text-6xl">
+              {vi ? (
+                <>
+                  Đọc sâu, đối chiếu nguồn
+                  <span className="mt-1 block text-ink-muted">trong một không gian.</span>
+                </>
+              ) : (
+                <>
+                  Read deeper, verify sources
+                  <span className="mt-1 block text-ink-muted">all in one studio.</span>
+                </>
+              )}
+            </h1>
+
+            <p className="mt-5 max-w-lg text-base leading-7 text-ink-secondary sm:text-lg">
+              {vi
+                ? "Không gian đọc PDF song ngữ Anh – Việt dành cho nghiên cứu chuyên sâu. Giữ nguyên bố cục, kiểm chứng từng câu gốc và minh bạch hạn mức."
+                : "A bilingual English–Vietnamese PDF research studio. Preserve layout, trace every translation to its source coordinate, and stay in control of token usage."}
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/app"
+                className="inline-flex min-h-12 items-center gap-2.5 rounded-xl bg-primary px-6 text-sm font-semibold text-on-primary shadow-md shadow-blue-600/20 transition-colors hover:bg-primary-hover"
+              >
+                <span>{vi ? "Mở thư viện miễn phí" : "Open library free"}</span>
+                <ArrowUpRight size={17} />
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-border bg-surface px-5 text-sm font-semibold text-ink transition-colors hover:border-primary/40 hover:bg-primary-soft/50"
+              >
+                <span>{vi ? "Đăng nhập" : "Sign in"}</span>
+              </Link>
+            </div>
+            <p className="mt-3 text-xs text-ink-muted">
+              {vi
+                ? "Mặc định chỉ lưu để đọc (0 AI) · Chỉ dịch khi bạn xác nhận"
+                : "Read-only by default (0 AI) · Translates only when you confirm"}
             </p>
           </div>
+        </section>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {t.plans.map((plan) => (
-              <div
-                key={plan.name}
-                className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-6"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold text-ink">{plan.name}</h3>
-                    <span className="rounded-full bg-canvas px-2.5 py-0.5 font-mono text-[11px] text-primary">
-                      {t.planBadge}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-2xl font-normal tracking-tight text-ink">
-                    {plan.price}
-                  </p>
-                  <p className="mt-1 font-mono text-xs text-primary">
-                    {plan.tokens} {t.perMonth}
-                  </p>
-                  <p className="mt-4 text-xs font-medium text-ink-secondary">
-                    {t.modelLabel} {plan.models}
-                  </p>
-                  <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                    {plan.note}
-                  </p>
+        {/* 2. SOLUTIONS — Pill + 3 Pillars + Cobalt-Framed Lexora Workspace Mockup */}
+        <section id="how-it-works" className="mx-auto max-w-6xl py-20 sm:py-24">
+          <div className="text-center">
+            <span className="inline-flex rounded-full border border-border bg-surface px-3.5 py-1 text-xs font-medium text-ink-secondary shadow-xs">
+              {vi ? "Giải pháp" : "Solutions"}
+            </span>
+            <h2 className="mt-4 text-3xl font-semibold tracking-tight text-ink sm:text-5xl">
+              {vi ? (
+                <>
+                  Giải quyết trọn vẹn bài toán
+                  <br className="hidden sm:block" /> đọc tài liệu chuyên ngành
+                </>
+              ) : (
+                <>
+                  Solve your biggest academic
+                  <br className="hidden sm:block" /> reading bottlenecks
+                </>
+              )}
+            </h2>
+          </div>
+
+          <div className="mt-12 grid gap-6 border-t border-border pt-8 md:grid-cols-3">
+            {[
+              {
+                Icon: Languages,
+                title: vi ? "Song ngữ giữ bố cục gốc" : "Layout-faithful bilingual view",
+                body: vi
+                  ? "Đặt trang PDF gốc cạnh bản dịch tiếng Việt rõ nét, không phải chuyển qua lại giữa nhiều cửa sổ rời rạc."
+                  : "Read the original PDF page right beside its Vietnamese translation without bouncing between tools.",
+              },
+              {
+                Icon: Compass,
+                title: vi ? "Trở về đúng câu & tọa độ" : "Exact sentence & bbox anchor",
+                body: vi
+                  ? "Nhấp vào bất kỳ đoạn dịch nào để hệ thống tự định vị chính xác phiên bản, số trang và vùng chữ gốc."
+                  : "Click any translated passage to highlight the exact version, page, and bounding box in the source PDF.",
+              },
+              {
+                Icon: ShieldCheck,
+                title: vi ? "Bền vững & minh bạch hạn mức" : "Durable jobs & clear quotas",
+                body: vi
+                  ? "Đóng tab không làm mất tiến độ dịch; xem rõ token khả dụng, đang giữ và lịch sử trước mọi thao tác AI."
+                  : "Closing your tab never cancels an active job; inspect available, reserved, and settled tokens upfront.",
+              },
+            ].map(({ Icon, title, body }) => (
+              <div key={title} className="rounded-2xl p-2">
+                <div className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                  <Icon size={18} />
                 </div>
-                <div className="mt-5 border-t border-border pt-4 text-xs text-ink-secondary">
-                  <span className="inline-flex items-center gap-1.5">
-                    <CheckCircle2
-                      className="h-3.5 w-3.5 text-primary"
-                      aria-hidden="true"
-                    />
-                    {t.tokenRule}
-                  </span>
-                </div>
+                <h3 className="text-base font-semibold text-ink">{title}</h3>
+                <p className="mt-2 text-sm leading-6 text-ink-secondary">{body}</p>
               </div>
             ))}
           </div>
-        </section>
 
-        {/* Section 06 — Final CTA */}
-        <section id="cta" className="mx-auto max-w-7xl px-4 pb-20 pt-6 sm:px-6 lg:px-8">
-          <div className="relative overflow-hidden rounded-[28px] bg-primary px-6 py-12 text-on-primary shadow-lg sm:px-12 lg:flex lg:items-center lg:justify-between lg:px-16 lg:py-16">
-            <div className="max-w-xl">
-              <p className="text-xs font-medium tracking-[0.18em] text-accent uppercase">
-                {t.finalEyebrow}
-              </p>
-              <h2 className="mt-3 text-3xl font-normal tracking-[-0.025em] sm:text-4xl">
-                {t.finalHeading}
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-white/80 sm:text-base">
-                {t.finalSub}
-              </p>
+          {/* Vibrant Blue-Framed Product Showcase */}
+          <div className="relative mt-10 rounded-[2rem] bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-600 p-4 shadow-xl sm:p-7">
+            <div className="lx-tactile-tile absolute -top-5 right-8 hidden h-14 w-14 rotate-12 items-center justify-center rounded-2xl border border-border bg-surface text-primary md:flex">
+              <Sparkles size={22} />
             </div>
-            <div className="mt-8 flex flex-wrap items-center gap-3 lg:mt-0">
-              <Link
-                href="/login"
-                className="inline-flex min-w-[206px] items-center justify-center gap-2.5 rounded-full bg-accent px-6 py-3.5 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
-              >
-                <span>{t.finalPrimary}</span>
-                <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </Link>
-              <a
-                href="#features"
-                className="inline-flex min-w-[168px] items-center justify-center gap-2 rounded-full border border-white/25 px-5 py-3.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
-              >
-                <span>{t.finalSecondary}</span>
-              </a>
+            <div className="lx-tactile-tile absolute top-1/2 -left-5 hidden h-14 w-14 -translate-y-1/2 -rotate-12 items-center justify-center rounded-2xl border border-border bg-surface text-xs font-bold text-ink md:flex">
+              PDF
+            </div>
+
+            <div className="lx-product-preview overflow-hidden rounded-2xl border border-border bg-surface shadow-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-canvas/70 px-5 py-3 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-ink">
+                  <FileText size={15} className="text-primary" />
+                  <span>Reading across languages.pdf</span>
+                  <span className="rounded-md bg-primary-soft px-1.5 py-0.5 font-mono text-[10px] text-primary">
+                    v2 · 3/3
+                  </span>
+                </div>
+                <span className="text-ink-muted">
+                  EN → VI · {vi ? "Bản xem trước giao diện Reader" : "Bilingual Reader preview"}
+                </span>
+              </div>
+
+              <div className="grid md:grid-cols-2">
+                <article className="border-b border-border p-6 md:border-r md:border-b-0 sm:p-9">
+                  <p className="mb-4 text-[11px] font-semibold tracking-widest text-ink-muted uppercase">
+                    ORIGINAL / ENGLISH PDF
+                  </p>
+                  <h3 className="mb-4 text-xl font-semibold text-ink">02 · Return to the source</h3>
+                  <p className="mb-4 text-sm leading-7 text-ink-secondary">
+                    A useful translation does more than replace words. It gives the reader a clear path back to the original sentence.
+                  </p>
+                  <p className="source-sentence rounded-lg text-sm leading-7 font-medium text-ink">
+                    Meaning can be checked in context, one sentence at a time.
+                  </p>
+                </article>
+                <article className="p-6 sm:p-9">
+                  <p className="mb-4 text-[11px] font-semibold tracking-widest text-ink-muted uppercase">
+                    BẢN DỊCH / TIẾNG VIỆT
+                  </p>
+                  <h3 className="mb-4 text-xl font-semibold text-ink">02 · Trở lại bản gốc</h3>
+                  <p className="mb-4 text-sm leading-7 text-ink-secondary">
+                    Một bản dịch hữu ích không chỉ thay thế từ ngữ. Nó mở ra một lối đi rõ ràng để kiểm chứng câu gốc.
+                  </p>
+                  <p className="source-sentence rounded-lg text-sm leading-7 font-medium text-ink">
+                    Ý nghĩa được kiểm chứng trong ngữ cảnh, từng câu một.
+                  </p>
+                </article>
+              </div>
             </div>
           </div>
         </section>
-      </main>
 
-      {/* Footer */}
-      <section id="desktop" className="border-t border-border bg-surface py-16 px-5"><div className="mx-auto max-w-3xl"><p className="text-xs font-semibold uppercase tracking-widest text-primary">Lexora Desktop</p><h2 className="mt-3 text-2xl font-semibold text-ink">{locale === "vi" ? "Đọc và dịch trên máy tính" : "Read and translate on your computer"}</h2><p className="mt-3 mb-6 text-sm text-ink-secondary">{locale === "vi" ? "Kiểm tra bản Windows mới nhất và mở nguồn tải chính thức. Kênh Stable tách biệt Beta." : "Check the latest Windows release and open the official download source. Stable stays separate from Beta."}</p><ReleaseCheck/></div></section>
-      <footer className="border-t border-border bg-surface/80">
-        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-          <div>
-            <p className="text-sm font-semibold text-ink">
-              Lexora — AI Research Workspace
+        {/* 3. BENTO FEATURES — Keep Everything In One Place */}
+        <section id="features" className="mx-auto max-w-6xl py-16 sm:py-20">
+          <div className="text-center">
+            <span className="inline-flex rounded-full border border-border bg-surface px-3.5 py-1 text-xs font-medium text-ink-secondary shadow-xs">
+              {vi ? "Tính năng" : "Features"}
+            </span>
+            <h2 className="mt-4 text-3xl font-semibold tracking-tight text-ink sm:text-5xl">
+              {vi ? "Mọi công cụ nghiên cứu ở một nơi" : "Keep everything in one place"}
+            </h2>
+            <p className="mt-3 text-sm text-ink-secondary sm:text-base">
+              {vi
+                ? "Đủ mạnh cho tài liệu chuyên sâu. Đủ gọn để bạn đọc tập trung hằng ngày."
+                : "Built for deep technical papers. Quiet enough for daily reading."}
             </p>
-            <p className="mt-1 text-xs text-ink-muted">{t.footerTagline}</p>
           </div>
-          <nav
-            aria-label={t.footerNavAria}
-            className="flex flex-wrap items-center gap-5 text-xs font-medium text-ink-secondary"
-          >
-            <a href="#features" className="hover:text-ink">
-              {t.footerLinks.features}
-            </a>
-            <a href="#how-it-works" className="hover:text-ink">
-              {t.footerLinks.how}
-            </a>
-            <a href="#plans" className="hover:text-ink">
-              {t.footerLinks.plans}
-            </a>
-            <Link href="/login" className="hover:text-ink">
-              {t.footerLinks.login}
-            </Link>
-          </nav>
-        </div>
-      </footer>
+
+          <div className="mt-12 grid gap-5 md:grid-cols-12">
+            {/* Bento 1 */}
+            <div className="flex flex-col justify-between rounded-3xl border border-border bg-surface p-6 shadow-xs md:col-span-5">
+              <div className="mb-6 rounded-2xl border border-border bg-canvas/80 p-4">
+                <div className="flex items-center justify-between text-xs font-medium text-ink">
+                  <span>{vi ? "Đối chiếu câu trùng chữ" : "Duplicate-sentence sync"}</span>
+                  <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    BBox #02
+                  </span>
+                </div>
+                <div className="mt-3 space-y-2 text-xs">
+                  <div className="rounded-lg border border-primary/30 bg-primary-soft/60 px-3 py-2 text-ink">
+                    Base pair ↔ Cặp bazơ nitơ
+                  </div>
+                  <div className="rounded-lg border border-border bg-surface px-3 py-2 text-ink-muted">
+                    Attention weight ↔ Trọng số chú ý
+                  </div>
+                </div>
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-ink">
+                  {vi ? "Liên kết câu & tọa độ chuẩn xác" : "Precision sentence mapping"}
+                </h3>
+                <p className="mt-1.5 text-sm leading-6 text-ink-secondary">
+                  {vi
+                    ? "Phân biệt chính xác ngay cả khi hai câu giống hệt nhau ở hai trang khác nhau, giữ vững khi zoom hoặc đổi màn hình."
+                    : "Distinguishes identical sentences across different pages and holds alignment across zoom and resize."}
+                </p>
+              </div>
+            </div>
+
+            {/* Bento 2 */}
+            <div className="flex flex-col justify-between rounded-3xl border border-border bg-surface p-6 shadow-xs md:col-span-7">
+              <div className="mb-6 grid gap-3 rounded-2xl border border-border bg-canvas/80 p-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-border bg-surface p-3.5">
+                  <p className="text-[11px] text-ink-muted">{vi ? "Token khả dụng" : "Available tokens"}</p>
+                  <p className="mt-1 font-mono text-xl font-semibold text-ink">198.200</p>
+                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-border">
+                    <div className="h-full w-4/5 rounded-full bg-primary" />
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border bg-surface p-3.5">
+                  <p className="text-[11px] text-ink-muted">{vi ? "Đang giữ · Chốt sổ" : "Reserved · Settled"}</p>
+                  <p className="mt-1 font-mono text-xl font-semibold text-primary">0 · 1x</p>
+                  <p className="mt-2 text-[11px] text-ink-secondary">
+                    {vi ? "Chống trừ trùng & khóa UNKNOWN" : "Idempotent + UNKNOWN guard"}
+                  </p>
+                </div>
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-ink">
+                  {vi ? "Sổ Token minh bạch theo từng lượt dịch" : "Transparent Token Ledger"}
+                </h3>
+                <p className="mt-1.5 text-sm leading-6 text-ink-secondary">
+                  {vi
+                    ? "Mỗi lượt dịch chỉ giữ và chốt đúng một lần. Tải lại trang không tính phí lại; lỗi sau dispatch giữ UNKNOWN không tự gửi lại."
+                    : "Each translation reserves and settles exactly once. Reloading never double-charges, and post-dispatch faults safely hold UNKNOWN."}
+                </p>
+              </div>
+            </div>
+
+            {/* Bento 3 */}
+            <div className="flex flex-col justify-between rounded-3xl border border-border bg-surface p-6 shadow-xs md:col-span-7">
+              <div className="mb-6 rounded-2xl border border-border bg-canvas/80 p-4">
+                <div className="flex items-center justify-between text-xs text-ink-muted">
+                  <span className="font-semibold text-ink">
+                    {vi ? "Tiến độ checkpoint bền vững" : "Durable worker checkpoints"}
+                  </span>
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    Worker alive
+                  </span>
+                </div>
+                <div className="mt-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2">
+                    <span className="font-medium text-ink">Clinical-Protocol.pdf</span>
+                    <span className="font-mono text-primary">50 / 50 batches</span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2">
+                    <span className="font-medium text-ink">Quantum-Optics.pdf</span>
+                    <span className="font-mono text-ink-muted">{vi ? "Chỉ đọc · 0 AI" : "Read-only · 0 AI"}</span>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-ink">
+                  {vi ? "Đóng tab không mất tiến độ" : "Progress survives closed tabs"}
+                </h3>
+                <p className="mt-1.5 text-sm leading-6 text-ink-secondary">
+                  {vi
+                    ? "Worker nền xử lý độc lập từng batch có checkpoint và đồng bộ đa tab. Dữ liệu cô lập nghiêm theo từng tài khoản."
+                    : "Background workers run checkpointed batches with cross-tab sync and strict per-owner data isolation."}
+                </p>
+              </div>
+            </div>
+
+            {/* Bento 4 */}
+            <div className="flex flex-col justify-between rounded-3xl border border-dashed border-border bg-surface p-6 shadow-xs md:col-span-5">
+              <div className="mb-6 flex items-center justify-center gap-3 py-4">
+                <div className="lx-tactile-tile flex h-14 w-14 -rotate-6 items-center justify-center rounded-2xl border border-border bg-surface text-xs font-semibold text-ink">
+                  VI/EN
+                </div>
+                <div className="lx-tactile-tile flex h-16 w-16 items-center justify-center rounded-2xl border border-border bg-primary text-on-primary">
+                  <Laptop size={24} />
+                </div>
+                <div className="lx-tactile-tile flex h-14 w-14 rotate-6 items-center justify-center rounded-2xl border border-border bg-surface text-xs font-semibold text-primary">
+                  Dark
+                </div>
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-ink">
+                  {vi ? "Linh hoạt Web & Desktop ngoại tuyến" : "Web studio + offline Desktop"}
+                </h3>
+                <p className="mt-1.5 text-sm leading-6 text-ink-secondary">
+                  {vi
+                    ? "Chuyển đổi mượt Sáng/Tối, tiếng Việt/Anh và tùy chọn ứng dụng Lexora Desktop cho tài liệu nhạy cảm."
+                    : "Switch Light/Dark and VI/EN seamlessly, plus an optional Windows Desktop app for offline documents."}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. SCIENTIFIC DISCIPLINES — Floating Tactile Icon Grid (Clean, No Text Legend Bar) */}
+        <section id="disciplines" className="mx-auto max-w-6xl py-16 text-center sm:py-20">
+          <span className="inline-flex rounded-full border border-border bg-surface px-3.5 py-1 text-xs font-medium text-ink-secondary shadow-xs">
+            {vi ? "Đa lĩnh vực" : "Multidisciplinary"}
+          </span>
+          <h2 className="mt-4 text-3xl font-semibold tracking-tight text-ink sm:text-5xl">
+            {vi ? (
+              <>
+                Đồng hành cùng mọi ngành
+                <br className="hidden sm:block" /> khoa học và học thuật
+              </>
+            ) : (
+              <>
+                Built for every scientific
+                <br className="hidden sm:block" /> and academic discipline
+              </>
+            )}
+          </h2>
+
+          <div className="relative mt-10">
+            <div className="mx-auto mb-8 flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-surface shadow-md">
+              <svg viewBox="0 0 40 40" className="h-8 w-8" aria-hidden="true">
+                <rect width="40" height="40" rx="11" fill="#2563EB" />
+                <path d="M7 9.5Q13 9.5 19 13.25V32Q13 28.25 7 28.25Z" fill="#FFFFFF" />
+                <path d="M21 13.25Q27 9.5 33 9.5V28.25Q27 28.25 21 32Z" fill="#BFDBFE" />
+                <path d="M26 6.5h3V17l-1.5-1.75L26 17z" fill="#93C5FD" />
+              </svg>
+            </div>
+
+            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-4 sm:gap-5">
+              {SCIENCE_TILES_ROW_1.map(({ id, Icon, color }) => (
+                <div
+                  key={id}
+                  className="lx-tactile-tile flex h-16 w-16 items-center justify-center rounded-2xl border border-border bg-surface transition-transform hover:-translate-y-1 sm:h-20 sm:w-20"
+                  aria-hidden="true"
+                >
+                  <Icon size={28} className={color} />
+                </div>
+              ))}
+            </div>
+
+            <div className="mx-auto mt-4 flex max-w-4xl flex-wrap items-center justify-center gap-4 sm:mt-5 sm:gap-5">
+              {SCIENCE_TILES_ROW_2.map(({ id, Icon, color }) => (
+                <div
+                  key={id}
+                  className="lx-tactile-tile flex h-16 w-16 items-center justify-center rounded-2xl border border-border bg-surface transition-transform hover:-translate-y-1 sm:h-20 sm:w-20"
+                  aria-hidden="true"
+                >
+                  <Icon size={28} className={color} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 5. PRICING / QUOTA PLANS — Exact 4 Original Lexora Plans (Free / Plus / Pro / Ultra) */}
+        <section id="plans" className="mx-auto max-w-6xl py-16 sm:py-20">
+          <div className="text-center">
+            <span className="inline-flex rounded-full border border-border bg-surface px-3.5 py-1 text-xs font-medium text-ink-secondary shadow-xs">
+              {vi ? "Phương án gói dịch vụ (Đề xuất P0)" : "Plans (P0 Proposal)"}
+            </span>
+            <h2 className="mt-4 text-3xl font-semibold tracking-tight text-ink sm:text-5xl">
+              {vi ? "Hạn mức minh bạch theo token" : "Transparent token-based plans"}
+            </h2>
+          </div>
+
+          <div className="mt-12 grid items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                name: "Free",
+                price: vi ? "0 đ" : "0 VND",
+                tokens: "200.000 token",
+                models: "Lexora AI (Luna)",
+                note: vi
+                  ? "Tối đa 3 PDF/tháng khi còn token. Dịch trọn tệp đã nhận."
+                  : "Up to 3 PDFs/month while tokens remain. Completes accepted files.",
+                bullets: [
+                  vi ? "Lưu và đọc PDF không giới hạn (0 AI)" : "Unlimited read-only PDFs (0 AI)",
+                  vi ? "Đối chiếu câu & tọa độ PDF" : "Sentence-to-PDF bbox sync",
+                  vi ? "Đếm đúng mỗi token 1 lần" : "Every token counted once",
+                ],
+                featured: false,
+                cta: vi ? "Bắt đầu miễn phí" : "Start free",
+                href: "/login",
+              },
+              {
+                name: "Plus",
+                price: vi ? "39.000 đ" : "39,000 VND",
+                tokens: "800.000 token",
+                models: "Lexora AI (Luna)",
+                note: vi
+                  ? "Không giới hạn 3 tệp/tháng. Lưu ghi chú & vị trí đọc."
+                  : "No 3-file monthly cap. Save notes & reading position.",
+                bullets: [
+                  vi ? "Toàn bộ tính năng gói Free" : "Everything in Free",
+                  vi ? "Không giới hạn lượt tải PDF/tháng" : "Unlimited PDF uploads/month",
+                  vi ? "Dịch bền vững qua worker nền" : "Durable background translation",
+                ],
+                featured: true,
+                cta: vi ? "Mở không gian đọc" : "Open workspace",
+                href: "/app",
+              },
+              {
+                name: "Pro",
+                price: vi ? "99.000 đ" : "99,000 VND",
+                tokens: "2.000.000 token",
+                models: vi ? "Lexora AI + Pro (tối đa 100.000)" : "Lexora AI + Pro (up to 100,000)",
+                note: vi
+                  ? "Phân tích chuyên sâu cho nghiên cứu nhiều tài liệu."
+                  : "Deep synthesis for multi-document research.",
+                bullets: [
+                  vi ? "Toàn bộ tính năng gói Plus" : "Everything in Plus",
+                  vi ? "Mở khóa mô hình Lexora AI Pro" : "Unlocks Lexora AI Pro model",
+                  vi ? "Đồng bộ đa tab & sổ token đầy đủ" : "Cross-tab sync & full ledger",
+                ],
+                featured: false,
+                cta: vi ? "Đăng nhập trải nghiệm" : "Sign in to explore",
+                href: "/login",
+              },
+              {
+                name: "Ultra",
+                price: vi ? "449.000 đ" : "449,000 VND",
+                tokens: "10.000.000 token",
+                models: "Lexora AI + Pro + Ultra",
+                note: vi
+                  ? "Hạn mức lớn nhất cho khối lượng đọc & kiểm chứng cao."
+                  : "Highest quota for heavy reading and verification.",
+                bullets: [
+                  vi ? "Toàn bộ tính năng gói Pro" : "Everything in Pro",
+                  vi ? "Mở khóa toàn bộ mô hình Ultra" : "Full Ultra model access",
+                  vi ? "Tùy chọn Lexora Desktop ngoại tuyến" : "Optional offline Lexora Desktop",
+                ],
+                featured: false,
+                cta: vi ? "Đăng nhập trải nghiệm" : "Sign in to explore",
+                href: "/login",
+              },
+            ].map((plan) => (
+              <div
+                key={plan.name}
+                className={
+                  plan.featured
+                    ? "relative flex flex-col rounded-3xl bg-primary p-6 text-on-primary shadow-xl shadow-blue-600/25 lg:-my-3 lg:py-9"
+                    : "flex flex-col rounded-3xl border border-border bg-surface p-6 shadow-xs"
+                }
+              >
+                {plan.featured ? (
+                  <div className="lx-tactile-tile absolute -top-4 right-5 flex h-11 w-11 rotate-6 items-center justify-center rounded-2xl border border-white/40 bg-white text-amber-500">
+                    <Zap size={18} fill="currentColor" />
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-lg font-semibold">{plan.name}</h3>
+                  <span
+                    className={
+                      plan.featured
+                        ? "rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white"
+                        : "rounded-full bg-primary-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-primary"
+                    }
+                  >
+                    {plan.tokens}
+                  </span>
+                </div>
+                <p
+                  className={
+                    plan.featured
+                      ? "mt-2 text-xs leading-5 text-blue-100"
+                      : "mt-2 text-xs leading-5 text-ink-muted"
+                  }
+                >
+                  {plan.note}
+                </p>
+                <p className="mt-5 font-mono text-2xl font-semibold">
+                  {plan.price}{" "}
+                  <span
+                    className={
+                      plan.featured
+                        ? "text-xs font-normal text-blue-100"
+                        : "text-xs font-normal text-ink-muted"
+                    }
+                  >
+                    / {vi ? "tháng" : "mo"}
+                  </span>
+                </p>
+                <p
+                  className={
+                    plan.featured
+                      ? "mt-1.5 text-[11px] text-blue-100"
+                      : "mt-1.5 text-[11px] text-ink-secondary"
+                  }
+                >
+                  {vi ? "Mô hình:" : "Models:"} {plan.models}
+                </p>
+                <Link
+                  href={plan.href}
+                  className={
+                    plan.featured
+                      ? "mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50"
+                      : "mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+                  }
+                >
+                  {plan.cta}
+                </Link>
+                <ul
+                  className={
+                    plan.featured
+                      ? "mt-5 space-y-2 text-xs text-blue-50"
+                      : "mt-5 space-y-2 text-xs text-ink-secondary"
+                  }
+                >
+                  {plan.bullets.map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <Check
+                        size={14}
+                        className={
+                          plan.featured
+                            ? "mt-0.5 shrink-0 text-white"
+                            : "mt-0.5 shrink-0 text-primary"
+                        }
+                      />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+
+          <p className="mt-6 text-center text-xs text-ink-muted">
+            {vi
+              ? "Bảng trên là phương án đề xuất theo hồ sơ kỹ thuật ngày 18/12/2026. Giai đoạn P0 Demo không thu tiền và chỉ mở Lexora AI (Luna)."
+              : "Proposed pricing per the Dec 18, 2026 technical spec. P0 Demo does not collect payments and runs Lexora AI (Luna) only."}
+          </p>
+        </section>
+
+        {/* 6. FOOTER + DESKTOP RELEASE CHECK — Tactile Dotted Card */}
+        <footer
+          id="desktop"
+          className="lx-dot-grid mt-8 overflow-hidden rounded-[2rem] border border-border bg-surface px-6 pt-12 pb-8 shadow-sm sm:px-12"
+        >
+          <div className="grid gap-10 md:grid-cols-12">
+            <div className="md:col-span-6">
+              <LexoraLogo size="md" />
+              <h2 className="mt-4 max-w-md text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+                {vi
+                  ? "Đọc sâu hơn và làm chủ tri thức song ngữ mỗi ngày."
+                  : "Stay focused and master bilingual research every day."}
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-6 text-sm text-ink-secondary md:col-span-6 md:justify-items-end">
+              <div className="space-y-2.5">
+                <a href="#features" className="flex items-center gap-1.5 hover:text-ink">
+                  <ArrowRight size={13} className="text-ink-muted" />
+                  <span>{vi ? "Tính năng" : "Features"}</span>
+                </a>
+                <a href="#how-it-works" className="flex items-center gap-1.5 hover:text-ink">
+                  <ArrowRight size={13} className="text-ink-muted" />
+                  <span>{vi ? "Giải pháp" : "Solutions"}</span>
+                </a>
+                <a href="#disciplines" className="flex items-center gap-1.5 hover:text-ink">
+                  <ArrowRight size={13} className="text-ink-muted" />
+                  <span>{vi ? "Lĩnh vực" : "Disciplines"}</span>
+                </a>
+              </div>
+              <div className="space-y-2.5">
+                <a href="#plans" className="flex items-center gap-1.5 hover:text-ink">
+                  <ArrowRight size={13} className="text-ink-muted" />
+                  <span>{vi ? "Gói dịch vụ" : "Plans"}</span>
+                </a>
+                <Link href="/login" className="flex items-center gap-1.5 hover:text-ink">
+                  <ArrowRight size={13} className="text-ink-muted" />
+                  <span>{vi ? "Đăng nhập" : "Sign in"}</span>
+                </Link>
+                <Link href="/app" className="flex items-center gap-1.5 hover:text-ink">
+                  <ArrowRight size={13} className="text-ink-muted" />
+                  <span>{vi ? "Mở thư viện" : "Open library"}</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <details className="group mt-8 rounded-2xl border border-border bg-canvas/75 p-4 text-sm">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-ink [&::-webkit-details-marker]:hidden">
+              <span>{vi ? "Lexora Desktop — Phiên bản & kiểm tra cập nhật ngoại tuyến" : "Lexora Desktop — Releases & offline update check"}</span>
+              <ArrowRight size={15} className="shrink-0 text-ink-muted transition-transform group-open:rotate-90" aria-hidden="true" />
+            </summary>
+            <div className="mt-4">
+              <ReleaseCheck />
+            </div>
+          </details>
+
+          {/* Scattered Floating Tactile Science Tiles */}
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 py-4" aria-hidden="true">
+            {[
+              { Icon: Dna, rot: "-rotate-6", color: "text-blue-600 dark:text-blue-400" },
+              { Icon: BookOpen, rot: "rotate-6", color: "text-indigo-600 dark:text-indigo-400" },
+              { Icon: Atom, rot: "-rotate-3", color: "text-sky-600 dark:text-sky-400" },
+              { Icon: Microscope, rot: "rotate-12", color: "text-violet-600 dark:text-violet-400" },
+              { Icon: Scale, rot: "-rotate-12", color: "text-blue-700 dark:text-blue-300" },
+              { Icon: Fingerprint, rot: "rotate-6", color: "text-cyan-600 dark:text-cyan-400" },
+              { Icon: Telescope, rot: "-rotate-6", color: "text-indigo-500 dark:text-indigo-300" },
+            ].map(({ Icon, rot, color }, idx) => (
+              <div
+                key={idx}
+                className={`lx-tactile-tile flex h-13 w-13 items-center justify-center rounded-2xl border border-border bg-surface ${rot}`}
+              >
+                <Icon size={22} className={color} />
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-xs text-ink-muted">
+            <span>© 2026 Lexora · {vi ? "Đọc. Đối chiếu. Hiểu." : "Read. Compare. Understand."}</span>
+            <span>{vi ? "Không gian nghiên cứu song ngữ" : "Bilingual Research Studio"}</span>
+          </div>
+        </footer>
+      </main>
     </div>
   );
 }

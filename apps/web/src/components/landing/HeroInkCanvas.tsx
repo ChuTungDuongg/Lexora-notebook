@@ -182,20 +182,20 @@ function inkColorFor(
 ): string {
   if (isDark) {
     if (highlight > 0.34 || accent > 0.9) {
-      return highlight > 0.5 ? "#B8C48A" : "#76B3A5";
+      return highlight > 0.5 ? "#93C5FD" : "#818CF8";
     }
-    if (shade < 0.28) return "#2B7A6B";
-    if (shade < 0.62) return "#3F8E7E";
-    if (shade < 0.85) return "#5AA897";
-    return "#7CC0B1";
+    if (shade < 0.28) return "#3B5BDB";
+    if (shade < 0.62) return "#4F6EF7";
+    if (shade < 0.85) return "#6384FF";
+    return "#8DA2FB";
   }
   if (highlight > 0.34 || accent > 0.9) {
-    return highlight > 0.5 ? "#84CC16" : "#10B981";
+    return highlight > 0.5 ? "#38BDF8" : "#4F46E5";
   }
-  if (shade < 0.28) return "#064E3B";
-  if (shade < 0.62) return "#047857";
-  if (shade < 0.85) return "#0D9488";
-  return "#059669";
+  if (shade < 0.28) return "#1E3A8A";
+  if (shade < 0.62) return "#1D4ED8";
+  if (shade < 0.85) return "#2563EB";
+  return "#4338CA";
 }
 
 function rotateAround(
@@ -212,7 +212,7 @@ function rotateAround(
   return [cx + dx * c - dy * s, cy + dx * s + dy * c];
 }
 
-export function HeroInkCanvas() {
+export function HeroInkCanvas({ hideControls = false }: { hideControls?: boolean } = {}) {
   const { locale } = useLocale();
   const { theme } = useTheme();
   const isDarkRef = useRef(theme === "dark");
@@ -300,8 +300,9 @@ export function HeroInkCanvas() {
     resize();
 
     const firstCloud: CloudPoint[] = clouds[SCIENCE_FORMS[0].id];
-    const scaleFor = () => Math.min(width * 0.4, height * 0.34);
-    const centerFor = () => ({ cx: width * 0.5, cy: height * 0.37 });
+    const scaleFor = () =>
+      hideControls ? Math.min(width, height) * 0.43 : Math.min(width * 0.4, height * 0.34);
+    const centerFor = () => ({ cx: width * 0.5, cy: hideControls ? height * 0.5 : height * 0.37 });
 
     const { cx: initCx, cy: initCy } = centerFor();
     const initScale = scaleFor();
@@ -383,15 +384,15 @@ export function HeroInkCanvas() {
         radiusScale * 1.18,
       );
       if (isDark) {
-        halo.addColorStop(0, "rgba(45, 212, 191, 0.16)");
-        halo.addColorStop(0.45, "rgba(16, 185, 129, 0.08)");
-        halo.addColorStop(0.8, "rgba(229, 243, 140, 0.03)");
-        halo.addColorStop(1, "rgba(9, 19, 17, 0)");
+        halo.addColorStop(0, "rgba(99, 132, 255, 0.16)");
+        halo.addColorStop(0.45, "rgba(79, 70, 229, 0.08)");
+        halo.addColorStop(0.8, "rgba(147, 197, 253, 0.03)");
+        halo.addColorStop(1, "rgba(15, 23, 42, 0)");
       } else {
-        halo.addColorStop(0, "rgba(16, 185, 129, 0.13)");
-        halo.addColorStop(0.45, "rgba(13, 148, 136, 0.06)");
-        halo.addColorStop(0.8, "rgba(132, 204, 22, 0.03)");
-        halo.addColorStop(1, "rgba(248, 250, 249, 0)");
+        halo.addColorStop(0, "rgba(37, 99, 235, 0.12)");
+        halo.addColorStop(0.45, "rgba(79, 70, 229, 0.06)");
+        halo.addColorStop(0.8, "rgba(56, 189, 248, 0.03)");
+        halo.addColorStop(1, "rgba(248, 250, 252, 0)");
       }
       ctx.fillStyle = halo;
       ctx.fillRect(0, 0, width, height);
@@ -406,9 +407,9 @@ export function HeroInkCanvas() {
           pointer.y,
           105,
         );
-        pGlow.addColorStop(0, "rgba(132, 204, 22, 0.16)");
-        pGlow.addColorStop(0.5, "rgba(16, 185, 129, 0.08)");
-        pGlow.addColorStop(1, "rgba(16, 185, 129, 0)");
+        pGlow.addColorStop(0, "rgba(56, 189, 248, 0.15)");
+        pGlow.addColorStop(0.5, "rgba(79, 70, 229, 0.08)");
+        pGlow.addColorStop(1, "rgba(37, 99, 235, 0)");
         ctx.fillStyle = pGlow;
         ctx.beginPath();
         ctx.arc(pointer.x, pointer.y, 105, 0, Math.PI * 2);
@@ -425,8 +426,8 @@ export function HeroInkCanvas() {
         }
         ctx.save();
         ctx.strokeStyle = isDark
-          ? `rgba(52, 211, 153, ${wave.alpha.toFixed(3)})`
-          : `rgba(4, 120, 87, ${wave.alpha.toFixed(3)})`;
+          ? `rgba(129, 140, 248, ${wave.alpha.toFixed(3)})`
+          : `rgba(37, 99, 235, ${wave.alpha.toFixed(3)})`;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
@@ -863,7 +864,7 @@ export function HeroInkCanvas() {
       canvas.removeEventListener("click", handleClick);
       window.removeEventListener("resize", resize);
     };
-  }, [clouds, reducedMotion, selectForm]);
+  }, [clouds, hideControls, reducedMotion, selectForm]);
 
   const currentForm = SCIENCE_FORMS[activeIndex];
   const activeCopy =
@@ -886,6 +887,7 @@ export function HeroInkCanvas() {
       />
 
       {/* Active Discipline Caption & Interactive Morph Switcher */}
+      {!hideControls && (
       <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-2 sm:inset-x-3 sm:bottom-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="pointer-events-auto h-[78px] w-full max-w-[330px] rounded-2xl border border-primary/20 bg-surface/92 px-3.5 py-2.5 shadow-sm backdrop-blur-md">
@@ -971,6 +973,7 @@ export function HeroInkCanvas() {
           })}
         </div>
       </div>
+      )}
     </div>
   );
 }

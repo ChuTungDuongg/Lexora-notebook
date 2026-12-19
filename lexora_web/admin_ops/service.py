@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from lexora_web.ai.policy import MODELS_BY_ID
+from lexora_web.worker_health import health
 
 from .fixtures import FIXTURE_ID, FIXTURE_VERSION, PROMPT_VERSION, evaluate_fixture, fixture_metadata
 from .keys import KEY_ALIASES, key_summary, resolve_key_reference
@@ -53,7 +54,7 @@ class AdminOpsService:
             simulated = 'o.is_simulated' if 'is_simulated' in names else '1'
             provider_report = 'o.provider_reported_tokens' if 'provider_reported_tokens' in names else '0'
             overrun = 'o.usage_overrun_tokens' if 'usage_overrun_tokens' in names else '0'
-            rows = conn.execute(f"""SELECT o.id,o.model_id,o.plan_code,o.billing_period,o.status,
+            rows = conn.execute(f"""SELECT o.id,o.operation_type,o.model_id,o.plan_code,o.billing_period,o.status,
                 {simulated} AS is_simulated, {overrun} AS usage_overrun_tokens,
                 MAX({provider_report},COALESCE(u.tokens,0)) AS provider_tokens,
                 COALESCE(a.calls,0) AS call_count,COALESCE(l.held,0) AS held_tokens,
@@ -94,9 +95,28 @@ class AdminOpsService:
             groups[key]['operation_count'] += 1
         breakdown = sorted(groups.values(), key=lambda row: (row['billing_period'], row['model_id'], row['plan_code'],
                                                             row['is_simulated']), reverse=True)
+        svc_groups: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            svc = str(row['operation_type'] or 'other')
+            if svc not in svc_groups:
+                svc_groups[svc] = {'service': svc, 'operation_count': 0, **{name: 0 for name in fields}}
+            for name in fields:
+                svc_groups[svc][name] += row[name]
+            svc_groups[svc]['operation_count'] += 1
+        service_breakdown = sorted(svc_groups.values(), key=lambda r: (r['provider_tokens'], r['user_charged_tokens']), reverse=True)
+        svc_plan_groups: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            sp_key = (str(row['operation_type'] or 'other'), str(row['plan_code'] or 'free'))
+            if sp_key not in svc_plan_groups:
+                svc_plan_groups[sp_key] = {'service': sp_key[0], 'plan_code': sp_key[1], 'operation_count': 0, **{name: 0 for name in fields}}
+            for name in fields:
+                svc_plan_groups[sp_key][name] += row[name]
+            svc_plan_groups[sp_key]['operation_count'] += 1
+        service_by_plan = sorted(svc_plan_groups.values(), key=lambda r: (r['service'], -r['provider_tokens']))
         return {'updated_at': int(time.time()), 'window': period, 'unit': 'tokens',
                 'cohort': 'operations_created_in_window; lifetime events for those operations',
                 'summary': summary, 'breakdown': breakdown[offset:offset + limit],
+                'service_breakdown': service_breakdown, 'service_by_plan': service_by_plan,
                 'total': len(breakdown), 'limit': limit, 'offset': offset,
                 'pricing': {'status': 'unavailable', 'message': 'Chưa có dữ liệu giá', 'estimated_cost': None},
                 'accounting_notes': ['Chỉ cộng bucket total; Pro/Ultra là hạn mức con.',
@@ -127,9 +147,12 @@ class AdminOpsService:
                                         'ORDER BY updated_at DESC,id LIMIT ?',
                                         (*params, *([job_id] if job_id else []), offset + limit)).fetchall()
                     jobs.extend({**dict(row), 'kind': kind} for row in data)
+                heartbeat = health(conn, kind, now)
                 sections[kind] = {'counts': counts, 'oldest_queued_age_seconds': max(0, now - oldest) if oldest else None,
-                                  'heartbeat': {'status': 'unknown', 'last_seen_at': None},
-                                  'heartbeat_message': 'Chưa có dữ liệu heartbeat worker độc lập.'}
+                                  'heartbeat': heartbeat,
+                                  'heartbeat_message': {'unknown': 'Chưa có dữ liệu heartbeat worker độc lập.',
+                                                        'alive': 'Worker có heartbeat mới.',
+                                                        'stale': 'Heartbeat worker đã quá hạn.'}[heartbeat['status']]}
             op_names = columns(conn, 'ai_operations')
             simulated = 'o.is_simulated' if 'is_simulated' in op_names else '1'
             counts = {row['status']: row['n'] for row in conn.execute(

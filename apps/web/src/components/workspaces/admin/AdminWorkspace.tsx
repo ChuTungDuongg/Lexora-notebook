@@ -15,6 +15,13 @@ import { AuthMeResponse, apiFetch } from "@/lib/api";
 import { formatTimestamp } from "@/lib/utils";
 import { AdminShell, ADMIN_VIEWS } from "./AdminShell";
 import { AdminOpsPanel, OpsTable } from "./AdminOpsPanel";
+import { FinOpsWorkspace, type FinOpsTabId } from "./FinOpsWorkspace";
+import {
+  CategoryBreakdownCard,
+  SegmentedBarCard,
+  TickBarMetric,
+  VerticalPillBarCard,
+} from "./OpsCharts";
 
 type Row = Record<string, unknown>;
 type AdminData = {
@@ -28,7 +35,14 @@ type AdminData = {
   releases?: Row[];
   logs?: Row[];
 };
-const OPS = ["finops", "mlops", "monitoring", "provider-keys"];
+const FINOPS_VIEWS: FinOpsTabId[] = [
+  "finops",
+  "finops-explorer",
+  "finops-quota",
+  "finops-budgets",
+  "finops-ledger",
+];
+const OPS = [...FINOPS_VIEWS, "mlops", "monitoring", "provider-keys"];
 const TELEMETRY: Record<string, string> = {
   total_users: "Tổng tài khoản",
   active_users: "Tài khoản hoạt động",
@@ -100,6 +114,11 @@ export function AdminWorkspace({
     id: string;
     kind: string;
     label: string;
+  } | null>(null);
+  const [editingModel, setEditingModel] = useState<{
+    name: string;
+    model: string;
+    provider: string;
   } | null>(null);
   useEffect(() => {
     const read = () => {
@@ -179,6 +198,34 @@ export function AdminWorkspace({
       setBusy(false);
     }
   };
+  const saveModelMapping = async () => {
+    if (!editingModel) return;
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ models: Row[] }>("/api/admin/models/mapping", {
+        method: "POST",
+        body: JSON.stringify(editingModel),
+        csrfToken: session.csrf_token,
+      });
+      setData((prev) => (prev ? { ...prev, models: res.models } : prev));
+      setToast(
+        locale === "vi"
+          ? `Đã cập nhật ánh xạ ${editingModel.name} → ${editingModel.model} và ghi kiểm toán.`
+          : `Updated mapping ${editingModel.name} → ${editingModel.model} (audited).`,
+      );
+      setEditingModel(null);
+    } catch (e) {
+      setToast(
+        e instanceof Error
+          ? e.message
+          : locale === "vi"
+            ? "Không thể cập nhật ánh xạ mô hình."
+            : "Failed to update model mapping.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   const key =
     view === "resource-grants" || view === "staff-grants"
       ? "grants"
@@ -208,7 +255,13 @@ export function AdminWorkspace({
       refreshing={loading}
       logout={logout}
     >
-      {OPS.includes(view) ? (
+      {FINOPS_VIEWS.includes(view as FinOpsTabId) ? (
+        <FinOpsWorkspace
+          key={`${view}-${revision}`}
+          tab={view as FinOpsTabId}
+          onNavigate={select}
+        />
+      ) : OPS.includes(view) ? (
         <AdminOpsPanel
           key={`${view}-${revision}`}
           view={view}
@@ -231,31 +284,140 @@ export function AdminWorkspace({
                 <span>{locale === "vi" ? "Chế độ" : "Mode"}: {data.service_mode}</span>
                 <span>{locale === "vi" ? "Cập nhật" : "Updated"}: {formatTimestamp(lastUpdated, locale)}</span>
               </div>
+              {(() => {
+                const tel = data.telemetry ?? {};
+                const n = (k: string) => (typeof tel[k] === "number" ? (tel[k] as number) : 0);
+                const totalUsers = n("total_users");
+                const activeUsers = n("active_users");
+                const auditTotal = n("audit_total");
+                const auditDenials = n("audit_denials");
+                const auditAllows = Math.max(0, auditTotal - auditDenials);
+                const resourceItems = [
+                  { label: t("Tài khoản"), value: totalUsers, color: "#2563EB" },
+                  { label: t("Notebook"), value: n("total_notebooks"), color: "#6366F1" },
+                  { label: t("Tài liệu PDF"), value: n("total_documents"), color: "#0EA5E9" },
+                  { label: t("Phiên bản"), value: n("total_versions"), color: "#10B981" },
+                  { label: t("Quyền NV"), value: n("active_staff_grants"), color: "#F59E0B" },
+                ];
+                return (
+                  <div className="grid gap-4 lg:grid-cols-12">
+                    <div className="space-y-4 lg:col-span-5">
+                      <TickBarMetric
+                        title={t("Tỷ lệ tài khoản đang hoạt động")}
+                        valueLabel={
+                          totalUsers > 0 ? `${Math.round((activeUsers / totalUsers) * 100)}%` : "0%"
+                        }
+                        sublabel={`${activeUsers}/${totalUsers}`}
+                        ratio={totalUsers > 0 ? activeUsers / totalUsers : 0}
+                        accentColor="#2563EB"
+                      />
+                      <SegmentedBarCard
+                        title={t("Tỷ lệ kiểm toán truy cập")}
+                        unit="events"
+                        segments={[
+                          { label: t("Cho phép"), value: auditAllows, color: "#10B981" },
+                          { label: t("Từ chối"), value: auditDenials, color: "#EF4444" },
+                        ]}
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+                      <VerticalPillBarCard
+                        title={t("Phân bổ thực thể hệ thống")}
+                        items={resourceItems}
+                      />
+                      <CategoryBreakdownCard
+                        title={t("Tỷ trọng tài nguyên")}
+                        items={resourceItems}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
-                {Object.entries(data.telemetry ?? {})
-                  .filter(([, value]) => typeof value === "number")
-                  .map(([k, v]) => (
-                    <section
-                      key={k}
-                      className="rounded-2xl border border-border bg-surface p-5"
-                    >
-                      <p className="text-xs text-ink-muted">
-                        {t(TELEMETRY[k] ?? k)}
-                      </p>
-                      <p className="mt-3 font-mono text-3xl font-semibold text-primary">
-                        {(v as number).toLocaleString("vi-VN")}
-                      </p>
-                    </section>
-                  ))}
+                {(() => {
+                  const tel = data.telemetry ?? {};
+                  const numericEntries = Object.entries(tel).filter(
+                    ([, value]) => typeof value === "number",
+                  ) as [string, number][];
+                  const maxVal = Math.max(1, ...numericEntries.map(([, v]) => v));
+                  const totalUsers = typeof tel.total_users === "number" ? tel.total_users : 0;
+                  const auditTotal = typeof tel.audit_total === "number" ? tel.audit_total : 0;
+                  const palette: Record<string, string> = {
+                    total_users: "#2563EB",
+                    active_users: "#10B981",
+                    total_notebooks: "#6366F1",
+                    total_documents: "#0EA5E9",
+                    total_versions: "#14B8A6",
+                    active_staff_grants: "#F59E0B",
+                    total_releases: "#8B5CF6",
+                    audit_total: "#2563EB",
+                    audit_denials: "#EF4444",
+                  };
+                  return numericEntries.map(([k, v]) => {
+                    const color = palette[k] ?? "#2563EB";
+                    const ratio =
+                      k === "active_users" && totalUsers > 0
+                        ? v / totalUsers
+                        : k === "audit_denials" && auditTotal > 0
+                          ? v / auditTotal
+                          : v / maxVal;
+                    const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+                    const r = 18;
+                    const circ = 2 * Math.PI * r;
+                    const dash = (pct / 100) * circ;
+                    return (
+                      <section
+                        key={k}
+                        className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5 shadow-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium text-ink-muted">
+                            {t(TELEMETRY[k] ?? k)}
+                          </p>
+                          <p
+                            className="mt-2 font-mono text-3xl font-semibold"
+                            style={{ color }}
+                          >
+                            {v.toLocaleString("vi-VN")}
+                          </p>
+                          <div className="mt-3 h-1.5 w-full max-w-[140px] overflow-hidden rounded-full bg-border/60">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{ width: `${Math.max(6, pct)}%`, backgroundColor: color }}
+                            />
+                          </div>
+                        </div>
+                        <div className="relative h-12 w-12 shrink-0" aria-hidden="true">
+                          <svg viewBox="0 0 44 44" className="h-full w-full -rotate-90">
+                            <circle
+                              cx="22"
+                              cy="22"
+                              r={r}
+                              fill="none"
+                              stroke="var(--color-border)"
+                              strokeWidth="4.5"
+                              opacity="0.5"
+                            />
+                            <circle
+                              cx="22"
+                              cy="22"
+                              r={r}
+                              fill="none"
+                              stroke={color}
+                              strokeWidth="4.5"
+                              strokeDasharray={`${dash} ${circ}`}
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <span className="absolute inset-0 flex items-center justify-center font-mono text-[10px] font-semibold text-ink-secondary">
+                            {pct}%
+                          </span>
+                        </div>
+                      </section>
+                    );
+                  });
+                })()}
               </div>
-              {Array.isArray(data.telemetry?.recent_denials) ? (
-                <section className="overflow-hidden rounded-2xl border border-border bg-surface">
-                  <h2 className="border-b border-border p-4 text-sm font-semibold">
-                    {t("Từ chối truy cập gần đây")}
-                  </h2>
-                  <OpsTable rows={data.telemetry.recent_denials} />
-                </section>
-              ) : null}
               <p className="text-sm text-ink-muted">
                 Số liệu đếm từ cơ sở dữ liệu. Mở FinOps và Monitoring để xem
                 khoảng đo và chi tiết vận hành.
@@ -270,7 +432,156 @@ export function AdminWorkspace({
               <OpsTable rows={data.plans ?? []} />
             </section>
           ) : null}
-          {view !== "overview" && view !== "plans" ? (
+          {view === "models" ? (
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-xs text-ink-secondary">
+                {locale === "vi"
+                  ? "Ánh xạ tên mô hình trong Lexora sang mã mô hình thực tế của nhà cung cấp (OpenAI / Luna). Khi có model mới ra mắt, Admin đổi mã tại đây mà không cần sửa code — mọi thay đổi đều được ghi nhật ký kiểm toán."
+                  : "Map Lexora model slots to live provider model IDs (e.g. OpenAI). Update mappings here whenever a new model launches without code deploys; every change is audited."}
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+                <div className="divide-y divide-border">
+                  {(data.models ?? []).map((m) => {
+                    const slotName = String(m.name ?? "");
+                    const curModel = String(m.model ?? "");
+                    const curProvider = String(m.provider ?? "OpenAI");
+                    const minPlan = String(m.minimum_plan ?? "Free");
+                    const isEditing = editingModel?.name === slotName;
+                    return (
+                      <div key={slotName} className="p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-base font-semibold text-ink">
+                                {slotName}
+                              </span>
+                              <Badge>{minPlan}</Badge>
+                              <Badge tone="muted">{curProvider}</Badge>
+                            </div>
+                            <p className="text-xs text-ink-muted">
+                              {locale === "vi" ? "Đang ánh xạ sang:" : "Mapped to:"}{" "}
+                              <code className="rounded bg-canvas px-1.5 py-0.5 font-mono font-semibold text-primary">
+                                {curModel}
+                              </code>
+                              {m.updated_at ? (
+                                <span className="ml-2 font-mono text-[11px]">
+                                  · {formatTimestamp(Number(m.updated_at), locale)}
+                                </span>
+                              ) : null}
+                            </p>
+                          </div>
+
+                          {!isEditing ? (
+                            <Button
+                              variant="secondary"
+                              onClick={() =>
+                                setEditingModel({
+                                  name: slotName,
+                                  model: curModel,
+                                  provider: curProvider,
+                                })
+                              }
+                            >
+                              {locale === "vi" ? "Đổi ánh xạ" : "Edit mapping"}
+                            </Button>
+                          ) : null}
+                        </div>
+
+                        {isEditing && editingModel ? (
+                          <div className="mt-4 space-y-3 rounded-xl border border-primary/30 bg-canvas/60 p-4 text-xs">
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <label className="grid gap-1 font-medium text-ink-muted">
+                                <span>{locale === "vi" ? "Nhà cung cấp (Provider)" : "Provider"}</span>
+                                <select
+                                  value={editingModel.provider}
+                                  onChange={(e) =>
+                                    setEditingModel({
+                                      ...editingModel,
+                                      provider: e.target.value,
+                                    })
+                                  }
+                                  className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs text-ink outline-none focus:border-primary"
+                                >
+                                  <option value="OpenAI">OpenAI</option>
+                                  <option value="Luna">Luna</option>
+                                  <option value="VinAI">VinAI (Offline)</option>
+                                  <option value="Custom">Custom / Self-hosted</option>
+                                </select>
+                              </label>
+                              <label className="grid gap-1 font-medium text-ink-muted">
+                                <span>
+                                  {locale === "vi"
+                                    ? "Mã mô hình mới (nhập tự do hoặc chọn gợi ý)"
+                                    : "Target model ID (custom or preset)"}
+                                </span>
+                                <input
+                                  value={editingModel.model}
+                                  onChange={(e) =>
+                                    setEditingModel({
+                                      ...editingModel,
+                                      model: e.target.value,
+                                    })
+                                  }
+                                  placeholder="vd: gpt-6.3-nova, gpt-5.4..."
+                                  className="h-9 rounded-lg border border-border bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-primary"
+                                />
+                              </label>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] text-ink-muted">
+                                {locale === "vi" ? "Gợi ý nhanh:" : "Quick presets:"}
+                              </span>
+                              {[
+                                "gpt-6-luna",
+                                "gpt-6.1-terra",
+                                "gpt-6.2-sol",
+                                "gpt-5.4",
+                                "gpt-5.4-mini",
+                                "gpt-4.1",
+                              ].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingModel({
+                                      ...editingModel,
+                                      model: preset,
+                                    })
+                                  }
+                                  className="rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-ink-secondary transition-colors hover:border-primary/50 hover:text-primary"
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                              <Button
+                                variant="secondary"
+                                disabled={busy}
+                                onClick={() => setEditingModel(null)}
+                              >
+                                {locale === "vi" ? "Hủy" : "Cancel"}
+                              </Button>
+                              <Button
+                                disabled={busy || !editingModel.model.trim()}
+                                onClick={() => void saveModelMapping()}
+                              >
+                                {locale === "vi" ? "Lưu ánh xạ" : "Save mapping"}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : null}
+          {view !== "overview" && view !== "plans" && view !== "models" ? (
             <section className="overflow-hidden rounded-2xl border border-border bg-surface">
               <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
                 <input

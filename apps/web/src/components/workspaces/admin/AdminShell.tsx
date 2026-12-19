@@ -37,7 +37,11 @@ export const ADMIN_VIEWS = [
   { id: "models", label: "Mô hình AI", group: "Vận hành AI" },
   { id: "mlops", label: "MLOps", group: "Vận hành AI" },
   { id: "provider-keys", label: "API Keys", group: "Vận hành AI" },
-  { id: "finops", label: "FinOps", group: "Chi phí và hạn mức" },
+  { id: "finops", label: "Tổng quan FinOps", group: "FinOps" },
+  { id: "finops-explorer", label: "Phân tích chi phí", group: "FinOps" },
+  { id: "finops-quota", label: "Tiêu thụ & hạn mức", group: "FinOps" },
+  { id: "finops-budgets", label: "Ngân sách & cảnh báo", group: "FinOps" },
+  { id: "finops-ledger", label: "Sổ giao dịch & đối soát", group: "FinOps" },
   { id: "plans", label: "Gói và hạn mức", group: "Chi phí và hạn mức" },
   { id: "monitoring", label: "Monitoring", group: "Hệ thống" },
   { id: "releases", label: "Phiên bản Desktop", group: "Hệ thống" },
@@ -157,7 +161,7 @@ export function AdminShell({
     </nav>
   );
   return (
-    <div className="flex min-h-dvh bg-canvas text-ink">
+    <div className="lx-dot-grid flex min-h-dvh bg-canvas text-ink">
       <aside
         aria-label={t("Thư mục quản trị")}
         className={cn(
@@ -192,22 +196,23 @@ export function AdminShell({
         {!collapsed ? navigation : null}
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 lg:px-6">
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              aria-label={t("Mở menu quản trị")}
-              onClick={() => setMobileOpen(true)}
-              className="rounded-lg border border-border p-2 md:hidden"
-            >
-              <Menu size={18} aria-hidden />
-            </button>
-            <Badge>{t("Quản trị")}</Badge>
-            <span className="hidden text-ink-muted sm:inline">/</span>
-            <span className="max-w-56 truncate text-sm font-medium">
-              {t(active.label)}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
+        <header className="sticky top-0 z-30 border-b border-border bg-surface px-4 lg:px-6">
+          <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                aria-label={t("Mở menu quản trị")}
+                onClick={() => setMobileOpen(true)}
+                className="rounded-lg border border-border p-2 md:hidden"
+              >
+                <Menu size={18} aria-hidden />
+              </button>
+              <Badge>{t("Quản trị")}</Badge>
+              <span className="hidden text-ink-muted sm:inline">/</span>
+              <span className="max-w-56 truncate text-sm font-medium">
+                {t(active.label)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
             <ThemeToggle />
             <LanguageToggle compact />
             <div className="hidden sm:block">
@@ -222,33 +227,32 @@ export function AdminShell({
               <span className="hidden lg:inline">{t("Đăng xuất")}</span>
             </Button>
           </div>
+          </div>
         </header>
         <main
           id="main-content"
           className="mx-auto max-w-[1440px] space-y-5 p-4 lg:p-6"
         >
-          <div className="flex items-center justify-between gap-3">
-            <div>
+          {!view.startsWith("finops") &&
+          !["monitoring", "mlops", "provider-keys"].includes(view) ? (
+            <div className="flex items-center justify-between gap-3">
               <h1 className="text-xl font-semibold tracking-tight">
                 {t(active.label)}
               </h1>
-              <p className="mt-1 text-xs text-ink-muted">
-                {t("Dữ liệu nội bộ · Quyền quản trị được kiểm tra tại máy chủ")}
-              </p>
+              <Button
+                variant="secondary"
+                onClick={onRefresh}
+                disabled={refreshing}
+              >
+                <RefreshCw
+                  size={15}
+                  className={refreshing ? "animate-spin" : ""}
+                  aria-hidden
+                />
+                <span>{t("Làm mới")}</span>
+              </Button>
             </div>
-            <Button
-              variant="secondary"
-              onClick={onRefresh}
-              disabled={refreshing}
-            >
-              <RefreshCw
-                size={15}
-                className={refreshing ? "animate-spin" : ""}
-                aria-hidden
-              />
-              <span>{t("Làm mới")}</span>
-            </Button>
-          </div>
+          ) : null}
           {children}
         </main>
       </div>

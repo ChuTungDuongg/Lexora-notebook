@@ -449,9 +449,19 @@ class TokenLedgerRepository:
         with self.db.connect() as conn:
             conn.execute('BEGIN')
             count = conn.execute(f'SELECT COUNT(*) FROM ai_operations WHERE {where}', args).fetchone()[0]
-            ids = conn.execute(f'SELECT id FROM ai_operations WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?',
-                               [*args, limit, offset]).fetchall()
-            return dict(operations=[self._operation(conn, owner_id, r[0]) for r in ids],
+            operations = [dict(row) for row in conn.execute(
+                f'SELECT * FROM ai_operations WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?',
+                [*args, limit, offset])]
+            by_id = {op['id']: op for op in operations}
+            for op in operations:
+                op['attempts'] = []
+            if by_id:
+                placeholders = ','.join('?' for _ in by_id)
+                for row in conn.execute(
+                    f'SELECT * FROM ai_attempts WHERE operation_id IN ({placeholders}) ORDER BY attempt_number',
+                    list(by_id)):
+                    by_id[row['operation_id']]['attempts'].append(dict(row))
+            return dict(operations=operations,
                         total=count, limit=limit, offset=offset, is_sample_data=False)
 
     def verify_ledger_invariants(self, user_id: str, billing_period: str) -> Row:

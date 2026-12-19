@@ -58,6 +58,11 @@ class LocalPrivateStorage:
     def __init__(self, root: Path):
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Never unlink this inode: replacing it could let two publishers own different locks.
+        guard = self._path('.publication.guard')
+        with guard.open('ab') as stream:
+            if stream.tell() == 0:
+                stream.write(b'\0')
 
     @classmethod
     def from_settings(cls, settings):
@@ -138,19 +143,9 @@ class LocalPrivateStorage:
     def publish(self, staging_key: str, storage_key: str) -> None:
         source, target = self.staging_path(staging_key), self._path(storage_key)
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # A per-object exclusive reservation serializes publishers even outside SQLite.
-        lock = self._path(storage_key + '.publish-lock')
-        deadline = time.monotonic() + 15
-        while True:
-            try:
-                reservation = lock.open('x')
-                reservation.close()
-                break
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError('Private object publication is busy') from None
-                time.sleep(0.01)
-        try:
+        from .publication_lock import publication_lock
+        # Legacy .publish-lock markers are retired; existence no longer blocks publication.
+        with publication_lock(self._path('.publication.guard')):
             target = self._path(storage_key)
             if target.exists():
                 try:
@@ -163,8 +158,6 @@ class LocalPrivateStorage:
                     self.cleanup_staging(staging_key)
                 return
             os.replace(self.staging_path(staging_key), target)
-        finally:
-            lock.unlink(missing_ok=True)
 
     def exists(self, storage_key: str) -> bool:
         return self._path(storage_key).is_file()

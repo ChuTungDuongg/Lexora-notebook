@@ -1,3 +1,4 @@
+import { notifyWorkspaceChanged } from "./workspace-events";
 /* Typed API client for Lexora Web with automatic CSRF handling, AbortSignal, and structured errors. */
 
 export interface AuthUser {
@@ -467,7 +468,9 @@ export async function apiFetch<T>(
     throw await parseErrorResponse(response);
   }
 
-  return (await response.json()) as T;
+  const data = (await response.json()) as T;
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) notifyWorkspaceChanged();
+  return data;
 }
 
 export async function fetchMe(): Promise<AuthMeResponse> {

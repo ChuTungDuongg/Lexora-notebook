@@ -1,4 +1,5 @@
 "use client";
+import { useSmartRefresh } from "@/lib/useSmartRefresh";
 import { workspaceText } from "@/lib/workspace-copy";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,19 +7,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  MoreHorizontal,
-  Bot,
-  FileText,
-  Layers,
   LogOut,
-  Maximize2,
-  Minimize2,
   ShieldAlert,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import {
   Badge,
@@ -26,11 +16,6 @@ import {
   LoadingState,
   Sheet,
   Toast,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
 } from "@/components/ui";
 import {
   AiOperationItem,
@@ -47,7 +32,6 @@ import {
   apiFetch,
   cancelAiOperation,
   createAiOperation,
-  documentVersionContentUrl,
   fetchCitation,
   fetchDocumentDetail,
   fetchUserQuota,
@@ -67,7 +51,7 @@ function generateAiIdempotencyKey(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
 }
 import { useLocale } from "@/lib/i18n";
-import { UserTopBar } from "../UserTopBar";
+import { ReaderToolbar } from "./ReaderToolbar";
 import { TranslationPanel } from "./TranslationPanel";
 import { AssistantPanel } from "./AssistantPanel";
 import { PdfCanvasViewer } from "./PdfCanvasViewer";
@@ -123,16 +107,39 @@ export function ReaderWorkspace({
   const [zoom, setZoom] = useState(100);
   const [showThumbnails, setShowThumbnails] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
+  const [syncScroll, setSyncScroll] = useState(true);
+
+  // Ctrl/Cmd + Wheel (or trackpad pinch) over the PDF document zooms ONLY the PDF, not the page UI.
+  useEffect(() => {
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest("#reader-original-pane")) return;
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 10 : -10;
+      setZoom((prev) => Math.max(50, Math.min(220, prev + step)));
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, []);
   const [mobileTab, setMobileTab] = useState("original");
+  const [translationActive, setTranslationActive] = useState(false);
   const [highlight, setHighlight] = useState<TranslationBlock | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState("");
 
   const abortRef = useRef<AbortController | null>(null);
+  const quotaRequestRef = useRef<AbortController | null>(null);
+  const mutationRef = useRef<AbortController | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const wipeSensitiveState = useCallback(() => {
     abortRef.current?.abort();
+    quotaRequestRef.current?.abort();
+    mutationRef.current?.abort();
+    setAiSubmitting(false);
+    setHighlight(null);
+    setTranslationActive(false);
     setDetail(null);
     setActiveVersion(null);
     setProgress(null);
@@ -212,7 +219,7 @@ export function ReaderWorkspace({
           setProgress(docRes.latest_progress);
           setCitations(docRes.citations);
           if (quotaRes) {
-            setQuota(quotaRes);
+      setQuota(quotaRes);
           }
           if (usageRes) {
             setOperations(
@@ -279,53 +286,29 @@ export function ReaderWorkspace({
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [wipeSensitiveState]);
 
-  // Poll progress & extracted page checkpoints while active version is still running.
   const activeVersionId = activeVersion?.id ?? null;
-  const activeProgressStatus = progress?.status ?? null;
-  useEffect(() => {
-    if (
-      !activeVersionId ||
-      (activeProgressStatus !== "queued" &&
-        activeProgressStatus !== "running" &&
-        activeProgressStatus !== "retry_wait")
-    ) {
-      return;
-    }
-    let cancelled = false;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const [latestProg, pagesRes] = await Promise.all([
-          fetchVersionProgress(activeVersionId, controller.signal),
-          fetchVersionPages(activeVersionId, controller.signal).catch(
-            () => null,
-          ),
-        ]);
-        if (cancelled) return;
-        setProgress(latestProg);
-        if (pagesRes) setExtractedPages(pagesRes.pages);
-      } catch (err: unknown) {
-        if (!cancelled && err instanceof ApiError) handleApiAccessError(err);
-      }
-    }, 1500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [
-    activeVersionId,
-    activeProgressStatus,
-    progress?.pages_processed,
-    handleApiAccessError,
-  ]);
+  const ingestionActive = ["queued", "running", "retry_wait"].includes(progress?.status ?? "");
+  const refreshProgress = useCallback(async (signal: AbortSignal) => {
+    if (!activeVersionId) return;
+    try {
+      const [latest, pages] = await Promise.all([fetchVersionProgress(activeVersionId, signal), fetchVersionPages(activeVersionId, signal)]);
+      if (signal.aborted) return;
+      setProgress(latest); setExtractedPages(pages.pages);
+    } catch (error) { if (!signal.aborted && error instanceof ApiError) handleApiAccessError(error); throw error; }
+  }, [activeVersionId, handleApiAccessError]);
+  useSmartRefresh(refreshProgress, ingestionActive, `${documentId}:${activeVersionId}`);
 
   const handleSelectVersion = useCallback(
     async (version: DocumentVersionItem) => {
       setActiveVersion(version);
       setVerifiedCitation(null);
+      setHighlight(null);
+      setTranslationActive(false);
       setCurrentPage(1);
+      mutationRef.current?.abort();
+      abortRef.current?.abort();
       const controller = new AbortController();
+      abortRef.current = controller;
       try {
         const [progRes, citRes, pagesRes] = await Promise.all([
           fetchVersionProgress(version.id, controller.signal),
@@ -336,6 +319,7 @@ export function ReaderWorkspace({
             pages: [],
           })),
         ]);
+        if (controller.signal.aborted) return;
         setProgress(progRes);
         setCitations(citRes.citations);
         setExtractedPages(pagesRes.pages);
@@ -349,7 +333,9 @@ export function ReaderWorkspace({
   const handleRefreshProgress = useCallback(async () => {
     if (!activeVersion) return;
     try {
-      const latest = await fetchVersionProgress(activeVersion.id);
+      const signal = abortRef.current?.signal;
+      const latest = await fetchVersionProgress(activeVersion.id, signal);
+      if (signal?.aborted) return;
       setProgress(latest);
       setToast(
         locale === "vi"
@@ -364,7 +350,9 @@ export function ReaderWorkspace({
   const handleInspectCitation = useCallback(
     async (citation: CitationItem) => {
       try {
-        const verified = await fetchCitation(citation.id);
+        const signal = abortRef.current?.signal;
+        const verified = await fetchCitation(citation.id, signal);
+        if (signal?.aborted) return;
         setVerifiedCitation(verified);
         setCurrentPage(verified.page_number);
       } catch (err: unknown) {
@@ -390,13 +378,19 @@ export function ReaderWorkspace({
     }
   }, []);
 
-  const syncQuotaAndOperations = useCallback(async () => {
-    if (!detail) return;
+  const syncQuotaAndOperations = useCallback(async (signal?: AbortSignal) => {
+    if (!detail || quotaRequestRef.current) return;
+    const controller = new AbortController();
+    quotaRequestRef.current = controller;
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) controller.abort();
     try {
       const [quotaRes, usageRes] = await Promise.all([
-        fetchUserQuota(),
-        fetchUserUsageHistory({ limit: 50 }),
+        fetchUserQuota(controller.signal),
+        fetchUserUsageHistory({ limit: 10 }, controller.signal),
       ]);
+      if (controller.signal.aborted) return;
       setQuota(quotaRes);
       setOperations(
         usageRes.operations.filter(
@@ -409,26 +403,18 @@ export function ReaderWorkspace({
       if (err instanceof ApiError && err.status === 401) {
         handleApiAccessError(err);
       }
+      if (signal && !signal.aborted) throw err;
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      if (quotaRequestRef.current === controller) quotaRequestRef.current = null;
     }
   }, [detail, activeVersion, handleApiAccessError]);
 
-  // Synchronize balance & AI operations across two windows when tab regains focus.
-  useEffect(() => {
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "hidden") return;
-      void syncQuotaAndOperations();
-    };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-    // Some desktop/browser shells do not emit focus when switching windows.
-    // A bounded read-only refresh also picks up worker settlement from another tab.
-    const timer = window.setInterval(onFocusOrVisible, 3000);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [syncQuotaAndOperations]);
+  useEffect(() => () => { quotaRequestRef.current?.abort(); }, [documentId, activeVersionId]);
+  useEffect(() => () => { mutationRef.current?.abort(); abortRef.current?.abort(); }, [documentId]);
+
+  const activeOperation = operations.some(op => ["held", "dispatched"].includes(op.status));
+  useSmartRefresh(syncQuotaAndOperations, ingestionActive || translationActive || activeOperation, `${session.user.id}:${documentId}:${activeVersionId}`);
 
   const executeAiOperation = useCallback(
     async (
@@ -438,6 +424,9 @@ export function ReaderWorkspace({
       existingKey?: string,
     ) => {
       if (!activeVersion) return;
+      const controller = new AbortController();
+      mutationRef.current?.abort();
+      mutationRef.current = controller;
       const key =
         existingKey ||
         generateAiIdempotencyKey(
@@ -461,8 +450,10 @@ export function ReaderWorkspace({
           {
             idempotencyKey: key,
             csrfToken: session.csrf_token,
+            signal: controller.signal,
           },
         );
+        if (controller.signal.aborted) return;
         setPendingRetry(null);
         setOperations((prev) => [
           result,
@@ -483,6 +474,7 @@ export function ReaderWorkspace({
                 : "Simulated AI Gateway operation settled in Token Ledger.",
         );
       } catch (err: unknown) {
+        if (controller.signal.aborted) return;
         if (err instanceof ApiError) {
           if (err.status === 401 || err.status === 403 || err.status === 404) {
             if (
@@ -520,7 +512,7 @@ export function ReaderWorkspace({
           });
         }
       } finally {
-        setAiSubmitting(false);
+        if (!controller.signal.aborted) setAiSubmitting(false);
       }
     },
     [
@@ -634,165 +626,78 @@ export function ReaderWorkspace({
       ref={containerRef}
       className="lexora-user-shell flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink"
     >
-      <UserTopBar session={session} logout={handleLogout} />
       {/* Main Column: Top Document Tab Bar + Resizable Split Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* B. Top Document Bar */}
-        <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            {/* Active Document Tab Pill */}
-            <div className="inline-flex min-w-0 max-w-[340px] items-center gap-2 text-sm font-medium text-ink">
-              <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{detail.document.title}</span>
-              <span className="font-mono text-[10px] opacity-80">
-                v{activeVersion.version_number}
-              </span>
-            </div>
-            <span className="hidden truncate border-l border-border pl-3 text-xs text-ink-muted xl:inline">
-              {detail.notebook?.title ?? ""}
-            </span>
-          </div>
+        {/* B. Elevated Floating Document Toolbar */}
+        <ReaderToolbar
+          detail={detail}
+          activeVersion={activeVersion}
+          currentPage={currentPage}
+          pageCount={pageCount}
+          setCurrentPage={setCurrentPage}
+          zoom={zoom}
+          setZoom={setZoom}
+          syncScroll={syncScroll}
+          setSyncScroll={setSyncScroll}
+          showThumbnails={showThumbnails}
+          setShowThumbnails={setShowThumbnails}
+          isFullscreen={isFullscreen}
+          toggleFullscreen={toggleFullscreen}
+          rightOpen={rightOpen}
+          setRightOpen={setRightOpen}
+          mobileTab={mobileTab}
+          setMobileTab={setMobileTab}
+        />
 
-          {/* Page & Zoom Controls */}
-          <div className="flex shrink-0 items-center gap-1.5">
-            <div className="flex items-center gap-1 px-1 text-xs">
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                aria-label={t("Trang trước")}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <span className="px-1.5 font-mono text-[11px] text-ink">
-                {currentPage} / {pageCount}
-              </span>
-              <button
-                type="button"
-                disabled={currentPage >= pageCount}
-                onClick={() =>
-                  setCurrentPage((p) => Math.min(pageCount, p + 1))
-                }
-                aria-label={t("Trang sau")}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
-              >
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="hidden items-center gap-1 border-l border-border px-2 text-xs md:flex">
-              <button
-                type="button"
-                disabled={zoom <= 75}
-                onClick={() => setZoom((z) => Math.max(75, z - 25))}
-                aria-label={t("Thu nhỏ")}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
-              >
-                <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <span className="min-w-[40px] text-center font-mono text-[11px] text-ink">
-                {zoom}%
-              </span>
-              <button
-                type="button"
-                disabled={zoom >= 175}
-                onClick={() => setZoom((z) => Math.min(175, z + 25))}
-                aria-label={t("Phóng to")}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-surface disabled:opacity-40"
-              >
-                <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  aria-label={t("Công cụ PDF và trợ lý")}
-                  className="flex h-9 w-9 items-center justify-center rounded-md text-ink-secondary hover:bg-canvas"
-                >
-                  <MoreHorizontal size={20} aria-hidden />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => setShowThumbnails((v) => !v)}>
-                  <Layers size={15} aria-hidden />
-                  {showThumbnails
-                    ? t("Ẩn trang thu nhỏ")
-                    : t("Hiện trang thu nhỏ")}
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a
-                    href={documentVersionContentUrl(activeVersion.id, true)}
-                    download
-                  >
-                    <Download size={15} aria-hidden />
-                    {t("Tải PDF gốc")}
-                  </a>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={toggleFullscreen}>
-                  {isFullscreen ? (
-                    <Minimize2 size={15} aria-hidden />
-                  ) : (
-                    <Maximize2 size={15} aria-hidden />
-                  )}
-                  {isFullscreen ? t("Thoát toàn màn hình") : t("Toàn màn hình")}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => setRightOpen(true)}>
-                  <Bot size={15} aria-hidden />
-                  {t("Mở trợ lý AI")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </header>
-
-        <div className="shrink-0 border-b border-border bg-surface md:hidden">
-          <div
-            role="tablist"
-            aria-label={t("Nội dung đọc")}
-            className="flex w-full bg-surface px-3"
-          >
-            <button
-              role="tab"
-              aria-selected={mobileTab === "original"}
-              onClick={() => setMobileTab("original")}
-              className={`flex-1 border-b-2 py-3 text-sm ${mobileTab === "original" ? "border-primary font-medium text-primary" : "border-transparent text-ink-muted"}`}
-            >
-              {t("Gốc")}
-            </button>
-            <button
-              role="tab"
-              aria-selected={mobileTab === "translation"}
-              onClick={() => setMobileTab("translation")}
-              className={`flex-1 border-b-2 py-3 text-sm ${mobileTab === "translation" ? "border-primary font-medium text-primary" : "border-transparent text-ink-muted"}`}
-            >
-              {t("Bản dịch")}
-            </button>
-          </div>
-        </div>
         <main
           id="main-content"
-          className="grid min-h-0 flex-1 overflow-hidden md:grid-cols-2"
+          className={`grid min-h-0 flex-1 gap-3 overflow-hidden p-3 ${
+            rightOpen ? "md:grid-cols-2 xl:grid-cols-[1fr_1fr_360px]" : "md:grid-cols-2"
+          }`}
         >
+          {/* Left Card: Original PDF */}
           <div
-            className={`h-full min-h-0 min-w-0 overflow-hidden ${mobileTab === "original" ? "block" : "hidden"} md:block`}
+            className={`flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
+              mobileTab === "original" ? "flex" : "hidden"
+            } md:flex`}
             aria-label={t("PDF gốc")}
+            id="reader-original-pane"
           >
-            <PdfCanvasViewer
-              versionId={activeVersion.id}
-              zoom={zoom}
-              currentPage={currentPage}
-              onPagesLoaded={setPageCount}
-              onPageSelect={setCurrentPage}
-              onAccessError={handleApiAccessError}
-              showThumbnails={showThumbnails}
-              highlight={highlight}
-            />
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-6 items-center rounded-md bg-primary-soft px-2 font-mono text-[11px] font-bold text-primary">
+                  EN
+                </span>
+                <span className="text-sm font-semibold text-ink">
+                  {locale === "vi" ? "Tiếng Anh · Bản gốc PDF" : "English · Source PDF"}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-ink-muted">
+                {locale === "vi" ? `Trang ${currentPage}/${pageCount}` : `Page ${currentPage}/${pageCount}`}
+              </span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <PdfCanvasViewer
+                key={activeVersion.id}
+                visible={mobileTab === "original"}
+                versionId={activeVersion.id}
+                zoom={zoom}
+                currentPage={currentPage}
+                onPagesLoaded={setPageCount}
+                onPageSelect={setCurrentPage}
+                onAccessError={handleApiAccessError}
+                showThumbnails={showThumbnails}
+                highlight={highlight}
+              />
+            </div>
           </div>
+
+          {/* Center Card: Bilingual Translation with Model Selector & Retranslate */}
           <div
-            className={`h-full min-h-0 min-w-0 overflow-hidden ${mobileTab === "translation" ? "block" : "hidden"} md:block`}
+            id="reader-translation-pane"
+            className={`h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
+              mobileTab === "translation" ? "block" : "hidden"
+            } md:block`}
           >
             <TranslationPanel
               key={activeVersion.id}
@@ -800,6 +705,10 @@ export function ReaderWorkspace({
               csrfToken={session.csrf_token}
               currentPage={currentPage}
               pages={extractedPages}
+              models={models}
+              selectedModel={selectedModel}
+              onSelectModel={setSelectedModel}
+              onActiveChange={setTranslationActive}
               onBlock={(block) => {
                 setHighlight(block);
                 setCurrentPage(block.page_number);
@@ -808,59 +717,115 @@ export function ReaderWorkspace({
               onAccessError={handleApiAccessError}
             />
           </div>
+
+          {/* Right Card (xl+): Inline Chat AI & Citations */}
+          {rightOpen ? (
+            <aside
+              aria-label={t("Trợ lý AI & Trích dẫn")}
+              className="hidden h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs xl:block"
+            >
+              <AssistantPanel
+                versions={detail.versions}
+                activeVersion={activeVersion}
+                progress={progress}
+                citations={citations}
+                extractedPages={extractedPages}
+                verifiedCitation={verifiedCitation}
+                models={models}
+                selectedModel={selectedModel}
+                quota={quota}
+                operations={operations}
+                aiSubmitting={aiSubmitting}
+                aiError={aiError}
+                retryHint={
+                  pendingRetry
+                    ? {
+                        label: pendingRetry.operationType,
+                        idempotencyKey: pendingRetry.idempotencyKey,
+                      }
+                    : null
+                }
+                onSelectModel={setSelectedModel}
+                onSelectVersion={(v) => void handleSelectVersion(v)}
+                onInspectCitation={(c) => void handleInspectCitation(c)}
+                onRefreshProgress={() => void handleRefreshProgress()}
+                onRunTranslate={() =>
+                  void executeAiOperation("translate", "", selectedModel)
+                }
+                onRunQa={(promptText) =>
+                  void executeAiOperation("qa", promptText, selectedModel)
+                }
+                onRetryPending={() => {
+                  if (!pendingRetry) return;
+                  void executeAiOperation(
+                    pendingRetry.operationType,
+                    pendingRetry.prompt,
+                    pendingRetry.model,
+                    pendingRetry.idempotencyKey,
+                  );
+                }}
+                onCancelOperation={(opId) => void handleCancelOperation(opId)}
+                onRefreshQuota={() => void syncQuotaAndOperations()}
+              />
+            </aside>
+          ) : null}
         </main>
-        <Sheet
-          open={rightOpen}
-          side="right"
-          title={t("Trợ lý AI & Trích dẫn")}
-          onClose={() => setRightOpen(false)}
-        >
-          <div className="-m-4 h-[calc(100dvh-64px)]">
-            <AssistantPanel
-              versions={detail.versions}
-              activeVersion={activeVersion}
-              progress={progress}
-              citations={citations}
-              extractedPages={extractedPages}
-              verifiedCitation={verifiedCitation}
-              models={models}
-              selectedModel={selectedModel}
-              quota={quota}
-              operations={operations}
-              aiSubmitting={aiSubmitting}
-              aiError={aiError}
-              retryHint={
-                pendingRetry
-                  ? {
-                      label: pendingRetry.operationType,
-                      idempotencyKey: pendingRetry.idempotencyKey,
-                    }
-                  : null
-              }
-              onSelectModel={setSelectedModel}
-              onSelectVersion={(v) => void handleSelectVersion(v)}
-              onInspectCitation={(c) => void handleInspectCitation(c)}
-              onRefreshProgress={() => void handleRefreshProgress()}
-              onRunTranslate={() =>
-                void executeAiOperation("translate", "", selectedModel)
-              }
-              onRunQa={(promptText) =>
-                void executeAiOperation("qa", promptText, selectedModel)
-              }
-              onRetryPending={() => {
-                if (!pendingRetry) return;
-                void executeAiOperation(
-                  pendingRetry.operationType,
-                  pendingRetry.prompt,
-                  pendingRetry.model,
-                  pendingRetry.idempotencyKey,
-                );
-              }}
-              onCancelOperation={(opId) => void handleCancelOperation(opId)}
-              onRefreshQuota={() => void syncQuotaAndOperations()}
-            />
-          </div>
-        </Sheet>
+
+        {/* Mobile/Tablet (<xl) Drawer for Chat AI */}
+        <div className="xl:hidden">
+          <Sheet
+            open={rightOpen}
+            side="right"
+            title={t("Trợ lý AI & Trích dẫn")}
+            onClose={() => setRightOpen(false)}
+          >
+            <div className="-m-4 h-[calc(100dvh-64px)]">
+              <AssistantPanel
+                versions={detail.versions}
+                activeVersion={activeVersion}
+                progress={progress}
+                citations={citations}
+                extractedPages={extractedPages}
+                verifiedCitation={verifiedCitation}
+                models={models}
+                selectedModel={selectedModel}
+                quota={quota}
+                operations={operations}
+                aiSubmitting={aiSubmitting}
+                aiError={aiError}
+                retryHint={
+                  pendingRetry
+                    ? {
+                        label: pendingRetry.operationType,
+                        idempotencyKey: pendingRetry.idempotencyKey,
+                      }
+                    : null
+                }
+                onSelectModel={setSelectedModel}
+                onSelectVersion={(v) => void handleSelectVersion(v)}
+                onInspectCitation={(c) => void handleInspectCitation(c)}
+                onRefreshProgress={() => void handleRefreshProgress()}
+                onRunTranslate={() =>
+                  void executeAiOperation("translate", "", selectedModel)
+                }
+                onRunQa={(promptText) =>
+                  void executeAiOperation("qa", promptText, selectedModel)
+                }
+                onRetryPending={() => {
+                  if (!pendingRetry) return;
+                  void executeAiOperation(
+                    pendingRetry.operationType,
+                    pendingRetry.prompt,
+                    pendingRetry.model,
+                    pendingRetry.idempotencyKey,
+                  );
+                }}
+                onCancelOperation={(opId) => void handleCancelOperation(opId)}
+                onRefreshQuota={() => void syncQuotaAndOperations()}
+              />
+            </div>
+          </Sheet>
+        </div>
       </div>
 
       <Toast message={toast} onClose={() => setToast("")} />

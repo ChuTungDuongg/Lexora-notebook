@@ -22,7 +22,8 @@ from typing import Any, Callable
 from lexora_web.config import WebSettings
 from lexora_web.database import LexoraDatabase
 from lexora_web.ingestion.extraction import DesktopPdfExtractionAdapter
-from lexora_web.ingestion.recovery import classify_worker_error, reconcile_staging_objects
+from lexora_web.ingestion.recovery import classify_worker_error, reconcile_private_storage
+from lexora_web.worker_health import WorkerHeartbeat, with_heartbeat
 from lexora_web.ingestion.repository import IngestionRepository
 from lexora_web.library.storage import LocalPrivateStorage
 
@@ -64,6 +65,7 @@ class IngestionWorker:
         self.poll_interval = max(0.05, float(poll_interval))
         self.on_page_committed = on_page_committed
         self._stop_requested = False
+        self.heartbeat = WorkerHeartbeat(db, self.worker_id, 'ingestion')
 
     def request_stop(self) -> None:
         self._stop_requested = True
@@ -102,6 +104,7 @@ class IngestionWorker:
         now: int | None = None,
     ) -> dict[str, Any] | None:
         """Claim and execute a single eligible job. Returns execution summary or None if idle."""
+        self.heartbeat.beat()
         job = self.repo.claim_next_job(self.worker_id, self.lease_seconds, now=now)
         if job is None:
             return None
@@ -309,6 +312,7 @@ class IngestionWorker:
                 "stopped_early": False,
             }
 
+    @with_heartbeat
     def run(
         self,
         *,
@@ -316,8 +320,8 @@ class IngestionWorker:
         max_jobs: int | None = None,
         max_pages_per_run: int | None = None,
     ) -> WorkerRunSummary:
-        """Main polling loop. Reconciles stale staging on boot and shuts down cleanly on signal."""
-        reconcile_staging_objects(self.storage)
+        """Main polling loop; non-destructive recovery inventory on boot."""
+        log.info('storage_reconciliation=%s', reconcile_private_storage(self.db, self.storage))
         claimed = 0
         completed = 0
         failed = 0

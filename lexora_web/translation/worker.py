@@ -11,6 +11,7 @@ import uuid
 from fastapi import HTTPException
 
 from lexora_web.ai.repository import LedgerError
+from lexora_web.worker_health import WorkerHeartbeat
 
 from .provider import BatchResult, LunaBatchProvider, MockBatchProvider, provider_availability
 from .service import configuration, fingerprint, make_batches
@@ -34,6 +35,7 @@ class TranslationWorker:
         self.lease_seconds = max(120, lease_seconds)
         self.stopped = False
         self.worker_id = "translate-" + uuid.uuid4().hex[:12]
+        self.heartbeat = WorkerHeartbeat(db, self.worker_id, 'translation')
 
     def _finish(self, conn, job, status, code=None):
         now = int(time.time())
@@ -147,6 +149,7 @@ class TranslationWorker:
             raise HTTPException(503, detail={"code": reason})
 
     def process_one_job(self, *, max_batches=None):
+        self.heartbeat.beat()
         job = self.claim()
         if not job:
             return None
@@ -462,12 +465,13 @@ def main():
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
-    while not worker.stopped:
-        result = worker.process_one_job(max_batches=args.max_batches)
-        if args.once and (not result or args.max_batches):
-            break
-        if not result:
-            time.sleep(max(0.05, args.poll_interval))
+    with worker.heartbeat.running():
+        while not worker.stopped:
+            result = worker.process_one_job(max_batches=args.max_batches)
+            if args.once and (not result or args.max_batches):
+                break
+            if not result:
+                time.sleep(max(0.05, args.poll_interval))
 
 
 if __name__ == "__main__":

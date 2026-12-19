@@ -15,7 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = os.environ.get("LEXORA_DAY06_E2E_BASE_URL", "http://127.0.0.1:3026")
-ARTIFACTS = ROOT / "output" / "day06-ui"
+ARTIFACTS = Path(os.environ.get("LEXORA_E2E_ARTIFACTS", str(ROOT / "output" / "day06-ui")))
 
 
 @pytest.fixture(scope="module")
@@ -157,6 +157,7 @@ def test_locale_switch_changes_product_copy_and_persists(browser):
         page.get_by_role("button",name="EN",exact=True).click()
         expect(page.get_by_role("heading",name="Personal library",exact=True)).to_be_visible()
         expect(page.get_by_role("button",name="Upload PDF",exact=True)).to_be_visible()
+        page.get_by_text("Organize by notebook",exact=True).click()
         expect(page.get_by_role("combobox",name="Choose notebook",exact=True)).to_be_visible()
         page.reload()
         expect(page.get_by_role("heading",name="Personal library",exact=True)).to_be_visible()

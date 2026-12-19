@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from dataclasses import dataclass
 
 from lexora_web.ingestion.extraction import ExtractionError
@@ -65,3 +66,58 @@ def reconcile_staging_objects(storage: object, max_age_seconds: int = 3600) -> i
     if callable(reconciler):
         return int(reconciler(max_age_seconds=max_age_seconds))
     return 0
+
+
+def reconcile_private_storage(db, storage, *, max_age_seconds=3600, now=None):
+    """Non-destructive recovery inventory. Never infer a missing document's metadata.
+
+    BEGIN IMMEDIATE fences the publish/commit boundary used by admission. Keep originals
+    (including old staging and retired locks) in place: age alone cannot prove an upload
+    is inactive. Operators can recover identified objects without any automatic deletion.
+    """
+    if not hasattr(storage, 'root'):
+        return {}
+    now = int(time.time() if now is None else now)
+    counts = {'orphan_pdf': 0, 'stale_staging': 0, 'retired_publish_lock': 0}
+    root = str(storage.root)
+    with db.begin_immediate() as conn:
+        referenced = {r[0] for r in conn.execute('SELECT storage_key FROM document_versions')}
+        first_seen = {r['storage_key']: r['first_seen_at'] for r in conn.execute(
+            'SELECT storage_key,first_seen_at FROM storage_reconciliation WHERE storage_root=?', (root,))}
+        conn.execute('DELETE FROM storage_reconciliation WHERE storage_root=?', (root,))
+        # Fixed traversal patterns; _path rejects linked directories and objects.
+        candidates = [(p, 'orphan_pdf') for p in storage.root.glob('owners/*/docs/*/v*/source.pdf')]
+        candidates += [(p, 'stale_staging') for p in storage.root.glob('.staging/*.tmp')]
+        candidates += [(p, 'retired_publish_lock') for p in storage.root.glob('owners/*/docs/*/v*/*.publish-lock')]
+        for path, kind in candidates:
+            key = path.relative_to(storage.root).as_posix()
+            try:
+                checked = storage._path(key)
+                stat = checked.stat()
+                if not checked.is_file() or stat.st_mtime > now - max(1, max_age_seconds):
+                    continue
+                if kind == 'orphan_pdf' and key in referenced:
+                    continue
+                conn.execute('INSERT INTO storage_reconciliation VALUES(?,?,?,?,?,?)',
+                             (root, key, kind, first_seen.get(key, now), now, stat.st_size))
+                counts[kind] += 1
+            except (ValueError, FileNotFoundError):
+                continue
+    return counts
+
+
+def main():
+    """Explicit maintenance inventory, using the same DB/root settings as workers."""
+    import json
+
+    from lexora_web.config import WebSettings
+    from lexora_web.database import LexoraDatabase
+    from lexora_web.library.storage import LocalPrivateStorage
+
+    settings = WebSettings.from_env()
+    counts = reconcile_private_storage(LexoraDatabase(settings.db_path), LocalPrivateStorage.from_settings(settings))
+    print(json.dumps(counts))
+
+
+if __name__ == '__main__':
+    main()
