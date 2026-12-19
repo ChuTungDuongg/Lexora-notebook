@@ -1,5 +1,6 @@
 "use client";
 import { AccountQuotaPanel } from "./AccountQuotaPanel";
+import { SegmentedBarCard, TickBarMetric } from "../admin/OpsCharts";
 import { useSmartRefresh } from "@/lib/useSmartRefresh";
 import { workspaceText } from "@/lib/workspace-copy";
 
@@ -539,7 +540,7 @@ export function UserWorkspace({
         {/* Center Main Workspace */}
         <main
           id="main-content"
-          className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface"
+          className="flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent"
         >
           {/* Notebook context is shown only inside a notebook. */}
           {section === "library" && activeNotebook ? (
@@ -629,13 +630,16 @@ export function UserWorkspace({
 
           {/* Scrollable Content Region */}
           <div className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
-                {section === "library" && quota ? <button onClick={()=>setSection("account")} className="mb-4 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-4 py-3 text-left text-xs" data-testid="library-quota-summary"><span>{locale === "vi" ? "Token khả dụng" : "Available tokens"}: <b className="font-mono">{quota.available_tokens.toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}</b> · {locale === "vi" ? "Đang giữ" : "Held"}: {quota.held_tokens.toLocaleString()}</span><span className="text-primary">{locale === "vi" ? "Mô phỏng · Hạn mức & lịch sử →" : "Mock · Quota & history →"}</span></button> : null}
             {section === "library" ? (
-              <div className="mx-auto max-w-5xl space-y-6">
+              <div className="mx-auto max-w-6xl space-y-5">
                 {/* Page Title & Actions */}
+                <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <h1 className="text-2xl font-semibold tracking-tight text-ink">
+                    <span className="inline-flex rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                      Lexora Studio
+                    </span>
+                    <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
                       {activeNotebook
                         ? activeNotebook.title
                         : locale === "vi"
@@ -683,9 +687,58 @@ export function UserWorkspace({
                     </Button>
                   </div>
                 </div>
+                </div>
+
+                {/* Tactile Sypher-Style Real-Data Library Overview Strip */}
+                {!activeNotebook ? (() => {
+                  const readyCount = allDocuments.filter((d) => d.status === "ready").length;
+                  const processingCount = allDocuments.filter((d) => d.status === "processing" || d.status === "pending").length;
+                  const failedCount = allDocuments.filter((d) => d.status === "failed").length;
+                  const totalPages = allDocuments.reduce((sum, d) => sum + (d.page_count || d.pages || 0), 0);
+                  const tokenRatio = quota && quota.plan_tokens > 0 ? quota.available_tokens / quota.plan_tokens : 1;
+                  const uploadLimit = quota?.upload_usage.upload_limit ?? null;
+                  const usedUploads = quota?.upload_usage.used_uploads ?? allDocuments.length;
+                  const uploadRatio = uploadLimit && uploadLimit > 0 ? Math.min(1, usedUploads / uploadLimit) : (allDocuments.length > 0 ? 1 : 0);
+                  return (
+                    <div className="grid gap-4 lg:grid-cols-12">
+                      {quota ? (
+                        <button type="button" onClick={() => setSection("account")} data-testid="library-quota-summary" className="text-left transition-transform hover:-translate-y-0.5 lg:col-span-4">
+                          <TickBarMetric
+                            title={locale === "vi" ? "Token khả dụng · Mô phỏng" : "Available tokens · Mock"}
+                            valueLabel={quota.available_tokens.toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}
+                            sublabel={locale === "vi" ? `Đang giữ: ${quota.held_tokens.toLocaleString("vi-VN")} →` : `Held: ${quota.held_tokens.toLocaleString("en-US")} →`}
+                            ratio={tokenRatio}
+                            accentColor="#2563EB"
+                          />
+                        </button>
+                      ) : null}
+                      <div className={quota ? "lg:col-span-5" : "lg:col-span-8"}>
+                        <SegmentedBarCard
+                          title={locale === "vi" ? "Trạng thái tài liệu PDF" : "PDF library status"}
+                          unit="PDF"
+                          segments={[
+                            { label: locale === "vi" ? "Sẵn sàng" : "Ready", value: readyCount, color: "#2563EB" },
+                            { label: locale === "vi" ? "Đang xử lý" : "Processing", value: processingCount, color: "#F59E0B" },
+                            { label: locale === "vi" ? "Cần kiểm tra" : "Failed", value: failedCount, color: "#EF4444" },
+                          ]}
+                        />
+                      </div>
+                      <div className={quota ? "lg:col-span-3" : "lg:col-span-4"}>
+                        <TickBarMetric
+                          title={locale === "vi" ? "Lượt tải & quy mô" : "Uploads & pages"}
+                          valueLabel={uploadLimit !== null ? `${usedUploads}/${uploadLimit}` : `${allDocuments.length} PDF`}
+                          sublabel={`${totalPages} ${locale === "vi" ? "trang" : "pages"}`}
+                          ratio={uploadRatio}
+                          accentColor="#10B981"
+                          ticks={16}
+                        />
+                      </div>
+                    </div>
+                  );
+                })() : null}
 
                 {/* Search, Sort & Grid/List Toolbar */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-3 shadow-xs">
                   <div className="relative min-w-[180px] flex-1">
                     <Search
                       className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"

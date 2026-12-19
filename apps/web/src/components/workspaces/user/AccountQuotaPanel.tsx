@@ -6,6 +6,7 @@ import { type AuthMeResponse, type UserWorkspaceResponse, type UserQuotaResponse
 import { useLocale } from "@/lib/i18n";
 import { workspaceText } from "@/lib/workspace-copy";
 import { formatTimestamp } from "@/lib/utils";
+import { SegmentedBarCard, TickBarMetric } from "../admin/OpsCharts";
 export function AccountQuotaPanel({session,workspaceData,quota,usageHistory,selectedModel,setSelectedModel}: {
  session: AuthMeResponse; workspaceData: UserWorkspaceResponse; quota: UserQuotaResponse|null; usageHistory: AiOperationItem[]; selectedModel:string; setSelectedModel:(value:string)=>void;
 }) {
@@ -112,6 +113,31 @@ export function AccountQuotaPanel({session,workspaceData,quota,usageHistory,sele
                           : workspaceData.plan.used_tokens
                       }
                     />
+
+                    {quota ? (
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <TickBarMetric
+                          title={locale === "vi" ? "Tỷ lệ token khả dụng" : "Available token ratio"}
+                          valueLabel={
+                            quota.plan_tokens > 0
+                              ? `${Math.round((quota.available_tokens / quota.plan_tokens) * 100)}%`
+                              : "0%"
+                          }
+                          sublabel={`${quota.available_tokens.toLocaleString("vi-VN")} / ${quota.plan_tokens.toLocaleString("vi-VN")}`}
+                          ratio={quota.plan_tokens > 0 ? quota.available_tokens / quota.plan_tokens : 0}
+                          accentColor="#2563EB"
+                        />
+                        <SegmentedBarCard
+                          title={locale === "vi" ? "Phân bổ sổ token kỳ này" : "Current token ledger"}
+                          unit="token"
+                          segments={[
+                            { label: locale === "vi" ? "Khả dụng" : "Available", value: quota.available_tokens, color: "#2563EB" },
+                            { label: locale === "vi" ? "Đã chốt" : "Settled", value: quota.settled_tokens, color: "#10B981" },
+                            { label: locale === "vi" ? "Đang giữ" : "Held", value: quota.held_tokens, color: "#F59E0B" },
+                          ]}
+                        />
+                      </div>
+                    ) : null}
 
                     {quota ? (
                       <dl className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">

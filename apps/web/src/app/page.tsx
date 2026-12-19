@@ -519,118 +519,182 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* 5. PRICING / QUOTA PLANS — 3 Crisp Cards (Featured Blue Center) */}
-        <section id="plans" className="mx-auto max-w-5xl py-16 sm:py-20">
+        {/* 5. PRICING / QUOTA PLANS — Exact 4 Original Lexora Plans (Free / Plus / Pro / Ultra) */}
+        <section id="plans" className="mx-auto max-w-6xl py-16 sm:py-20">
           <div className="text-center">
             <span className="inline-flex rounded-full border border-border bg-surface px-3.5 py-1 text-xs font-medium text-ink-secondary shadow-xs">
-              {vi ? "Gói dịch vụ" : "Plans"}
+              {vi ? "Phương án gói dịch vụ (Đề xuất P0)" : "Plans (P0 Proposal)"}
             </span>
             <h2 className="mt-4 text-3xl font-semibold tracking-tight text-ink sm:text-5xl">
-              {vi ? "Hạn mức rõ ràng, trước khi dịch" : "Simple, transparent token plans"}
+              {vi ? "Hạn mức minh bạch theo token" : "Transparent token-based plans"}
             </h2>
           </div>
 
-          <div className="mt-12 grid items-stretch gap-6 md:grid-cols-3">
-            {/* Free */}
-            <div className="flex flex-col rounded-3xl border border-border bg-surface p-7 shadow-xs">
-              <h3 className="text-lg font-semibold text-ink">Free</h3>
-              <p className="mt-1 text-xs text-ink-muted">
-                {vi ? "Dành cho sinh viên và người đọc cá nhân." : "Ideal for students and solo readers."}
-              </p>
-              <p className="mt-6 font-mono text-3xl font-semibold text-ink">
-                0đ <span className="text-xs font-normal text-ink-muted">/ {vi ? "tháng" : "mo"}</span>
-              </p>
-              <Link
-                href="/login"
-                className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover"
-              >
-                {vi ? "Bắt đầu ngay" : "Get started"}
-              </Link>
-              <ul className="mt-6 space-y-2.5 text-xs text-ink-secondary">
-                {[
-                  vi ? "Lưu và đọc PDF không giới hạn (0 AI)" : "Read-only PDF library (0 AI)",
-                  vi ? "2 × 120.000 token + hỗ trợ Free" : "2 × 120,000 tokens + Free aid",
+          <div className="mt-12 grid items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                name: "Free",
+                price: vi ? "0 đ" : "0 VND",
+                tokens: "200.000 token",
+                models: "Lexora AI (Luna)",
+                note: vi
+                  ? "Tối đa 3 PDF/tháng khi còn token. Dịch trọn tệp đã nhận."
+                  : "Up to 3 PDFs/month while tokens remain. Completes accepted files.",
+                bullets: [
+                  vi ? "Lưu và đọc PDF không giới hạn (0 AI)" : "Unlimited read-only PDFs (0 AI)",
                   vi ? "Đối chiếu câu & tọa độ PDF" : "Sentence-to-PDF bbox sync",
-                  vi ? "Cô lập sổ nghiên cứu riêng tư" : "Private per-owner notebooks",
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <Check size={14} className="mt-0.5 shrink-0 text-primary" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Plus (Featured Blue) */}
-            <div className="relative flex flex-col rounded-3xl bg-primary p-7 text-on-primary shadow-xl shadow-blue-600/25 md:-my-4 md:py-10">
-              <div className="lx-tactile-tile absolute -top-4 right-6 flex h-12 w-12 rotate-6 items-center justify-center rounded-2xl border border-white/40 bg-white text-amber-500">
-                <Zap size={20} fill="currentColor" />
-              </div>
-              <h3 className="text-lg font-semibold">Plus</h3>
-              <p className="mt-1 text-xs text-blue-100">
-                {vi ? "Phù hợp cho nghiên cứu sinh và học thuật thường xuyên." : "Best for regular academic research."}
-              </p>
-              <p className="mt-6 font-mono text-3xl font-semibold">
-                800K <span className="text-xs font-normal text-blue-100">tokens</span>
-              </p>
-              <Link
-                href="/app"
-                className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-white px-4 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50"
-              >
-                {vi ? "Mở không gian đọc" : "Open workspace"}
-              </Link>
-              <ul className="mt-6 space-y-2.5 text-xs text-blue-50">
-                {[
+                  vi ? "Đếm đúng mỗi token 1 lần" : "Every token counted once",
+                ],
+                featured: false,
+                cta: vi ? "Bắt đầu miễn phí" : "Start free",
+                href: "/login",
+              },
+              {
+                name: "Plus",
+                price: vi ? "39.000 đ" : "39,000 VND",
+                tokens: "800.000 token",
+                models: "Lexora AI (Luna)",
+                note: vi
+                  ? "Không giới hạn 3 tệp/tháng. Lưu ghi chú & vị trí đọc."
+                  : "No 3-file monthly cap. Save notes & reading position.",
+                bullets: [
                   vi ? "Toàn bộ tính năng gói Free" : "Everything in Free",
-                  vi ? "Hạn mức 800.000 token nâng cao" : "800,000 research token quota",
+                  vi ? "Không giới hạn lượt tải PDF/tháng" : "Unlimited PDF uploads/month",
                   vi ? "Dịch bền vững qua worker nền" : "Durable background translation",
-                  vi ? "Đồng bộ đa tab & giữ lịch sử đầy đủ" : "Cross-tab sync & full ledger history",
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <Check size={14} className="mt-0.5 shrink-0 text-white" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Research / Team */}
-            <div className="flex flex-col rounded-3xl border border-border bg-surface p-7 shadow-xs">
-              <h3 className="text-lg font-semibold text-ink">
-                {vi ? "Tổ chức & Phòng Lab" : "Lab & Organization"}
-              </h3>
-              <p className="mt-1 text-xs text-ink-muted">
-                {vi ? "Dành cho nhóm nghiên cứu cần giám sát & phân quyền." : "For labs needing RBAC and ops monitoring."}
-              </p>
-              <p className="mt-6 font-mono text-3xl font-semibold text-ink">
-                RBAC <span className="text-xs font-normal text-ink-muted">· Ops</span>
-              </p>
-              <Link
-                href="/login"
-                className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover"
-              >
-                {vi ? "Khám phá vận hành" : "Explore operations"}
-              </Link>
-              <ul className="mt-6 space-y-2.5 text-xs text-ink-secondary">
-                {[
-                  vi ? "Phân quyền User · Staff · Admin" : "User · Staff · Admin RBAC",
-                  vi ? "Monitoring, FinOps, Audit & MLOps" : "Monitoring, FinOps, Audit & MLOps",
-                  vi ? "Nhân viên chỉ thấy phạm vi được cấp" : "Scoped Staff ticket access",
+                ],
+                featured: true,
+                cta: vi ? "Mở không gian đọc" : "Open workspace",
+                href: "/app",
+              },
+              {
+                name: "Pro",
+                price: vi ? "99.000 đ" : "99,000 VND",
+                tokens: "2.000.000 token",
+                models: vi ? "Lexora AI + Pro (tối đa 100.000)" : "Lexora AI + Pro (up to 100,000)",
+                note: vi
+                  ? "Phân tích chuyên sâu cho nghiên cứu nhiều tài liệu."
+                  : "Deep synthesis for multi-document research.",
+                bullets: [
+                  vi ? "Toàn bộ tính năng gói Plus" : "Everything in Plus",
+                  vi ? "Mở khóa mô hình Lexora AI Pro" : "Unlocks Lexora AI Pro model",
+                  vi ? "Đồng bộ đa tab & sổ token đầy đủ" : "Cross-tab sync & full ledger",
+                ],
+                featured: false,
+                cta: vi ? "Đăng nhập trải nghiệm" : "Sign in to explore",
+                href: "/login",
+              },
+              {
+                name: "Ultra",
+                price: vi ? "449.000 đ" : "449,000 VND",
+                tokens: "10.000.000 token",
+                models: "Lexora AI + Pro + Ultra",
+                note: vi
+                  ? "Hạn mức lớn nhất cho khối lượng đọc & kiểm chứng cao."
+                  : "Highest quota for heavy reading and verification.",
+                bullets: [
+                  vi ? "Toàn bộ tính năng gói Pro" : "Everything in Pro",
+                  vi ? "Mở khóa toàn bộ mô hình Ultra" : "Full Ultra model access",
                   vi ? "Tùy chọn Lexora Desktop ngoại tuyến" : "Optional offline Lexora Desktop",
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <Check size={14} className="mt-0.5 shrink-0 text-primary" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+                ],
+                featured: false,
+                cta: vi ? "Đăng nhập trải nghiệm" : "Sign in to explore",
+                href: "/login",
+              },
+            ].map((plan) => (
+              <div
+                key={plan.name}
+                className={
+                  plan.featured
+                    ? "relative flex flex-col rounded-3xl bg-primary p-6 text-on-primary shadow-xl shadow-blue-600/25 lg:-my-3 lg:py-9"
+                    : "flex flex-col rounded-3xl border border-border bg-surface p-6 shadow-xs"
+                }
+              >
+                {plan.featured ? (
+                  <div className="lx-tactile-tile absolute -top-4 right-5 flex h-11 w-11 rotate-6 items-center justify-center rounded-2xl border border-white/40 bg-white text-amber-500">
+                    <Zap size={18} fill="currentColor" />
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-lg font-semibold">{plan.name}</h3>
+                  <span
+                    className={
+                      plan.featured
+                        ? "rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white"
+                        : "rounded-full bg-primary-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-primary"
+                    }
+                  >
+                    {plan.tokens}
+                  </span>
+                </div>
+                <p
+                  className={
+                    plan.featured
+                      ? "mt-2 text-xs leading-5 text-blue-100"
+                      : "mt-2 text-xs leading-5 text-ink-muted"
+                  }
+                >
+                  {plan.note}
+                </p>
+                <p className="mt-5 font-mono text-2xl font-semibold">
+                  {plan.price}{" "}
+                  <span
+                    className={
+                      plan.featured
+                        ? "text-xs font-normal text-blue-100"
+                        : "text-xs font-normal text-ink-muted"
+                    }
+                  >
+                    / {vi ? "tháng" : "mo"}
+                  </span>
+                </p>
+                <p
+                  className={
+                    plan.featured
+                      ? "mt-1.5 text-[11px] text-blue-100"
+                      : "mt-1.5 text-[11px] text-ink-secondary"
+                  }
+                >
+                  {vi ? "Mô hình:" : "Models:"} {plan.models}
+                </p>
+                <Link
+                  href={plan.href}
+                  className={
+                    plan.featured
+                      ? "mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50"
+                      : "mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+                  }
+                >
+                  {plan.cta}
+                </Link>
+                <ul
+                  className={
+                    plan.featured
+                      ? "mt-5 space-y-2 text-xs text-blue-50"
+                      : "mt-5 space-y-2 text-xs text-ink-secondary"
+                  }
+                >
+                  {plan.bullets.map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <Check
+                        size={14}
+                        className={
+                          plan.featured
+                            ? "mt-0.5 shrink-0 text-white"
+                            : "mt-0.5 shrink-0 text-primary"
+                        }
+                      />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
 
           <p className="mt-6 text-center text-xs text-ink-muted">
             {vi
-              ? "Giai đoạn P0 chạy trên provider mô phỏng (mock); thanh toán trực tuyến chưa kích hoạt."
-              : "P0 runs on a mock provider; online billing is not yet enabled."}
+              ? "Bảng trên là phương án đề xuất theo hồ sơ kỹ thuật ngày 18/12/2026. Giai đoạn P0 Demo không thu tiền và chỉ mở Lexora AI (Luna)."
+              : "Proposed pricing per the Dec 18, 2026 technical spec. P0 Demo does not collect payments and runs Lexora AI (Luna) only."}
           </p>
         </section>
 
