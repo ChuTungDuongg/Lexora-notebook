@@ -13,6 +13,7 @@ from backend.retrieval.schemas import Scope, Search
 from backend.retrieval.service import Retrieval, rank
 from backend.translation.sentences import valid_rect
 
+from .proof import overview
 from .schemas import Question, Selection
 
 BATCH = (
@@ -126,7 +127,8 @@ def collect(search: Retrieval, ctx: Any, q: Question) -> tuple[Hit, dict[str, Hi
     version = q.document_version_id
     warnings = []
     refs = q.selection
-    if not refs:
+    broad = overview(q.prompt) is not None and not refs
+    if not refs and not broad:
         found = search.search(
             ctx,
             Search(query=q.prompt, scope=scope(version), context=q.context, top_k=20),
@@ -137,6 +139,18 @@ def collect(search: Retrieval, ctx: Any, q: Question) -> tuple[Hit, dict[str, Hi
         warnings = found["warnings"]
     with search.db.connect() as c:
         v = authorize(search, c, ctx, version, q.page_number)
+        if broad:
+            # Generic summary prompts have no topical search terms. Read a bounded
+            # set in document order, preserving the same page/permission boundary.
+            rows = c.execute(
+                """SELECT id FROM document_blocks WHERE document_version_id=%s
+                   AND (%s::int IS NULL OR page_number=%s) AND block_type NOT IN ('table_number','heading')
+                   ORDER BY page_number,block_index LIMIT 21""",
+                (version, q.page_number, q.page_number),
+            ).fetchall()
+            if len(rows) > 20:
+                return v, {}, ["context_too_large"]
+            refs = [Selection(block_id=r[0]) for r in rows]
         hits = load(c, version, refs, selected=bool(q.selection))
     evidence: dict[str, Hit] = {}
     size = 0

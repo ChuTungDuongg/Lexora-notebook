@@ -10,6 +10,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from typing import NoReturn
 
 from fastapi import HTTPException
 
@@ -21,7 +22,7 @@ from .provider import payload, provider_availability
 from .sentences import source_sentences
 
 
-def reject(code, message, status=409):
+def reject(code, message, status=409) -> NoReturn:
     raise HTTPException(status, detail={"code": code, "message": message})
 
 
@@ -449,7 +450,7 @@ class TranslationService:
         }
         return {**{k: job[k] for k in keys}, **profile}
 
-    def read(self, user, version_id, context=None, job_id=None):
+    def read(self, user, version_id, context=None, job_id=None, *, page_number=None):
         version = self.gateway._authorize_document_version(user, version_id)
         params = [version["owner_id"], version_id]
         filters = ["owner_id=%s", "document_version_id=%s"]
@@ -464,7 +465,8 @@ class TranslationService:
             job = conn.execute(
                 "SELECT * FROM translation_jobs WHERE "
                 + " AND ".join(filters)
-                + " ORDER BY created_at DESC,created_seq DESC LIMIT 1",
+                + (" ORDER BY is_simulated ASC," if self.settings.ai_provider_mode == "luna" else " ORDER BY ")
+                + "created_at DESC,created_seq DESC LIMIT 1",
                 params,
             ).fetchone()
             if job_id and not job:
@@ -483,6 +485,7 @@ class TranslationService:
                     AND j.source_language=%s AND j.target_language=%s AND j.context=%s
                     AND j.prompt_version=%s AND j.provider_mode=%s AND j.provider_model=%s
                     AND j.profile_json=%s AND j.created_seq<=%s
+                    AND (%s::int IS NULL OR b.page_number=%s)
                     ORDER BY b.page_number,b.block_index,b.id,t.edited_at DESC NULLS LAST,j.created_seq DESC""",
                     tuple(
                         job[k]
@@ -499,7 +502,7 @@ class TranslationService:
                             "profile_json",
                             "created_seq",
                         )
-                    ),
+                    ) + (page_number, page_number),
                 )
                 for row in rows:
                     block = dict(row)

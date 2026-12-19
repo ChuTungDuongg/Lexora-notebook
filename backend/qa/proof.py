@@ -31,6 +31,28 @@ def money(n: int) -> str:
     return f"{n:,}".replace(",", ".") + " USD"
 
 
+def overview(question: str) -> str | None:
+    q = fold(question).strip(" .?!")
+    for kind, pattern in (
+        (
+            "summary",
+            r"(?:hay )?tom tat(?: (?:cac y chinh|noi dung chinh|noi dung))?(?: trong)?(?: (?:tai lieu|bai|pdf|trang|doan)(?: nay)?)?|summarize(?: the main points of)? this document",
+        ),
+        (
+            "figures",
+            r"(?:liet ke|trich xuat) (?:cac )?so lieu(?: va bang)?(?: chinh| quan trong)?(?: trong tai lieu)?|list the key figures and tables in this document",
+        ),
+        (
+            "compare",
+            r"so sanh cac khai niem(?: chinh duoc neu trong tai lieu)?|compare the main concepts described in this document",
+        ),
+        ("limits", r"tai lieu co neu chi phi hoac loi nhuan khong|does the document mention costs or profit"),
+    ):
+        if re.fullmatch(pattern, q):
+            return kind
+    return None
+
+
 def sales_facts(q: str, sources: dict[str, str]) -> Claim | None:
     rows: dict[int, Sales] = {}
     prices: list[tuple[int, str]] = []
@@ -60,6 +82,48 @@ def sales_facts(q: str, sources: dict[str, str]) -> Claim | None:
         )
         if price:
             prices.append((int(price[1].replace(",", "")), key))
+    intent = overview(q)
+    if intent:
+        caveat = next(
+            (
+                k
+                for k, text in sources.items()
+                if re.search(
+                    r"did not record any costs[.]\s+sales alone cannot tell us how much profit", text, re.I
+                )
+            ),
+            None,
+        )
+        if intent == "limits":
+            if not caveat:
+                return None
+            return Claim(
+                text="Có. Người bán không ghi lại chi phí, nên chỉ dựa vào doanh thu thì chưa thể xác định lợi nhuận.",
+                evidence_ids=[caveat],
+            )
+        if 2 <= len(rows) <= 5:
+            ids = [r.source for _, r in sorted(rows.items())]
+            lines = [
+                f"Tháng {m} bán được {r.units} giỏ, doanh thu {money(r.revenue)}."
+                for m, r in sorted(rows.items())
+            ]
+            if intent == "compare" and len(rows) == 2:
+                a, b = sorted(rows)
+                units_diff = rows[b].units - rows[a].units
+                diff = rows[b].revenue - rows[a].revenue
+                lines.append(
+                    f"So với tháng {a}, tháng {b} bán {'nhiều hơn' if units_diff >= 0 else 'ít hơn'} {abs(units_diff)} giỏ, doanh thu {'cao hơn' if diff >= 0 else 'thấp hơn'} {money(abs(diff))}."
+                )
+            if len(prices) == 1 and all(r.units * prices[0][0] == r.revenue for r in rows.values()):
+                lines.append(f"Giá mỗi giỏ là {money(prices[0][0])}.")
+                ids.append(prices[0][1])
+            if caveat and intent != "figures":
+                lines.append("Do không có số liệu chi phí, chưa thể xác định lợi nhuận.")
+                ids.append(caveat)
+            text = " ".join(lines)
+            if len(text) <= 800:
+                return Claim(text=text, evidence_ids=ids)
+        return None
     months = list(dict.fromkeys(map(int, re.findall(r"\bthang\s+(\d{1,2})\b", q))))
     if any(m not in rows for m in months) or re.search(
         r"\b(?:khong phai|khong tinh|tru di|du doan|loi nhuan|profit|giam gia)\b", q
@@ -122,6 +186,22 @@ def prove(question: str, evidence: dict[str, Hit]) -> tuple[Claim | None, str]:
     }
     if UNTRUSTED.search(q) or not facts:
         return None, MISSING
+    intent = overview(q)
+    if intent:
+        sales = sales_facts(q, facts)
+        if sales or intent not in ("summary", "figures"):
+            return sales, MISSING
+        picked: dict[str, str] = {}
+        for key, value in facts.items():
+            if "|" in value or not value.endswith(".") or len(value.split()) < 5:
+                continue
+            if intent == "figures" and not re.search(r"\d", value):
+                continue
+            if len(" ".join([*picked.values(), value])) <= 800:
+                picked[key] = value
+            if len(picked) == 4:
+                break
+        return (Claim(text=" ".join(picked.values()), evidence_ids=list(picked)) if picked else None), MISSING
     if re.search(r"\b(loi nhuan|profit)\b", q):
         return None, COSTS if any(
             re.search(

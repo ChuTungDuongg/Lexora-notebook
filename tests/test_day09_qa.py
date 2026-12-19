@@ -677,10 +677,11 @@ def test_stale_session_and_evidence(client, market, monkeypatch):
     invariant(client)
 
 
-def test_lan_seed_live_demo_cap(client, monkeypatch):
+@pytest.mark.parametrize("count,spent", [(3, 0), (5, 1187)])
+def test_lan_seed_live_demo_cap(client, monkeypatch, count, spent):
     """Real demo originally surfaced INDEX_NOT_READY on the legacy Pro fixture."""
     from scripts.day09_demo import index_samples
-    from scripts.day09_luna import enable
+    from scripts.day09_luna import DemoLimit, enable
 
     h = login(client, "usr_lan")
     v = "ver_lan_market_v1"
@@ -693,7 +694,8 @@ def test_lan_seed_live_demo_cap(client, monkeypatch):
         fixtures.ingest(client.app)
     assert client.get("/api/user/usage").json()["total"] == 0
     monkeypatch.setenv("LEXORA_SERVER_LUNA_API_KEY", "offline-fixture")
-    enable(client.app)
+    enable(client.app, DemoLimit(count, spent))
+    assert client.app.state.qa.settings.ai_online_budget_tokens == 15000 - spent
     calls = []
 
     def fake(key, body, attempt):
@@ -714,12 +716,12 @@ def test_lan_seed_live_demo_cap(client, monkeypatch):
         ask(client, h, v, "missing", "Lợi nhuận tháng 4 là bao nhiêu?").json()["billing_status"]
         == "no_charge"
     )
-    for key in ("first", "second", "third"):
+    for key in ("first", "second", "third", "fourth", "fifth")[:count]:
         answer = ask(client, h, v, key).json()
         assert answer["answer_status"] == "answered" and not answer["is_simulated"]
         assert len(opened(client, answer).json()["spans"]) == 6
     assert ask(client, h, v, "first").json()["reused"]
-    assert ask(client, h, v, "fourth").status_code == 429 and len(calls) == 3
+    assert ask(client, h, v, "excess").status_code == 429 and len(calls) == count
     invariant(client, "usr_lan")
     assert ask(client, login(client), "ver_minh_light_v1").status_code == 403
 
@@ -739,3 +741,146 @@ def test_synthetic_table_reordered_and_hostile_text():
     assert prove(q, evidence)[0] is None
     evidence["a"]["excerpt"] = "June | Month | Sales in euros | Baskets sold | 84 | 7"
     assert prove(q, evidence)[0] is None
+
+
+def test_reader_quick_prompts_open_their_evidence(client, market):
+    headers, version = market
+    for key, prompt, expected, count in (
+        ("summary", "Tóm tắt các ý chính trong tài liệu này.", "1.500 USD", 4),
+        ("figures", "Liệt kê các số liệu và bảng quan trọng trong tài liệu.", "120 giỏ", 3),
+        ("compare", "So sánh các khái niệm chính được nêu trong tài liệu.", "300 USD", 4),
+        ("costs", "Tài liệu có nêu chi phí hoặc lợi nhuận không?", "không ghi lại chi phí", 1),
+    ):
+        answer = ask(client, headers, version, key, prompt).json()
+        assert answer["answer_status"] == "answered"
+        assert expected in answer["claims"][0]["text"]
+        assert len(answer["citations"]) == count
+        assert ask(client, headers, version, key, prompt).json()["reused"]
+        for i in range(count):
+            assert opened(client, answer, i).json()["document_version_id"] == version
+    limited = ask(
+        client,
+        headers,
+        version,
+        "scope",
+        "Tóm tắt các ý chính trong tài liệu này.",
+        scope="selection",
+        selection=selection(opened(client, answer).json()),
+    ).json()
+    assert "1.500" not in str(limited["claims"])
+    assert client.get("/api/user/usage").json()["total"] <= 5
+
+
+def test_desktop_translation_layout_is_private_and_free_to_reopen(client, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from scripts.day09_demo import index_samples
+    from scripts.day09_luna import VERSION, enable, translate_sample, use_saved_translation
+
+    h = login(client, "usr_lan")
+    app = client.app
+    with app.state.db.transaction() as c:
+        index_samples(c)
+    for _ in range(3):
+        fixtures.ingest(app)
+    monkeypatch.setenv("LEXORA_SERVER_LUNA_API_KEY", "offline-fixture")
+    calls = []
+
+    def transport(key, body, attempt):
+        calls.append(attempt)
+        request = json.loads(body)
+        blocks = json.loads(request["input"])["blocks"]
+        translations = {b["id"]: "Ngày họp chợ" if b["text"] == "Market Days" else b["text"] for b in blocks}
+        return 200, json.dumps(
+            dict(
+                model=request["model"],
+                status="completed",
+                usage=dict(input_tokens=1000, output_tokens=700, total_tokens=1700),
+                output=[
+                    dict(
+                        type="message",
+                        content=[dict(type="output_text", text=json.dumps({"translations": translations}))],
+                    )
+                ],
+            )
+        ).encode()
+
+    assert translate_sample(app, send=False, transport=transport) == 0
+    used = translate_sample(app, send=True, transport=transport)
+    assert used == translate_sample(app, send=True, transport=transport) == 1700
+    assert len(calls) == 1
+    path = f"/api/document-versions/{VERSION}/translation"
+    real = client.get(path).json()
+    assert len(real["blocks"]) == 21 and not real["job"]["is_simulated"]
+    res = client.post(path, headers={**h, "Idempotency-Key": "later-mock"}, json={"confirmed": True})
+    assert res.status_code == 202
+    assert fixtures.worker(app).process_one_job()["is_simulated"]
+    mock = client.get(path).json()["job"]
+    assert mock["is_simulated"]
+    use_saved_translation(app, used)
+    enable(app, translation_used=used)
+    assert app.state.qa.max_online_requests is None
+    assert client.get(path).json() == real
+    quote = client.get(path + "-estimate").json()
+    assert quote["estimated_tokens"] == 0 and quote["provider_mode"] == "luna"
+    reuse = client.post(
+        path,
+        headers={**h, "Idempotency-Key": "reopen-live"},
+        json={"confirmed": True, "estimate_id": quote["estimate_id"]},
+    )
+    assert reuse.status_code == 202 and reuse.json()["reused"]
+    assert reuse.json()["id"] == real["job"]["id"]
+    quote = client.get(path + "-estimate", params={"context": "product_safety"}).json()
+    blocked = client.post(
+        path,
+        headers={**h, "Idempotency-Key": "outside-agreement"},
+        json={"confirmed": True, "context": "product_safety", "estimate_id": quote["estimate_id"]},
+    )
+    assert blocked.status_code == 429
+    before = client.get("/api/user/quota").json()["total"]["available"]
+    image = path + "/pages/1"
+    params = {"job_id": real["job"]["id"], "width": 820}
+    r = client.get(image, params=params)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.headers["cache-control"] == "private, no-store" and r.headers["x-layout-warnings"] == "0"
+    with Image.open(io.BytesIO(r.content)) as rendered:
+        assert 820 <= rendered.width <= 821 and rendered.height > rendered.width
+        assert rendered.getpixel((150, 20)) == rendered.getpixel((175, 515))
+        assert rendered.getpixel((150, 20)) != rendered.getpixel((150, 300))
+    assert client.get(image, params=params).content == r.content
+    assert client.get(image, params={"job_id": mock["id"]}).status_code == 409
+    assert client.get(image, params={"job_id": "wrong"}).status_code == 404
+    assert client.get(image, params={**params, "width": 10000}).status_code == 422
+    assert client.get(path + "/pages/2", params=params).status_code == 422
+    assert client.get("/api/user/quota").json()["total"]["available"] == before
+    login(client)
+    assert client.get(image, params=params).status_code == 404
+    client.cookies.clear()
+    assert client.get(image, params=params).status_code == 401
+    assert len(calls) == 1
+
+
+def test_reader_server_loads_only_the_local_credential(monkeypatch, tmp_path):
+    import os
+
+    from scripts import day09_luna
+
+    monkeypatch.delenv(day09_luna.KEY_NAME, raising=False)
+    monkeypatch.delenv("IGNORED_ENTRY", raising=False)
+    verified = []
+    monkeypatch.setattr(day09_luna, "verify", lambda k: verified.append(k))
+    (tmp_path / ".env").write_text(
+        "IGNORED_ENTRY=value\nLEXORA_SERVER_LUNA_API_KEY='test-only'\n", encoding="utf-8-sig"
+    )
+    day09_luna.load_key(tmp_path)
+    try:
+        assert verified == ["test-only"]
+        assert os.environ[day09_luna.KEY_NAME] == "test-only"
+        assert "IGNORED_ENTRY" not in os.environ
+        monkeypatch.setenv(day09_luna.KEY_NAME, "process-value")
+        day09_luna.load_key(tmp_path)
+        assert verified[-1] == "process-value"
+    finally:
+        os.environ.pop(day09_luna.KEY_NAME, None)

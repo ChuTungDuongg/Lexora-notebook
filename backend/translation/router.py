@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -38,6 +38,24 @@ def read(
     version_id: str, request: Request, ctx: AuthCtxDep, context: str | None = None, job_id: str | None = None
 ):
     return request.app.state.translation.read(ctx.user, version_id, context, job_id)
+
+
+@translation_router.get(
+    "/document-versions/{version_id}/translation/pages/{page_number}",
+    responses={200: {"content": {"image/png": {}}}},
+    response_class=Response,
+)
+def translation_page(
+    version_id: str,
+    page_number: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    request: Request,
+    ctx: AuthCtxDep,
+    job_id: Annotated[str, Query(min_length=1, max_length=240)],
+    width: Annotated[int, Query(ge=640, le=2400)] = 1600,
+) -> Response:
+    from .layout import translated_image
+
+    return translated_image(request, ctx, version_id, job_id, page_number, width)
 
 
 @translation_router.get("/document-versions/{version_id}/translation-estimate")
