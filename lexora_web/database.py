@@ -170,6 +170,7 @@ class LexoraDatabase:
         with self._lock:
             conn = sqlite3.connect(str(self.db_path), timeout=15.0)
             conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA busy_timeout = 15000")
             conn.execute("PRAGMA foreign_keys = ON")
             try:
                 yield conn
@@ -180,11 +181,21 @@ class LexoraDatabase:
             finally:
                 conn.close()
 
+    @contextmanager
+    def begin_immediate(self) -> Iterator[sqlite3.Connection]:
+        """Serialize read/check/write decisions across API and worker processes."""
+        with self.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            yield conn
+
     def _init_schema(self) -> None:
         with self.connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA_SQL)
             from lexora_web.library.schema import migrate
             migrate(conn)
+            from lexora_web.ingestion.schema import migrate as migrate_ingestion
+            migrate_ingestion(conn)
 
     def seed_dev_fixtures(self, issuer: str = DEV_ISSUER) -> None:
         """Seed deterministic P0 dev/test identities, staff grants, and desktop releases."""

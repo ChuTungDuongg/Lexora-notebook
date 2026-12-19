@@ -30,7 +30,11 @@ class LibraryService:
         versions = self.repo.versions(doc)
         latest = versions[0] if versions else None
         notebook = self.repo.get('notebook',doc['notebook_id'])
-        return dict(document=self.repo.public('document',doc),
+        ready = next((v for v in versions if v['status']=='ready'),None)
+        progress = self.repo.progress(latest) if latest else None
+        return dict(job_id=progress.get('job_id') if progress else None,
+                    latest_ready_version=self.repo.public('document_version',ready) if ready else None,
+                    document=self.repo.public('document',doc),
                     notebook=self.repo.public('notebook',notebook) if self.policy.can_read(user,'notebook',notebook) else None,
                     versions=[self.repo.public('document_version',v) for v in versions],
                     latest_version=self.repo.public('document_version',latest) if latest else None,

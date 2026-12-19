@@ -57,6 +57,8 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     app.state.settings = resolved
     app.state.db = db
     app.state.library = LibraryService(db, storage)
+    from lexora_web.ingestion.service import IngestionService
+    app.state.ingestion = IngestionService(db, storage, resolved)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next: Any) -> Response:
@@ -95,6 +97,8 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
 
     from lexora_web.library.router import library_router
     app.include_router(library_router)
+    from lexora_web.ingestion.router import ingestion_router
+    app.include_router(ingestion_router)
     app.include_router(auth_router)
     _try_include_optional_routers(app)
     return app

@@ -33,6 +33,8 @@ class NotebookResponse(BaseModel):
     is_sample_data: bool = False
 
 class DocumentResponse(BaseModel):
+    job_id: str | None = None
+    latest_ready_version: dict[str, Any] | None = None
     id: str
     owner_id: str
     notebook_id: str
@@ -64,6 +66,10 @@ class VersionResponse(BaseModel):
     created_at: int
 
 class ProgressResponse(BaseModel):
+    job_id: str | None = None
+    retryable: bool = False
+    error_code: str | None = None
+    error_message: str | None = None
     id: str
     owner_id: str
     document_version_id: str
