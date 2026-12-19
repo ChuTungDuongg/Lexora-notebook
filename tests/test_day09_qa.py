@@ -879,7 +879,7 @@ def test_reader_server_loads_only_the_local_credential(monkeypatch, tmp_path):
         assert verified == ["test-only"]
         assert os.environ[day09_luna.KEY_NAME] == "test-only"
         assert "IGNORED_ENTRY" not in os.environ
-        monkeypatch.setenv(day09_luna.KEY_NAME, "process-value")
+        os.environ[day09_luna.KEY_NAME] = "process-value"
         day09_luna.load_key(tmp_path)
         assert verified[-1] == "process-value"
     finally:
