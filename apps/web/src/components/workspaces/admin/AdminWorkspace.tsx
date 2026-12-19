@@ -287,30 +287,90 @@ export function AdminWorkspace({
                 );
               })()}
               <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
-                {Object.entries(data.telemetry ?? {})
-                  .filter(([, value]) => typeof value === "number")
-                  .map(([k, v]) => (
-                    <section
-                      key={k}
-                      className="rounded-2xl border border-border bg-surface p-5"
-                    >
-                      <p className="text-xs text-ink-muted">
-                        {t(TELEMETRY[k] ?? k)}
-                      </p>
-                      <p className="mt-3 font-mono text-3xl font-semibold text-primary">
-                        {(v as number).toLocaleString("vi-VN")}
-                      </p>
-                    </section>
-                  ))}
+                {(() => {
+                  const tel = data.telemetry ?? {};
+                  const numericEntries = Object.entries(tel).filter(
+                    ([, value]) => typeof value === "number",
+                  ) as [string, number][];
+                  const maxVal = Math.max(1, ...numericEntries.map(([, v]) => v));
+                  const totalUsers = typeof tel.total_users === "number" ? tel.total_users : 0;
+                  const auditTotal = typeof tel.audit_total === "number" ? tel.audit_total : 0;
+                  const palette: Record<string, string> = {
+                    total_users: "#2563EB",
+                    active_users: "#10B981",
+                    total_notebooks: "#6366F1",
+                    total_documents: "#0EA5E9",
+                    total_versions: "#14B8A6",
+                    active_staff_grants: "#F59E0B",
+                    total_releases: "#8B5CF6",
+                    audit_total: "#2563EB",
+                    audit_denials: "#EF4444",
+                  };
+                  return numericEntries.map(([k, v]) => {
+                    const color = palette[k] ?? "#2563EB";
+                    const ratio =
+                      k === "active_users" && totalUsers > 0
+                        ? v / totalUsers
+                        : k === "audit_denials" && auditTotal > 0
+                          ? v / auditTotal
+                          : v / maxVal;
+                    const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+                    const r = 18;
+                    const circ = 2 * Math.PI * r;
+                    const dash = (pct / 100) * circ;
+                    return (
+                      <section
+                        key={k}
+                        className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5 shadow-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium text-ink-muted">
+                            {t(TELEMETRY[k] ?? k)}
+                          </p>
+                          <p
+                            className="mt-2 font-mono text-3xl font-semibold"
+                            style={{ color }}
+                          >
+                            {v.toLocaleString("vi-VN")}
+                          </p>
+                          <div className="mt-3 h-1.5 w-full max-w-[140px] overflow-hidden rounded-full bg-border/60">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{ width: `${Math.max(6, pct)}%`, backgroundColor: color }}
+                            />
+                          </div>
+                        </div>
+                        <div className="relative h-12 w-12 shrink-0" aria-hidden="true">
+                          <svg viewBox="0 0 44 44" className="h-full w-full -rotate-90">
+                            <circle
+                              cx="22"
+                              cy="22"
+                              r={r}
+                              fill="none"
+                              stroke="var(--color-border)"
+                              strokeWidth="4.5"
+                              opacity="0.5"
+                            />
+                            <circle
+                              cx="22"
+                              cy="22"
+                              r={r}
+                              fill="none"
+                              stroke={color}
+                              strokeWidth="4.5"
+                              strokeDasharray={`${dash} ${circ}`}
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <span className="absolute inset-0 flex items-center justify-center font-mono text-[10px] font-semibold text-ink-secondary">
+                            {pct}%
+                          </span>
+                        </div>
+                      </section>
+                    );
+                  });
+                })()}
               </div>
-              {Array.isArray(data.telemetry?.recent_denials) ? (
-                <section className="overflow-hidden rounded-2xl border border-border bg-surface">
-                  <h2 className="border-b border-border p-4 text-sm font-semibold">
-                    {t("Từ chối truy cập gần đây")}
-                  </h2>
-                  <OpsTable rows={data.telemetry.recent_denials} />
-                </section>
-              ) : null}
               <p className="text-sm text-ink-muted">
                 Số liệu đếm từ cơ sở dữ liệu. Mở FinOps và Monitoring để xem
                 khoảng đo và chi tiết vận hành.

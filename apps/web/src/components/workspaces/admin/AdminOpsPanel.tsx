@@ -166,92 +166,145 @@ export function AdminOpsPanel({
         <>
           {view === "finops" ? (
             <>
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                {Object.entries(data.summary ?? {}).map(([k, v]) => (
-                  <div
-                    className="rounded-xl border border-border bg-surface p-4 shadow-xs"
-                    key={k}
-                  >
-                    <p className="text-xs text-ink-muted">{label(k, locale)}</p>
-                    <p className="mt-2 font-mono text-xl font-semibold text-primary">
-                      {cell(v, locale)}
-                    </p>
-                    <p className="mt-1 text-[11px] text-ink-muted">
-                      {k.includes("count") || k.includes("operations")
-                        ? locale === "vi"
-                          ? "lượt"
-                          : "calls"
-                        : "token"}
-                    </p>
-                  </div>
-                ))}
-              </div>
               {(() => {
                 const summary = data.summary ?? {};
                 const rows = data.breakdown ?? [];
-                const settled = num(summary.settled_tokens ?? summary.total_settled_tokens ?? summary.total_tokens);
-                const reserved = num(summary.reserved_tokens ?? summary.active_reserved_tokens);
-                const subsidy = num(summary.subsidy_tokens ?? summary.free_subsidy_tokens);
+                const settled = num(summary.plan_charged_tokens ?? summary.settled_tokens ?? summary.total_settled_tokens ?? summary.total_tokens);
+                const reserved = num(summary.held_tokens ?? summary.reserved_tokens ?? summary.active_reserved_tokens);
+                const subsidy = num(summary.subsidized_tokens ?? summary.subsidy_tokens ?? summary.free_subsidy_tokens);
+                const simulated = num(summary.simulated_tokens);
+                const realTokens = num(summary.real_tokens);
+                const opsCount = num(summary.operation_count ?? summary.operations ?? summary.call_count);
+                const unknownCount = num(summary.unknown_count ?? summary.unknown_operations);
+                const topCards = [
+                  {
+                    label: locale === "vi" ? "Token tính vào gói" : "Plan-charged tokens",
+                    value: settled,
+                    unit: "token",
+                    color: "#2563EB",
+                  },
+                  {
+                    label: locale === "vi" ? "Token mô phỏng" : "Simulated tokens",
+                    value: simulated,
+                    unit: "token",
+                    color: "#6366F1",
+                  },
+                  {
+                    label: locale === "vi" ? "Số thao tác AI" : "AI operations",
+                    value: opsCount,
+                    unit: locale === "vi" ? "lượt" : "ops",
+                    color: "#10B981",
+                  },
+                  {
+                    label: locale === "vi" ? "Chờ đối soát UNKNOWN" : "Pending UNKNOWN",
+                    value: unknownCount,
+                    unit: locale === "vi" ? "lượt" : "ops",
+                    color: unknownCount > 0 ? "#EF4444" : "#64748B",
+                  },
+                ];
                 const categoryItems = rows.slice(0, 6).map((r, i) => ({
                   label: String(r.model ?? r.model_id ?? r.plan_code ?? r.period ?? `Item ${i + 1}`),
-                  value: num(r.settled_tokens ?? r.total_tokens ?? r.tokens ?? r.operations ?? r.count),
+                  value: num(r.plan_charged_tokens ?? r.settled_tokens ?? r.total_tokens ?? r.tokens ?? r.operations ?? r.count),
                   color: CHART_COLORS[i % CHART_COLORS.length],
                 }));
                 const trendLabels = rows.slice(0, 10).map((r, i) =>
                   String(r.period ?? r.model ?? r.plan_code ?? `#${i + 1}`).slice(0, 14),
                 );
                 const trendSettled = rows.slice(0, 10).map((r) =>
-                  num(r.settled_tokens ?? r.total_tokens ?? r.tokens),
+                  num(r.plan_charged_tokens ?? r.settled_tokens ?? r.total_tokens ?? r.tokens),
                 );
                 const trendCalls = rows.slice(0, 10).map((r) =>
                   num(r.operations ?? r.call_count ?? r.count),
                 );
                 return (
-                  <div className="grid gap-4 lg:grid-cols-12">
-                    <div className="space-y-4 lg:col-span-7">
-                      <TrendLineChartCard
-                        title={copy("Xu hướng token & lượt gọi theo phân rã", locale)}
-                        subtitle={copy("Số liệu thực từ sổ token trong khoảng đo", locale)}
-                        labels={trendLabels}
-                        unit="tokens / calls"
-                        series={[
-                          {
-                            id: "tokens",
-                            label: copy("Token đã chốt", locale),
-                            color: "#2563EB",
-                            values: trendSettled,
-                          },
-                          {
-                            id: "calls",
-                            label: copy("Số lượt gọi", locale),
-                            color: "#10B981",
-                            values: trendCalls,
-                          },
-                        ]}
-                      />
-                      <VerticalPillBarCard
-                        title={copy("So sánh token theo mô hình / gói", locale)}
-                        items={categoryItems}
-                        unit="token"
-                      />
+                  <>
+                    <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                      {topCards.map((c) => (
+                        <div
+                          key={c.label}
+                          className="rounded-2xl border border-border bg-surface p-4 shadow-xs"
+                        >
+                          <p className="text-xs font-medium text-ink-muted">{c.label}</p>
+                          <p
+                            className="mt-2 font-mono text-2xl font-semibold"
+                            style={{ color: c.color }}
+                          >
+                            {c.value.toLocaleString("vi-VN")}
+                          </p>
+                          <p className="mt-1 text-[11px] text-ink-muted">{c.unit}</p>
+                        </div>
+                      ))}
                     </div>
-                    <div className="space-y-4 lg:col-span-5">
-                      <SegmentedBarCard
-                        title={copy("Tỷ trọng trạng thái token", locale)}
-                        unit="token"
-                        segments={[
-                          { label: copy("Đã chốt", locale), value: settled, color: "#2563EB" },
-                          { label: copy("Đang giữ", locale), value: reserved, color: "#F59E0B" },
-                          { label: copy("Hỗ trợ Free", locale), value: subsidy, color: "#10B981" },
-                        ]}
-                      />
-                      <CategoryBreakdownCard
-                        title={copy("Phân bổ theo mô hình & gói", locale)}
-                        items={categoryItems}
-                        unit="token"
-                      />
+
+                    <div className="grid gap-4 lg:grid-cols-12">
+                      <div className="space-y-4 lg:col-span-7">
+                        <TrendLineChartCard
+                          title={copy("Xu hướng token & lượt gọi theo phân rã", locale)}
+                          subtitle={copy("Số liệu thực từ sổ token trong khoảng đo", locale)}
+                          labels={trendLabels}
+                          unit="tokens / calls"
+                          series={[
+                            {
+                              id: "tokens",
+                              label: copy("Token đã chốt", locale),
+                              color: "#2563EB",
+                              values: trendSettled,
+                            },
+                            {
+                              id: "calls",
+                              label: copy("Số lượt gọi", locale),
+                              color: "#10B981",
+                              values: trendCalls,
+                            },
+                          ]}
+                        />
+                        <VerticalPillBarCard
+                          title={copy("So sánh token theo mô hình / gói", locale)}
+                          items={categoryItems}
+                          unit="token"
+                        />
+                      </div>
+                      <div className="space-y-4 lg:col-span-5">
+                        <SegmentedBarCard
+                          title={copy("Tỷ trọng trạng thái token", locale)}
+                          unit="token"
+                          segments={[
+                            { label: copy("Đã chốt", locale), value: settled, color: "#2563EB" },
+                            { label: copy("Mô phỏng / Thật", locale), value: simulated + realTokens, color: "#6366F1" },
+                            { label: copy("Hỗ trợ / Giữ", locale), value: subsidy + reserved, color: "#10B981" },
+                          ]}
+                        />
+                        <CategoryBreakdownCard
+                          title={copy("Phân bổ theo mô hình & gói", locale)}
+                          items={categoryItems}
+                          unit="token"
+                        />
+                      </div>
                     </div>
-                  </div>
+
+                    <details className="rounded-2xl border border-border bg-surface p-4 text-xs shadow-xs">
+                      <summary className="cursor-pointer font-semibold text-ink-secondary hover:text-ink">
+                        {locale === "vi"
+                          ? `Xem đầy đủ chỉ số sổ token (${Object.keys(summary).length})`
+                          : `Show all ledger counters (${Object.keys(summary).length})`}
+                      </summary>
+                      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
+                        {Object.entries(summary).map(([k, v]) => (
+                          <div
+                            className="rounded-xl border border-border bg-canvas/50 p-3"
+                            key={k}
+                          >
+                            <p className="truncate text-[11px] text-ink-muted">
+                              {label(k, locale)}
+                            </p>
+                            <p className="mt-1 font-mono text-sm font-semibold text-ink">
+                              {cell(v, locale)}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </>
                 );
               })()}
               <p className="rounded-xl border border-border bg-surface-muted p-3 text-sm text-ink-secondary">
