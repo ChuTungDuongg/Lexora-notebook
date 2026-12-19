@@ -933,8 +933,8 @@ export function FinOpsWorkspace({
                     </h2>
                     <p className="mt-0.5 text-xs text-ink-muted">
                       {vi
-                        ? "Tóm gọn tỷ trọng trừ gói, trợ giá Free và đang giữ — không còn cuộn ngang 14 cột."
-                        : "Compact breakdown of plan-charged, Free subsidy, and held tokens."}
+                        ? "So sánh tỷ trọng token trừ vào gói người dùng, Lexora trợ giá Free và token đang tạm giữ."
+                        : "Breakdown of plan-charged, Free subsidy, and currently held tokens."}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] text-ink-secondary">

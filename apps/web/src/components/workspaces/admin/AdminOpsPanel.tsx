@@ -552,35 +552,205 @@ export function AdminOpsPanel({
                   </div>
                 );
               })()}
-              <Card title={copy("Metadata và mapping mô hình", locale)}>
-                <OpsTable rows={data.models ?? []} />
-              </Card>
-              <Card title={copy("Phiên bản prompt dịch", locale)}>
-                <OpsTable rows={data.prompt_versions ?? []} />
-              </Card>
-              <Card title={copy("Fixture đánh giá có thể truy vết", locale)}>
-                <OpsTable rows={data.evaluation_fixtures ?? []} />
-                <div className="flex flex-wrap gap-2 p-4">
-                  {data.evaluation_fixtures?.map((f) => (
-                    <Button
-                      key={String(f.id)}
-                      disabled={busy}
-                      onClick={() => void evaluate(String(f.id))}
+              {/* Clean Model Cards (zero wide raw table) */}
+              <div className="grid gap-4 md:grid-cols-3">
+                {(data.models ?? []).map((m, idx) => {
+                  const enabled = Boolean(m.enabled_by_policy);
+                  return (
+                    <div
+                      key={String(m.id ?? idx)}
+                      className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 shadow-xs"
                     >
-                      {locale === "vi" ? "Chạy fixture" : "Run fixture"}{" "}
-                      {String(f.id)} (mock)
-                    </Button>
-                  ))}
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-base font-semibold text-ink">
+                            {String(m.label ?? m.id ?? "Model")}
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs text-primary">
+                            {String(m.mapping ?? m.configured_model_id ?? "—")}
+                          </p>
+                        </div>
+                        <Badge tone={enabled ? "default" : "muted"}>
+                          {enabled
+                            ? locale === "vi"
+                              ? "Đang bật"
+                              : "Enabled"
+                            : locale === "vi"
+                              ? "Đã tắt"
+                              : "Disabled"}
+                        </Badge>
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-ink-muted">
+                        <span>
+                          {locale === "vi" ? "Chế độ:" : "Mode"}{" "}
+                          <strong className="font-mono text-ink">
+                            {String(m.provider_mode ?? "mock")}
+                          </strong>
+                        </span>
+                        <span>
+                          Bucket:{" "}
+                          <strong className="font-mono text-ink">
+                            {m.sub_bucket ? String(m.sub_bucket) : "total"}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Compact Prompt Versions + Evaluation Fixtures Side-by-Side */}
+              <div className="grid gap-4 lg:grid-cols-12">
+                <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-ink">
+                    {copy("Phiên bản prompt dịch", locale)}
+                  </h2>
+                  <div className="mt-3 space-y-2.5">
+                    {(data.prompt_versions ?? []).map((pv, i) => (
+                      <div
+                        key={String(pv.version ?? i)}
+                        className="rounded-xl border border-border bg-canvas/50 p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-ink">
+                            {String(pv.version ?? "—")}
+                          </span>
+                          <Badge tone="muted">
+                            {String(pv.source_language ?? "en").toUpperCase()} →{" "}
+                            {String(pv.target_language ?? "vi").toUpperCase()}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-[11px] text-ink-muted">
+                          {locale === "vi" ? "Ngữ cảnh:" : "Context:"}{" "}
+                          {String(pv.context ?? "general")}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <p className="px-4 pb-4 text-xs text-ink-muted">
-                  {locale === "vi"
-                    ? "Đánh giá contract bằng fixture mô phỏng, không thay thế đánh giá chất lượng bản dịch thật. Không tự chuyển mô hình."
-                    : "Simulated fixtures verify the transport contract, not real translation quality. Models are never switched automatically."}
-                </p>
-              </Card>
-              <Card title={copy("Lịch sử lần chạy đánh giá", locale)}>
-                <OpsTable rows={data.evaluation_runs ?? []} />
-              </Card>
+
+                <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs lg:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-ink">
+                      {copy("Fixture đánh giá có thể truy vết", locale)}
+                    </h2>
+                    <Badge tone="muted">P0 Mock Contract</Badge>
+                  </div>
+                  <div className="mt-3 space-y-3">
+                    {(data.evaluation_fixtures ?? []).map((f) => {
+                      const checksList = Array.isArray(f.checks)
+                        ? f.checks.map(String)
+                        : [];
+                      return (
+                        <div
+                          key={String(f.id)}
+                          className="rounded-xl border border-border bg-canvas/50 p-4 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-mono font-semibold text-ink">
+                                {String(f.id)}
+                              </span>
+                              <span className="ml-2 font-mono text-[11px] text-ink-muted">
+                                v{String(f.version ?? "1.0")}
+                              </span>
+                            </div>
+                            <Button
+                              disabled={busy}
+                              onClick={() => void evaluate(String(f.id))}
+                              className="!min-h-8 !px-3 !text-xs"
+                            >
+                              {locale === "vi" ? "Chạy kiểm tra" : "Run check"}{" "}
+                              (mock)
+                            </Button>
+                          </div>
+                          {f.description ? (
+                            <p className="mt-2 text-ink-secondary">
+                              {String(f.description)}
+                            </p>
+                          ) : null}
+                          {checksList.length > 0 ? (
+                            <div className="mt-2.5 flex flex-wrap gap-1.5">
+                              {checksList.map((chk) => (
+                                <span
+                                  key={chk}
+                                  className="rounded-md bg-primary-soft px-2 py-0.5 font-mono text-[10px] font-medium text-primary"
+                                >
+                                  {chk}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 text-[11px] text-ink-muted">
+                    {locale === "vi"
+                      ? "Kiểm tra contract bằng fixture mô phỏng, không thay thế đánh giá chất lượng bản dịch thật."
+                      : "Simulated fixtures verify the transport contract, not real translation quality."}
+                  </p>
+                </div>
+              </div>
+
+              {/* Clean Evaluation Run History (Zero Raw JSON Blobs) */}
+              <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+                <div className="flex items-center justify-between border-b border-border px-5 py-3.5 text-sm font-semibold text-ink">
+                  <span>{copy("Lịch sử lần chạy đánh giá", locale)}</span>
+                  <span className="font-mono text-xs text-ink-muted">
+                    {(data.evaluation_runs ?? []).length}{" "}
+                    {locale === "vi" ? "lần chạy" : "runs"}
+                  </span>
+                </div>
+                {(data.evaluation_runs ?? []).length === 0 ? (
+                  <p className="p-6 text-center text-xs text-ink-muted">
+                    {locale === "vi"
+                      ? "Chưa có lần chạy đánh giá nào."
+                      : "No evaluation runs recorded yet."}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {(data.evaluation_runs ?? []).map((run, idx) => {
+                      const passed =
+                        String(run.status ?? "").toLowerCase() === "passed" ||
+                        String(run.status ?? "").toLowerCase() === "completed";
+                      return (
+                        <div
+                          key={String(run.id ?? idx)}
+                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-mono font-semibold text-ink">
+                              {String(run.fixture_id ?? run.id ?? "fixture")}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-ink-muted">
+                              {String(run.model_id ?? "lexora-ai")} · prompt{" "}
+                              {String(run.prompt_version ?? "v1")} ·{" "}
+                              {String(run.provider_mode ?? "mock")}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="font-mono text-[11px] text-ink-muted">
+                              {run.created_at
+                                ? formatTimestamp(Number(run.created_at), locale)
+                                : "—"}
+                            </span>
+                            <Badge tone={passed ? "default" : "warning"}>
+                              {passed
+                                ? locale === "vi"
+                                  ? "Đạt"
+                                  : "Passed"
+                                : locale === "vi"
+                                  ? "Chưa đạt"
+                                  : "Failed"}
+                            </Badge>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </>
           ) : null}
           {view === "provider-keys" ? (
