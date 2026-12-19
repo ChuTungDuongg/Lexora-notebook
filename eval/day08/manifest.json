@@ -1,0 +1,18 @@
+{
+  "revision": 1,
+  "corpus": {
+    "L": "ec947e3a357e01a08af9357c26c8735a93666d31751f0bf200961a40522095da",
+    "M": "f0686180a0683c93c15ddf3e056130e772669ad943a3f4b8a829d56cf46acebe"
+  },
+  "files": {
+    "questions.jsonl": "57b76cd75f3dbeee458378214c62931ad09febea593ab0f0413eb87785635d61",
+    "sources.json": "9b56827bc2c03ccff1976205311d3ffc8f7a55f8f8aa3bfb64f71dc0d6197208"
+  },
+  "splitter": "lexora-sentence-v1",
+  "top_k": 10,
+  "branches": [
+    "A",
+    "B",
+    "D"
+  ]
+}

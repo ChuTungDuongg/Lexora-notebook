@@ -233,7 +233,7 @@ class IngestionRepository:
                 )
                 with conn.cursor() as cursor:
                     cursor.executemany(
-                        "INSERT INTO document_blocks(id,owner_id,page_id,document_version_id,page_number,block_index,text,bbox_json,normalized_bbox_json,block_type,font_size,flags,angle,sentences_json) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        "INSERT INTO document_blocks(id,owner_id,page_id,document_version_id,page_number,block_index,text,bbox_json,normalized_bbox_json,block_type,font_size,flags,angle,sentences_json,row_links) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                         [
                             (
                                 _id("block"),
@@ -250,6 +250,7 @@ class IngestionRepository:
                                 block.get("flags", 0),
                                 block.get("angle", 0),
                                 json.dumps(block.get("sentences", []), ensure_ascii=False),
+                                block.get("row_links"),
                             )
                             for index, block in enumerate(blocks)
                         ],
@@ -350,6 +351,7 @@ class IngestionRepository:
             ):
                 block = dict(row)
                 block.pop("sentences_json", None)
+                block.pop("row_links", None)
                 block["bbox"] = json.loads(block.pop("bbox_json"))
                 block["normalized_bbox"] = json.loads(block.pop("normalized_bbox_json"))
                 groups[block["page_id"]].append(block)

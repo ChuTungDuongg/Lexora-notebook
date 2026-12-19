@@ -85,7 +85,9 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
         response.headers["X-Request-ID"] = request.state.request_id
         # Authentication dependencies execute before route handlers, including CSRF.
         # Audit failed authentication here so all library endpoints are covered.
-        prefixes = ("/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations", "/api/ai", "/api/user/quota", "/api/user/usage")
+        if request.url.path.startswith("/api/retrieval/"):
+            response.headers["Cache-Control"] = "private, no-store"
+        prefixes = ("/api/retrieval", "/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations", "/api/ai", "/api/user/quota", "/api/user/usage")
         if response.status_code == 401 and any(request.url.path == p or request.url.path.startswith(p + "/") for p in prefixes):
             from lexora_web.library.policy import audit_denial
             from lexora_web.security import SESSION_COOKIE_NAME
@@ -134,6 +136,10 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     app.include_router(ingestion_router)
     from lexora_web.ai.router import ai_router
     app.include_router(ai_router)
+    from lexora_web.retrieval.router import router as retrieval_router
+    from lexora_web.retrieval.service import Retrieval
+    app.state.retrieval = Retrieval(db, resolved)
+    app.include_router(retrieval_router)
     from lexora_web.translation.router import translation_router
     app.include_router(translation_router)
     from lexora_web.admin_ops.router import admin_ops_router

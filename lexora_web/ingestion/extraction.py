@@ -7,13 +7,14 @@ directory so MuPDF handles are never shared across threads or users.
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import unicodedata
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from operator import itemgetter
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,8 @@ class ExtractedBlock:
     angle: float
     sentences: tuple[dict[str, Any], ...] = ()
 
+    row_links: tuple[int, ...] = ()
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "block_index": self.block_index,
@@ -59,6 +62,7 @@ class ExtractedBlock:
             "flags": self.flags,
             "angle": self.angle,
             "sentences": list(self.sentences),
+            "row_links": list(self.row_links) or None,
         }
 
 
@@ -300,6 +304,7 @@ class DesktopPdfExtractionAdapter:
                             sentences=tuple(glyphs.locate(blk, text, norm_bbox)),
                         )
                     )
+                _recover_table_cells(page, blocks)
         except ExtractionError:
             raise
         except (pdf.FileDataError, RuntimeError) as exc:
@@ -328,6 +333,70 @@ class DesktopPdfExtractionAdapter:
             height=height,
             rotation=rotation,
             extraction_status=status,
-            engine_version=ENGINE_VERSION,
+            engine_version=ENGINE_VERSION + ("+cells1" if any(b.row_links for b in blocks) else ""),
             blocks=tuple(blocks),
         )
+
+
+def _recover_table_cells(page: pdf.Page, blocks: list[ExtractedBlock]) -> None:
+    """Restore numeric-only words omitted from translation layout. Require a complete,
+    unambiguous left-aligned grid below a common header baseline. Never join prose."""
+    if page.rotation or not blocks:
+        return
+    headers = [b for b in blocks if b.block_type == "heading" and not b.angle]
+    if len(headers) < 2:
+        return
+    words = [w for w in page.get_text("words", sort=True) if re.fullmatch(r"[-+−]?\d[\d.,]*%?", w[4])]
+    original = blocks.copy()
+    for label in original:
+        x, y, right, bottom = label.bbox
+        height = bottom - y
+        if label.angle or label.block_type != "text" or height <= 0 or len(label.text) > 60:
+            continue
+        cells = sorted(
+            (
+                w
+                for w in words
+                if w[0] > right + height
+                and abs(w[1] - y) < height * 0.25
+                and abs(w[3] - bottom) < height * 0.25
+            ),
+            key=itemgetter(0),
+        )
+        if not cells or len(cells) > 15:
+            continue
+        above = [h for h in headers if abs(h.bbox[0] - x) < height * 0.4 and 0 < y - h.bbox[3] < height * 12]
+        if not above:
+            continue
+        head = max(above, key=lambda h: h.bbox[1])
+        cols = sorted(
+            [h for h in headers if abs(h.bbox[1] - head.bbox[1]) < height * 0.25], key=lambda h: h.bbox[0]
+        )
+        if len(cols) != len(cells) + 1 or cols[0] != head:
+            continue
+        if any(abs(w[0] - h.bbox[0]) > height * 0.4 for w, h in zip(cells, cols[1:], strict=True)):
+            continue
+        if any(pdf.Rect(w[:4]).intersects(pdf.Rect(b.bbox)) for w in cells for b in blocks):
+            continue
+        values: list[ExtractedBlock] = []
+        for w in cells:
+            x0, y0, x1, y1 = desktop_pages.normalize(page, w[:4])
+            norm = (round(x0, 6), round(y0, 6), round(x1, 6), round(y1, 6))
+            if not valid_rect(norm):
+                break
+            values.append(
+                ExtractedBlock(
+                    len(blocks) + len(values),
+                    w[4],
+                    tuple(w[:4]),
+                    norm,
+                    "table_number",
+                    label.font_size,
+                    0,
+                    0,
+                    tuple(block_sentences(w[4], norm)),
+                )
+            )
+        if len(values) == len(cells):
+            blocks.extend(values)
+            blocks[label.block_index] = replace(label, row_links=tuple(b.block_index for b in cols + values))

@@ -17,7 +17,7 @@ def web_database(request):
     from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
     from lexora_web.database import LexoraDatabase
-    from lexora_web.migrations import migrate
+    from lexora_web.migrations import REVISIONS, migrate
 
     base = os.environ.get("LEXORA_TEST_DATABASE_URL") or os.environ.get("LEXORA_DATABASE_URL", "")
     if not base or not conninfo_to_dict(base).get("dbname", "").endswith("_test"):
@@ -41,7 +41,8 @@ def web_database(request):
     with psycopg.connect(base, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         try:
-            migrate(url, target=1 if request.node.originalname in UPGRADE_TESTS else 2)
+            target = 1 if request.node.originalname in UPGRADE_TESTS else len(REVISIONS)
+            migrate(url, target=2 if request.node.originalname == "test_upgrade_retrieval" else target)
             yield url
         finally:
             for db in pools:
@@ -73,4 +74,5 @@ WEB_TESTS = {
     "test_day07_reader",
     "test_day07_http",
     "test_day07_postgres",
+    "test_day08_retrieval",
 }

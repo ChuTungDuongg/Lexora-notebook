@@ -61,7 +61,7 @@ NEW_COLUMNS = {
     "audit_logs": {"created_seq"},
     "ingestion_jobs": {"created_seq"},
     "translated_blocks": {"sentences_json", "document_version_id"},
-    "document_blocks": {"sentences_json"},
+    "document_blocks": {"sentences_json", "row_links"},
 }
 BATCH = 256
 
