@@ -1,13 +1,24 @@
 """HTTP boundary for private libraries; authorization precedes storage access."""
-from typing import Annotated, Literal
 import time
+from typing import Annotated, Literal
 from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from lexora_web.security import AuthCtxDep, DbDep, AuthenticatedContext, require_roles, verify_csrf
-from .schemas import NotebookCreate, NotebookPatch, NotebookResponse, VersionResponse, CitationResponse, ProgressResponse, GrantResponse
-from .storage import byte_range, InvalidRange
+
+from lexora_web.security import AuthCtxDep, AuthenticatedContext, DbDep, require_roles, verify_csrf
+
 from .policy import MESSAGES
+from .schemas import (
+    CitationResponse,
+    GrantResponse,
+    NotebookCreate,
+    NotebookPatch,
+    NotebookResponse,
+    ProgressResponse,
+    VersionResponse,
+)
+from .storage import InvalidRange, byte_range
 
 library_router = APIRouter(prefix="/api", tags=["library"])
 AdminDep = Annotated[AuthenticatedContext, Depends(require_roles("admin"))]
@@ -91,7 +102,7 @@ def content(version_id: str, request: Request, ctx: AuthCtxDep, download: Litera
     try:
         start,end,partial = byte_range(request.headers.get('range'),size)
     except (InvalidRange,ValueError):
-        raise HTTPException(416, detail={'code':'INVALID_RANGE','message':'Requested range is not satisfiable.'},headers={**headers,'Content-Range':f'bytes */{size}'})
+        raise HTTPException(416, detail={'code':'INVALID_RANGE','message':'Requested range is not satisfiable.'},headers={**headers,'Content-Range':f'bytes */{size}'}) from None
     headers['Content-Length'] = str(max(0,end-start+1))
     if partial:
         headers['Content-Range'] = f'bytes {start}-{end}/{size}'
@@ -128,8 +139,8 @@ def resource_grants(ctx: AdminDep, db: DbDep):
 @library_router.post('/admin/resource-grants/{grant_id}/revoke', dependencies=[Depends(verify_csrf)], response_model=GrantResponse)
 def revoke_grant(grant_id: str, request: Request, ctx: AdminDep, db: DbDep):
     with db.connect() as conn:
-        conn.execute('UPDATE resource_access_grants SET revoked_at=COALESCE(revoked_at,?) WHERE id=?',(int(time.time()),grant_id))
-        row = conn.execute('SELECT * FROM resource_access_grants WHERE id=?',(grant_id,)).fetchone()
+        conn.execute('UPDATE resource_access_grants SET revoked_at=COALESCE(revoked_at,%s) WHERE id=%s',(int(time.time()),grant_id))
+        row = conn.execute('SELECT * FROM resource_access_grants WHERE id=%s',(grant_id,)).fetchone()
     if row is None:
         missing()
     db.log_audit(actor_user_id=ctx.user.id,actor_role=ctx.user.role,action='admin.resource_grant.revoke',resource='resource_access_grant',decision='allow',reason='admin.resource_grant.revoke',metadata={'request_id':request.state.request_id,'resource_type':row['resource_type'],'resource_id':row['resource_id'],'grant_id':row['id']})
@@ -138,10 +149,10 @@ def revoke_grant(grant_id: str, request: Request, ctx: AdminDep, db: DbDep):
 @library_router.post('/admin/users/{user_id}/revoke-sessions', dependencies=[Depends(verify_csrf)])
 def revoke_sessions(user_id: str, request: Request, ctx: AdminDep, db: DbDep):
     with db.connect() as conn:
-        if not conn.execute('SELECT 1 FROM users WHERE id=?',(user_id,)).fetchone():
+        if not conn.execute('SELECT 1 FROM users WHERE id=%s',(user_id,)).fetchone():
             missing()
-        conn.execute('UPDATE users SET permission_version=permission_version+1,updated_at=? WHERE id=?',(int(time.time()),user_id))
-        count = conn.execute('UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL',(int(time.time()),user_id)).rowcount
-        version = conn.execute('SELECT permission_version FROM users WHERE id=?',(user_id,)).fetchone()[0]
+        conn.execute('UPDATE users SET permission_version=permission_version+1,updated_at=%s WHERE id=%s',(int(time.time()),user_id))
+        count = conn.execute('UPDATE sessions SET revoked_at=%s WHERE user_id=%s AND revoked_at IS NULL',(int(time.time()),user_id)).rowcount
+        version = conn.execute('SELECT permission_version FROM users WHERE id=%s',(user_id,)).fetchone()[0]
     db.log_audit(actor_user_id=ctx.user.id,actor_role=ctx.user.role,action='admin.user.revoke_sessions',resource='user',decision='allow',reason='admin.user.revoke_sessions',metadata={'request_id':request.state.request_id,'resource_type':'user','resource_id':user_id})
     return {'user_id':user_id,'permission_version':version,'revoked_sessions':count}

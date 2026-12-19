@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -35,14 +35,15 @@ def _parse_hosts(value: str | None) -> tuple[str, ...]:
 class WebSettings:
     env: AppEnv
     auth_mode: AuthMode
-    db_path: Path
-    session_secret: str
+    database_url: str = field(repr=False)
+    private_storage_dir: Path
+    session_secret: str = field(repr=False)
     session_ttl_seconds: int
     cookie_secure: bool
     app_base_url: str
     oidc_issuer: str
     oidc_client_id: str
-    oidc_client_secret: str
+    oidc_client_secret: str = field(repr=False)
     oidc_authorize_url: str
     oidc_token_url: str
     oidc_jwks_url: str
@@ -68,6 +69,8 @@ class WebSettings:
 
     def validate(self) -> None:
         """Fail closed when unsafe configurations are requested in production."""
+        if not self.database_url:
+            raise RuntimeError('LEXORA_DATABASE_URL is required for PostgreSQL.')
         if self.ai_provider_mode not in {'mock', 'luna'} or self.ai_online_budget_tokens < 0:
             raise RuntimeError('Invalid server AI provider mode or authorized budget.')
         if self.free_subsidy_budget_cap < 0 or min(
@@ -110,8 +113,8 @@ class WebSettings:
         auth_mode: AuthMode = raw_mode  # type: ignore[assignment]
 
         root = Path(__file__).resolve().parents[1]
-        default_db = root / "tmp" / "lexora-web.sqlite3"
-        db_path = Path(os.environ.get("LEXORA_DB_PATH", str(default_db))).resolve()
+        database_url = os.environ.get("LEXORA_DATABASE_URL", "").strip()
+        storage = Path(os.environ.get("LEXORA_PRIVATE_STORAGE_DIR") or root / "tmp" / "private_storage")
 
         secret = os.environ.get("LEXORA_SESSION_SECRET", "").strip()
         if not secret:
@@ -166,7 +169,8 @@ class WebSettings:
             **ingestion_settings,
             env=env,
             auth_mode=auth_mode,
-            db_path=db_path,
+            database_url=database_url,
+            private_storage_dir=storage.resolve(),
             session_secret=secret,
             session_ttl_seconds=ttl,
             cookie_secure=cookie_secure,

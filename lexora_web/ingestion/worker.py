@@ -3,7 +3,7 @@
 Run standalone:
     python -m lexora_web.ingestion.worker
     python -m lexora_web.ingestion.worker --once
-    python -m lexora_web.ingestion.worker --db tmp/lexora-web.sqlite3 --poll-interval 0.5
+    python -m lexora_web.ingestion.worker --poll-interval 0.5
 """
 
 from __future__ import annotations
@@ -15,17 +15,18 @@ import signal
 import socket
 import time
 import uuid
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from lexora_web.config import WebSettings
 from lexora_web.database import LexoraDatabase
 from lexora_web.ingestion.extraction import DesktopPdfExtractionAdapter
 from lexora_web.ingestion.recovery import classify_worker_error, reconcile_private_storage
-from lexora_web.worker_health import WorkerHeartbeat, with_heartbeat
 from lexora_web.ingestion.repository import IngestionRepository
 from lexora_web.library.storage import LocalPrivateStorage
+from lexora_web.worker_health import WorkerHeartbeat, with_heartbeat
 
 log = logging.getLogger("lexora_web.ingestion.worker")
 
@@ -43,7 +44,7 @@ class WorkerRunSummary:
 
 
 class IngestionWorker:
-    """Durable SQLite-backed worker claiming jobs via fenced leases and committing page checkpoints."""
+    """Durable PostgreSQL-backed worker claiming jobs via fenced leases and committing page checkpoints."""
 
     def __init__(
         self,
@@ -364,7 +365,7 @@ class IngestionWorker:
             if max_jobs is not None and claimed >= max_jobs:
                 break
             if once:
-                # Drain any remaining queued jobs when --once without --max-pages-per-run?
+                # Drain any remaining queued jobs when --once without --max-pages-per-run%s
                 # Keep --once deterministic: drain queue until idle unless max_pages_per_run stops early.
                 continue
 
@@ -386,7 +387,7 @@ def build_worker_from_settings(
     worker_id: str | None = None,
     poll_interval: float = 0.5,
 ) -> IngestionWorker:
-    db = LexoraDatabase(settings.db_path)
+    db = LexoraDatabase(settings.database_url)
     storage = LocalPrivateStorage.from_settings(settings)
     lease_seconds = int(getattr(settings, "job_lease_seconds", 60))
     return IngestionWorker(
@@ -400,7 +401,6 @@ def build_worker_from_settings(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Lexora persistent PDF ingestion worker.")
-    parser.add_argument("--db", type=Path, default=None, help="Override SQLite DB path.")
     parser.add_argument("--storage-dir", type=Path, default=None, help="Override private storage dir.")
     parser.add_argument("--worker-id", type=str, default=None, help="Explicit worker identifier.")
     parser.add_argument("--poll-interval", type=float, default=0.5, help="Idle poll interval in seconds.")
@@ -424,8 +424,6 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["LEXORA_PRIVATE_STORAGE_DIR"] = str(args.storage_dir.resolve())
 
     settings = WebSettings.from_env()
-    if args.db is not None:
-        settings = replace(settings, db_path=args.db.resolve())
 
     worker = build_worker_from_settings(
         settings,
@@ -443,11 +441,13 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, _handle_stop)
 
-    summary = worker.run(
-        once=args.once,
-        max_jobs=args.max_jobs,
-        max_pages_per_run=args.max_pages_per_run,
-    )
+    from contextlib import closing
+    with closing(worker.db):
+        summary = worker.run(
+            once=args.once,
+            max_jobs=args.max_jobs,
+            max_pages_per_run=args.max_pages_per_run,
+        )
     log.info("worker_exit=%s", summary)
     return 0
 

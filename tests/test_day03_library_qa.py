@@ -1,4 +1,4 @@
-"""Independent Day 03 HTTP/SQLite acceptance tests; no library service helpers.
+"""Independent Day 03 HTTP/PostgreSQL acceptance tests; no library service helpers.
 
 Missing routes/seeds/schema are failures, never automatic skips. All mutations
 are confined to a per-test database. See the plan for pending schema mappings.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+import psycopg
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack
@@ -96,13 +96,13 @@ class World:
         # Locate by the specified seed ID rather than importing production repositories.
         with self.db.connect() as conn:
             tables = [r[0] for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                "SELECT tablename FROM pg_tables WHERE schemaname=current_schema()"
             )]
             for table in tables:
                 assert re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", table)
-                columns = {r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')}
+                columns = {r[0] for r in conn.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s",(table,))}
                 if "id" in columns:
-                    row = conn.execute(f'SELECT * FROM "{table}" WHERE id=?', (identity,)).fetchone()
+                    row = conn.execute(f'SELECT * FROM "{table}" WHERE id=%s', (identity,)).fetchone()
                     if row is not None:
                         return table, dict(row)
         pytest.fail(f"Required Day 03 seed missing: {identity}")
@@ -141,7 +141,7 @@ class World:
             conn.execute(
                 "INSERT INTO resource_access_grants "
                 "(id,resource_type,resource_id,owner_id,grantee_user_id,permission,expires_at,created_at) "
-                "VALUES (?,?,?,?,?,'read',?,?)",
+                "VALUES (%s,%s,%s,%s,%s,'read',%s,%s)",
                 ("qa_day03_grant", "document", DOC, "usr_minh", "usr_lan", now - 1 if expired else now + 3600, now),
             )
         return "qa_day03_grant"
@@ -157,9 +157,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     # Set before app construction; never point the QA app at real library storage.
     monkeypatch.setenv("LEXORA_PRIVATE_STORAGE_DIR", str(tmp_path / "private"))
     settings = replace(WebSettings.from_env(), env="test", auth_mode="dev_idp", cookie_secure=False,
-                       db_path=tmp_path / "library.sqlite3", session_secret="day03-disposable-qa",
+                        session_secret="day03-disposable-qa",
                        oidc_issuer="https://dev-idp.lexora.local", oidc_client_id="lexora-web-dev")
-    app = create_web_app(settings)
+    app = create_web_app(settings, seed_dev_data=True)
     with ExitStack() as stack:
         a, b, admin, guest = [stack.enter_context(TestClient(app)) for _ in range(4)]
         a_me, b_me, admin_me = login(a, A), login(b, B), login(admin, ADMIN)
@@ -168,11 +168,11 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         yield World(a, b, admin, guest, a_me, b_me, admin_me)
 
 
-def clone(conn: sqlite3.Connection, table: str, row: dict[str, Any], **changes: Any) -> None:
+def clone(conn: psycopg.Connection, table: str, row: dict[str, Any], **changes: Any) -> None:
     data = {**row, **changes}
     assert all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", k) for k in (table, *data))
     names = ",".join(f'"{k}"' for k in data)
-    slots = ",".join("?" for _ in data)
+    slots = ",".join("%s" for _ in data)
     conn.execute(f'INSERT INTO "{table}" ({names}) VALUES ({slots})', tuple(data.values()))
 
 
@@ -238,7 +238,7 @@ def test_OWN_06_privileged_roles_not_owners(world: World, email: str) -> None:
 
 def test_OWN_07_identical_names(world: World) -> None:
     with world.db.connect() as conn:
-        conn.execute("UPDATE users SET display_name=? WHERE id IN (?,?)", ("Same QA Name", "usr_minh", "usr_lan"))
+        conn.execute("UPDATE users SET display_name=%s WHERE id IN (%s,%s)", ("Same QA Name", "usr_minh", "usr_lan"))
     assert world.a.get("/api/auth/me").json()["user"]["display_name"] == "Same QA Name"
     assert world.b.get("/api/auth/me").json()["user"]["display_name"] == "Same QA Name"
     test_OWN_01_owner_lists(world)
@@ -254,17 +254,19 @@ def test_OWN_08_09_10_composite_fk(world: World, identity: str) -> None:
     if "version_number" in row:
         row = {**row, "version_number": 999}  # Avoid the independent document/version uniqueness constraint.
     with world.db.connect() as conn:
-        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert conn.execute('SHOW session_replication_role').fetchone()[0] == 'origin'
         # Verify a grouped composite FK exists, not merely separate single-column FKs.
         groups: dict[int, set[str]] = {}
-        for fk in conn.execute(f'PRAGMA foreign_key_list("{table}")'):
-            groups.setdefault(fk[0], set()).add(fk[3])
+        for fk in conn.execute("""SELECT c.oid,a.attname FROM pg_constraint c JOIN pg_attribute a
+            ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+            WHERE c.conrelid=%s::regclass AND c.contype='f'""",(table,)):
+            groups.setdefault(fk[0], set()).add(fk[1])
         assert any("owner_id" in group and len(group) >= 2 for group in groups.values()), groups
         clone(conn, table, row, id="qa_valid_clone")
-        conn.execute(f'DELETE FROM "{table}" WHERE id=?', ("qa_valid_clone",))
-        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY constraint failed"):
+        conn.execute(f'DELETE FROM "{table}" WHERE id=%s', ("qa_valid_clone",))
+        with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
             clone(conn, table, row, id="qa_mismatched_owner", owner_id="usr_lan")
-        assert conn.execute(f'SELECT count(*) FROM "{table}" WHERE id=?', ("qa_mismatched_owner",)).fetchone()[0] == 0
+        assert conn.execute(f'SELECT count(*) FROM "{table}" WHERE id=%s', ("qa_mismatched_owner",)).fetchone()[0] == 0
 
 
 def test_DOC_01_lists(world: World) -> None:
@@ -444,7 +446,7 @@ def test_REV_02_expired_grant(world: World) -> None:
 def test_REV_03_permission_version(world: World) -> None:
     token = world.a.cookies[SESSION_COOKIE_NAME]
     with world.db.connect() as conn:
-        conn.execute("UPDATE users SET permission_version=permission_version+1 WHERE id=?", ("usr_minh",))
+        conn.execute("UPDATE users SET permission_version=permission_version+1 WHERE id=%s", ("usr_minh",))
     for path in ["/api/auth/me", "/api/notebooks", *paths()]:
         response = world.a.get(path)
         assert response.status_code == 401
@@ -505,7 +507,7 @@ def test_REV_08_other_users_unaffected(world: World) -> None:
     assert world.a.get(CONTENT).content == own_a.content
     assert world.b.get(f"/api/document-versions/{BV}/content").content == own_b.content
     with world.db.connect() as conn:
-        conn.execute("UPDATE users SET permission_version=permission_version+1 WHERE id=?", ("usr_minh",))
+        conn.execute("UPDATE users SET permission_version=permission_version+1 WHERE id=%s", ("usr_minh",))
     assert world.b.get("/api/auth/me").status_code == 200
     assert world.b.get(f"/api/document-versions/{BV}/content").status_code == 200
 

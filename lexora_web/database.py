@@ -1,17 +1,23 @@
-"""SQLite repository layer for Lexora Web (designed for Day 03 PostgreSQL migration)."""
+"""PostgreSQL pool, identity, authorization, audit and desktop release repositories."""
 
 from __future__ import annotations
 
 import json
-import sqlite3
-import threading
+import logging
+import os
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
+
+import psycopg
+from psycopg_pool import ConnectionPool
+
+from lexora_web.migrations import check_schema
+
+logger = logging.getLogger(__name__)
 
 DEV_ISSUER = "https://dev-idp.lexora.local"
 
@@ -68,144 +74,140 @@ class ReleaseRecord:
     revoked_at: str | None
 
 
-SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    issuer TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    email TEXT NOT NULL,
-    display_name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('user', 'staff', 'admin')),
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'disabled')),
-    plan_code TEXT NOT NULL DEFAULT 'free' CHECK (plan_code IN ('free', 'plus', 'pro', 'ultra')),
-    permission_version INTEGER NOT NULL DEFAULT 1,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE (issuer, subject)
-);
+class Record:
+    """Expose named columns, scalar indexing and tuple unpacking, even with duplicate aliases."""
 
-CREATE TABLE IF NOT EXISTS staff_grants (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id),
-    scope TEXT NOT NULL,
-    ticket_ids_json TEXT NOT NULL DEFAULT '[]',
-    expires_at INTEGER NOT NULL,
-    revoked_at INTEGER,
-    granted_by TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-);
+    def __init__(self, names: tuple[str, ...], values: tuple[Any, ...]) -> None:
+        self._names = names
+        self._values = values
 
-CREATE TABLE IF NOT EXISTS auth_transactions (
-    state TEXT PRIMARY KEY,
-    nonce TEXT NOT NULL,
-    code_verifier TEXT NOT NULL,
-    redirect_to TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    consumed_at INTEGER
-);
+    def __getitem__(self, key: str | int) -> Any:
+        if isinstance(key, str):
+            try:
+                key = self._names.index(key)
+            except ValueError:
+                raise KeyError(key) from None
+        return self._values[key]
 
-CREATE TABLE IF NOT EXISTS dev_idp_codes (
-    code TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id),
-    state TEXT NOT NULL,
-    nonce TEXT NOT NULL,
-    code_challenge TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    consumed_at INTEGER
-);
+    def keys(self) -> tuple[str, ...]:
+        return self._names
 
-CREATE TABLE IF NOT EXISTS sessions (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id),
-    csrf_token TEXT NOT NULL,
-    permission_version INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    revoked_at INTEGER,
-    last_seen_at INTEGER NOT NULL
-);
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._values)
 
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id TEXT PRIMARY KEY,
-    actor_user_id TEXT,
-    actor_role TEXT,
-    action TEXT NOT NULL,
-    resource TEXT NOT NULL,
-    decision TEXT NOT NULL CHECK (decision IN ('allow', 'deny')),
-    reason TEXT NOT NULL,
-    metadata_json TEXT NOT NULL DEFAULT '{}',
-    created_at INTEGER NOT NULL
-);
+    def __len__(self) -> int:
+        return len(self._values)
 
-CREATE TABLE IF NOT EXISTS desktop_releases (
-    id TEXT PRIMARY KEY,
-    os TEXT NOT NULL,
-    arch TEXT NOT NULL,
-    channel TEXT NOT NULL CHECK (channel IN ('stable', 'beta', 'internal')),
-    version TEXT NOT NULL,
-    minimum_supported_version TEXT NOT NULL,
-    update_policy TEXT NOT NULL CHECK (update_policy IN ('optional', 'recommended', 'required')),
-    status TEXT NOT NULL CHECK (status IN ('draft', 'published', 'revoked')),
-    release_notes TEXT NOT NULL,
-    download_url TEXT NOT NULL,
-    published_at TEXT,
-    revoked_at TEXT,
-    created_at INTEGER NOT NULL,
-    UNIQUE (os, arch, channel, version)
-);
-"""
+
+def _row_factory(cursor: psycopg.Cursor[Any]) -> Any:
+    names = tuple(c.name for c in cursor.description or ())
+    return lambda values: Record(names, tuple(values))
+
+
+class _TimedCursor(psycopg.Cursor[Any]):
+    """Only emit the SQL verb. SQL text and parameters can contain personal data."""
+
+    def execute(self, query: Any, params: Any = None, **kwargs: Any) -> _TimedCursor:
+        started = time.monotonic()
+        try:
+            super().execute(query, params, **kwargs)
+            return self
+        finally:
+            elapsed = time.monotonic() - started
+            if elapsed >= 0.5:
+                verb = query.lstrip().partition(" ")[0].upper() if isinstance(query, str) else ""
+                if verb not in {"SELECT", "INSERT", "UPDATE", "DELETE", "WITH"}:
+                    verb = "OTHER"
+                logger.warning("database.slow_query verb=%s duration_ms=%d", verb, elapsed * 1000)
+
+
+def _configure(conn: psycopg.Connection[Any]) -> None:
+    conn.execute("SET TIME ZONE 'UTC'")
+    conn.execute("SET lock_timeout = '5s'")
+    conn.execute("SET statement_timeout = '30s'")
+    conn.execute("SET idle_in_transaction_session_timeout = '60s'")
+    conn.commit()
+
+
+def retry_transaction[**P, R](action: Callable[P, R]) -> Callable[P, R]:
+    """Retry a complete, database-only unit. Never wrap file I/O or provider dispatch."""
+    from functools import wraps
+
+    @wraps(action)
+    def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
+        for attempt in range(3):
+            try:
+                return action(*args, **kwargs)
+            except (psycopg.errors.SerializationFailure, psycopg.errors.DeadlockDetected):
+                if attempt == 2:
+                    raise
+                logger.warning("database.retry operation=%s retry=%d", action.__name__, attempt + 1)
+                time.sleep(0.025 * (2**attempt))
+        raise AssertionError("Unreachable retry state")
+
+    return wrapped
 
 
 class LexoraDatabase:
-    """Thread-safe SQLite store for sessions, RBAC, audit logs, and release fixtures."""
+    """One bounded pool per process. A context commits once or rolls back on failure."""
 
-    def __init__(self, db_path: Path) -> None:
-        self.db_path = db_path
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
-        self._init_schema()
+    def __init__(self, database_url: str) -> None:
+        if not isinstance(database_url, str) or not database_url.strip():
+            raise RuntimeError("LEXORA_DATABASE_URL is required for PostgreSQL.")
+        try:
+            psycopg.conninfo.conninfo_to_dict(database_url)
+        except psycopg.Error:
+            raise RuntimeError("Malformed LEXORA_DATABASE_URL for PostgreSQL.") from None
+        self.database_url = database_url
+        self._pid = os.getpid()
+        self.pool = ConnectionPool(
+            database_url,
+            min_size=0,
+            max_size=8,
+            timeout=5,
+            open=False,
+            kwargs={"connect_timeout": 4, "row_factory": _row_factory, "cursor_factory": _TimedCursor},
+            configure=_configure,
+            check=ConnectionPool.check_connection,
+        )
+        try:
+            self.pool.open()
+            with self.connect() as conn:
+                check_schema(conn)
+        except Exception:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        self.pool.close()
 
     @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            conn = sqlite3.connect(str(self.db_path), timeout=15.0)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA busy_timeout = 15000")
-            conn.execute("PRAGMA foreign_keys = ON")
+    def connect(self) -> Iterator[psycopg.Connection[Any]]:
+        if self._pid != os.getpid():
+            raise RuntimeError("Open a new PostgreSQL pool in each process.")
+        started = time.monotonic()
+        with self.pool.connection() as conn:
+            acquired = time.monotonic()
             try:
-                yield conn
-                conn.commit()
-            except Exception:
-                conn.rollback()
+                with conn.transaction():
+                    yield conn
+            except psycopg.errors.LockNotAvailable:
+                logger.warning("database.lock_timeout")
                 raise
             finally:
-                conn.close()
+                elapsed = time.monotonic() - acquired
+                if elapsed >= 1 or acquired - started >= 0.1:
+                    logger.warning(
+                        "database.pool_wait_ms=%d checkout_ms=%d", 1000 * (acquired - started), 1000 * elapsed
+                    )
 
-    @contextmanager
-    def begin_immediate(self) -> Iterator[sqlite3.Connection]:
-        """Serialize read/check/write decisions across API and worker processes."""
-        with self.connect() as conn:
-            conn.execute('BEGIN IMMEDIATE')
-            yield conn
-
-    def _init_schema(self) -> None:
-        with self.connect() as conn:
-            conn.execute("PRAGMA journal_mode = WAL")
-            conn.executescript(SCHEMA_SQL)
-            from lexora_web.library.schema import migrate
-            migrate(conn)
-            from lexora_web.ingestion.schema import migrate as migrate_ingestion
-            migrate_ingestion(conn)
-            from lexora_web.ai.schema import migrate as migrate_ai
-            migrate_ai(conn)
-            from lexora_web.translation.schema import migrate as migrate_translation
-            migrate_translation(conn)
-            from lexora_web.admin_ops.schema import migrate as migrate_admin_ops
-            migrate_admin_ops(conn)
+    transaction = connect
 
     def seed_dev_fixtures(self, issuer: str = DEV_ISSUER) -> None:
         """Seed deterministic P0 dev/test identities, staff grants, and desktop releases."""
         now = int(time.time())
+        if os.environ.get("LEXORA_ENV", "development").strip().lower() not in {"development", "test"}:
+            raise RuntimeError("Dev fixtures are prohibited outside dev/test.")
         future = now + 7 * 24 * 3600
         past = now - 3600
 
@@ -352,40 +354,46 @@ class LexoraDatabase:
         ]
 
         with self.connect() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 702)")
+            if conn.execute("SELECT 1 FROM sqlite_imports LIMIT 1").fetchone():
+                raise RuntimeError("Refusing to seed imported data.")
             for row in users:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO users
+                    INSERT INTO users
                         (id, issuer, subject, email, display_name, role, status, plan_code,
                          permission_version, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING
                     """,
                     (*row, now, now),
                 )
             for grant in grants:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO staff_grants
+                    INSERT INTO staff_grants
                         (id, user_id, scope, ticket_ids_json, expires_at, revoked_at,
                          granted_by, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'usr_an_admin', ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'usr_an_admin', %s)
+                    ON CONFLICT (id) DO NOTHING
                     """,
                     (*grant, now),
                 )
             for rel in releases:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO desktop_releases
+                    INSERT INTO desktop_releases
                         (id, os, arch, channel, version, minimum_supported_version,
                          update_policy, status, release_notes, download_url,
                          published_at, revoked_at, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING
                     """,
                     (*rel, now),
                 )
 
     @staticmethod
-    def _row_to_user(row: sqlite3.Row) -> UserRecord:
+    def _row_to_user(row: Record) -> UserRecord:
         return UserRecord(
             id=row["id"],
             issuer=row["issuer"],
@@ -400,24 +408,20 @@ class LexoraDatabase:
 
     def get_user_by_id(self, user_id: str) -> UserRecord | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            row = conn.execute("SELECT * FROM users WHERE id = %s", (user_id,)).fetchone()
             return self._row_to_user(row) if row else None
 
     def get_user_by_email(self, email: str) -> UserRecord | None:
         with self.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE lower(email) = lower(?)", (email,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM users WHERE lower(email) = lower(%s)", (email,)).fetchone()
             return self._row_to_user(row) if row else None
 
-    def get_or_create_oidc_user(
-        self, issuer: str, subject: str, email: str, display_name: str
-    ) -> UserRecord:
+    def get_or_create_oidc_user(self, issuer: str, subject: str, email: str, display_name: str) -> UserRecord:
         """Map verified OIDC (issuer, subject) to user. New external accounts default to 'user'."""
         now = int(time.time())
         with self.connect() as conn:
             row = conn.execute(
-                "SELECT * FROM users WHERE issuer = ? AND subject = ?",
+                "SELECT * FROM users WHERE issuer = %s AND subject = %s",
                 (issuer, subject),
             ).fetchone()
             if row:
@@ -428,11 +432,14 @@ class LexoraDatabase:
                 INSERT INTO users
                     (id, issuer, subject, email, display_name, role, status, plan_code,
                      permission_version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, 'user', 'active', 'free', 1, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, 'user', 'active', 'free', 1, %s, %s)
+                ON CONFLICT (issuer, subject) DO NOTHING
                 """,
                 (user_id, issuer, subject, email, display_name or email, now, now),
             )
-            created = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            created = conn.execute(
+                "SELECT * FROM users WHERE issuer = %s AND subject = %s", (issuer, subject)
+            ).fetchone()
             assert created is not None
             return self._row_to_user(created)
 
@@ -445,7 +452,7 @@ class LexoraDatabase:
         query = "SELECT * FROM staff_grants"
         params: tuple[Any, ...] = ()
         if user_id is not None:
-            query += " WHERE user_id = ?"
+            query += " WHERE user_id = %s"
             params = (user_id,)
         query += " ORDER BY created_at DESC, id ASC"
         with self.connect() as conn:
@@ -465,24 +472,17 @@ class LexoraDatabase:
 
     def get_active_staff_grants(self, user_id: str, now: int | None = None) -> list[StaffGrantRecord]:
         ts = int(time.time()) if now is None else now
-        return [
-            g
-            for g in self.list_staff_grants(user_id)
-            if g.revoked_at is None and g.expires_at > ts
-        ]
+        return [g for g in self.list_staff_grants(user_id) if g.revoked_at is None and g.expires_at > ts]
 
     def revoke_staff_grant(self, grant_id: str) -> StaffGrantRecord | None:
         now = int(time.time())
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM staff_grants WHERE id = ?", (grant_id,)).fetchone()
-            if not row:
-                return None
-            conn.execute(
-                "UPDATE staff_grants SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
+            updated = conn.execute(
+                "UPDATE staff_grants SET revoked_at = COALESCE(revoked_at, %s) WHERE id = %s RETURNING *",
                 (now, grant_id),
-            )
-            updated = conn.execute("SELECT * FROM staff_grants WHERE id = ?", (grant_id,)).fetchone()
-            assert updated is not None
+            ).fetchone()
+            if not updated:
+                return None
             return StaffGrantRecord(
                 id=updated["id"],
                 user_id=updated["user_id"],
@@ -501,29 +501,25 @@ class LexoraDatabase:
             conn.execute(
                 """
                 INSERT INTO auth_transactions (state, nonce, code_verifier, redirect_to, expires_at)
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 (state, nonce, code_verifier, redirect_to, expires_at),
             )
 
     def get_auth_transaction(self, state: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM auth_transactions WHERE state = ?", (state,)).fetchone()
+            row = conn.execute("SELECT * FROM auth_transactions WHERE state = %s", (state,)).fetchone()
             return dict(row) if row else None
 
     def consume_auth_transaction(self, state: str) -> dict[str, Any] | None:
         now = int(time.time())
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM auth_transactions WHERE state = ?", (state,)).fetchone()
-            if not row or row["consumed_at"] is not None or int(row["expires_at"]) <= now:
-                return None
-            cur = conn.execute(
-                "UPDATE auth_transactions SET consumed_at = ? WHERE state = ? AND consumed_at IS NULL",
-                (now, state),
-            )
-            if cur.rowcount != 1:
-                return None
-            return dict(row)
+            row = conn.execute(
+                """UPDATE auth_transactions SET consumed_at = %s
+                   WHERE state = %s AND consumed_at IS NULL AND expires_at > %s RETURNING *""",
+                (now, state, now),
+            ).fetchone()
+            return dict(row) if row else None
 
     def create_dev_idp_code(
         self,
@@ -539,7 +535,7 @@ class LexoraDatabase:
             conn.execute(
                 """
                 INSERT INTO dev_idp_codes (code, user_id, state, nonce, code_challenge, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 """,
                 (code, user_id, state, nonce, code_challenge, expires_at),
             )
@@ -547,16 +543,12 @@ class LexoraDatabase:
     def consume_dev_idp_code(self, code: str) -> dict[str, Any] | None:
         now = int(time.time())
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM dev_idp_codes WHERE code = ?", (code,)).fetchone()
-            if not row or row["consumed_at"] is not None or int(row["expires_at"]) <= now:
-                return None
-            cur = conn.execute(
-                "UPDATE dev_idp_codes SET consumed_at = ? WHERE code = ? AND consumed_at IS NULL",
-                (now, code),
-            )
-            if cur.rowcount != 1:
-                return None
-            return dict(row)
+            row = conn.execute(
+                """UPDATE dev_idp_codes SET consumed_at = %s
+                   WHERE code = %s AND consumed_at IS NULL AND expires_at > %s RETURNING *""",
+                (now, code, now),
+            ).fetchone()
+            return dict(row) if row else None
 
     def create_session(
         self,
@@ -572,7 +564,7 @@ class LexoraDatabase:
                 """
                 INSERT INTO sessions
                     (id, user_id, csrf_token, permission_version, created_at, expires_at, last_seen_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (session_id, user.id, csrf_token, user.permission_version, now, expires_at, now),
             )
@@ -589,7 +581,7 @@ class LexoraDatabase:
 
     def get_session(self, session_id: str) -> SessionRecord | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            row = conn.execute("SELECT * FROM sessions WHERE id = %s", (session_id,)).fetchone()
             if not row:
                 return None
             return SessionRecord(
@@ -606,20 +598,20 @@ class LexoraDatabase:
     def touch_session(self, session_id: str) -> None:
         now = int(time.time())
         with self.connect() as conn:
-            conn.execute("UPDATE sessions SET last_seen_at = ? WHERE id = ?", (now, session_id))
+            conn.execute("UPDATE sessions SET last_seen_at = %s WHERE id = %s", (now, session_id))
 
     def revoke_session(self, session_id: str) -> bool:
         now = int(time.time())
         with self.connect() as conn:
             cur = conn.execute(
-                "UPDATE sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
+                "UPDATE sessions SET revoked_at = COALESCE(revoked_at, %s) WHERE id = %s",
                 (now, session_id),
             )
             return cur.rowcount > 0
 
     def expire_session_for_test(self, session_id: str, expires_at: int) -> None:
         with self.connect() as conn:
-            conn.execute("UPDATE sessions SET expires_at = ? WHERE id = ?", (expires_at, session_id))
+            conn.execute("UPDATE sessions SET expires_at = %s WHERE id = %s", (expires_at, session_id))
 
     def log_audit(
         self,
@@ -641,7 +633,7 @@ class LexoraDatabase:
                 INSERT INTO audit_logs
                     (id, actor_user_id, actor_role, action, resource, decision, reason,
                      metadata_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (event_id, actor_user_id, actor_role, action, resource, decision, reason, safe_meta, now),
             )
@@ -650,7 +642,7 @@ class LexoraDatabase:
     def list_audit_logs(self, limit: int = 50) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM audit_logs ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                "SELECT * FROM audit_logs ORDER BY created_at DESC, created_seq DESC LIMIT %s",
                 (limit,),
             ).fetchall()
             return [
@@ -679,16 +671,16 @@ class LexoraDatabase:
         clauses: list[str] = []
         params: list[Any] = []
         if os_name is not None:
-            clauses.append("lower(os) = lower(?)")
+            clauses.append("lower(os) = lower(%s)")
             params.append(os_name)
         if arch is not None:
-            clauses.append("lower(arch) = lower(?)")
+            clauses.append("lower(arch) = lower(%s)")
             params.append(arch)
         if channel is not None:
-            clauses.append("lower(channel) = lower(?)")
+            clauses.append("lower(channel) = lower(%s)")
             params.append(channel)
         if status is not None:
-            clauses.append("lower(status) = lower(?)")
+            clauses.append("lower(status) = lower(%s)")
             params.append(status)
 
         sql = "SELECT * FROM desktop_releases"
@@ -724,7 +716,7 @@ class LexoraDatabase:
                     (id, os, arch, channel, version, minimum_supported_version,
                      update_policy, status, release_notes, download_url,
                      published_at, revoked_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(os, arch, channel, version) DO UPDATE SET
                     minimum_supported_version = excluded.minimum_supported_version,
                     update_policy = excluded.update_policy,

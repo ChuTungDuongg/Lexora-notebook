@@ -1,8 +1,9 @@
 """Ledger state-machine, migration, concurrency and accounting regression tests."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from threading import Barrier
 from datetime import datetime, timezone
-import sqlite3
+import psycopg
 import uuid
 
 import pytest
@@ -11,13 +12,10 @@ from pydantic import ValidationError
 from lexora_web.ai.adapter import TokenLedgerAllowanceAdapter
 from lexora_web.ai.policy import build_quota_summary_vi, next_billing_period_reset_ts, plan_spec
 from lexora_web.ai.repository import LedgerError, TokenLedgerRepository
-from lexora_web.ai.schema import migrate
 from lexora_web.ai.schemas import (AiOperationResponse, CreateAiOperationRequest, LedgerReconcileResponse,
                                    QuotaSummaryResponse, UsageHistoryResponse)
 from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase, SCHEMA_SQL
-from lexora_web.ingestion.schema import SCHEMA_SQL as DAY04
-from lexora_web.library.schema import SCHEMA_SQL as DAY03
+from lexora_web.database import LexoraDatabase
 
 NOW = int(datetime(2026, 12, 19, tzinfo=timezone.utc).timestamp())
 NEXT = int(datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp())
@@ -26,8 +24,8 @@ PERIOD = '2026-12'
 
 @pytest.fixture
 def ledger(tmp_path):
-    settings = replace(WebSettings.from_env(), env='test', db_path=tmp_path / 'ledger.db')
-    db = LexoraDatabase(settings.db_path)
+    settings = replace(WebSettings.from_env(), env='test', )
+    db = LexoraDatabase(settings.database_url)
     db.seed_dev_fixtures()
     return TokenLedgerRepository(db, settings), db.get_user_by_id('usr_minh')
 
@@ -55,18 +53,19 @@ def invariant(repo, user, period=PERIOD):
 
 @pytest.mark.parametrize('upgrade', [False, True])
 def test_migration_preserves_day04(tmp_path, upgrade):
-    path = tmp_path / 'old.db'
+    from lexora_web.migrations import migrate
+    path = WebSettings.from_env().database_url
     if upgrade:
-        with sqlite3.connect(path) as conn:
-            conn.executescript(SCHEMA_SQL + DAY03 + DAY04)
+        with psycopg.connect(path) as conn:
             conn.execute("INSERT INTO users VALUES('legacy','i','s','e','name','user','active','free',1,1,1)")
             conn.execute("INSERT INTO upload_usage VALUES('u','legacy','2026-12','op','v','committed',1)")
+    migrate(path)
+    migrate(path)
     db = LexoraDatabase(path)
     LexoraDatabase(path)
-    with db.begin_immediate() as conn:
-        migrate(conn)
-        assert conn.in_transaction
-        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    with db.transaction() as conn:
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
+        names = {r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()")}
         assert {'ai_operations', 'ai_attempts', 'ai_usage_events', 'token_buckets', 'token_ledger_entries',
                 'free_translation_subsidies', 'user_plan_states', 'subsidy_budget_caps'} <= names
         if upgrade:
@@ -278,16 +277,16 @@ def test_inactive_plan_and_adapter(ledger, status, expires):
 def test_adapter_and_upload_admission_share_transaction(ledger):
     repo, user = ledger
     adapter = TokenLedgerAllowanceAdapter(repo.db, repo.settings)
-    with repo.db.begin_immediate() as conn:
+    with repo.db.transaction() as conn:
         assert adapter.has_available_tokens(user.id, 'free', conn=conn, now=NOW) == (True, False)
         repo.check_free_upload_and_subsidy_admission_in_tx(conn, user, PERIOD, NOW)
-        conn.execute("INSERT INTO upload_usage VALUES('u',?,'2026-12','o','v','committed',1)", (user.id,))
+        conn.execute("INSERT INTO upload_usage VALUES('u',%s,'2026-12','o','v','committed',1)", (user.id,))
         assert repo.get_quota_summary(user, NOW, conn=conn)['upload_usage']['used_uploads'] == 1
     repo.set_bucket_grant_for_test(user.id, PERIOD, 'total', 10)
-    other_repo = TokenLedgerRepository(LexoraDatabase(repo.db.db_path), repo.settings)
+    other_repo = TokenLedgerRepository(LexoraDatabase(repo.db.database_url), repo.settings)
     assert other_repo.get_quota_summary(user, NOW)['available_tokens'] == 10
     op, _ = reserve(repo, user, estimated_tokens=10)
-    with repo.db.begin_immediate() as conn:
+    with repo.db.transaction() as conn:
         assert adapter.has_available_tokens(user.id, 'free', conn=conn, now=NOW) == (False, False)
         with pytest.raises(LedgerError):
             repo.check_free_upload_and_subsidy_admission_in_tx(conn, user, PERIOD, NOW)
@@ -296,15 +295,17 @@ def test_adapter_and_upload_admission_share_transaction(ledger):
 
 def test_concurrent_reservation_and_single_dispatch(ledger):
     repo, user = ledger
+    barrier = Barrier(2, timeout=10)
     def run(_):
-        other = TokenLedgerRepository(LexoraDatabase(repo.db.db_path), repo.settings)
+        other = TokenLedgerRepository(LexoraDatabase(repo.db.database_url), repo.settings)
+        barrier.wait()
         return reserve(other, user, idempotency_key='same')
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(run, range(2)))
     assert sorted(reused for _, reused in results) == [False, True]
     op = results[0][0]
     def dispatch(_):
-        other = TokenLedgerRepository(LexoraDatabase(repo.db.db_path), repo.settings)
+        other = TokenLedgerRepository(LexoraDatabase(repo.db.database_url), repo.settings)
         try:
             return other.mark_dispatched(user.id, op['id'])['status']
         except LedgerError as exc:
@@ -338,7 +339,7 @@ def test_vietnamese_no_subsidy_and_transaction_guard(ledger):
     repo, user = ledger
     assert build_quota_summary_vi(200_000, 1_000, 0, 199_000) == (
         'Đã dùng 1.000/200.000 token. Còn 199.000 token trong kỳ này.')
-    with repo.db.connect() as conn:
+    with psycopg.connect(repo.settings.database_url, autocommit=True) as conn:
         with pytest.raises(RuntimeError):
             repo.ensure_user_buckets_in_tx(conn, user, PERIOD, NOW)
 
@@ -346,7 +347,7 @@ def test_vietnamese_no_subsidy_and_transaction_guard(ledger):
 def test_concurrent_distinct_keys_cannot_overspend(ledger):
     repo, user = ledger
     def run(_):
-        other = TokenLedgerRepository(LexoraDatabase(repo.db.db_path), repo.settings)
+        other = TokenLedgerRepository(LexoraDatabase(repo.db.database_url), repo.settings)
         try:
             return reserve(other, user, estimated_tokens=150_000)[0]['status']
         except LedgerError as exc:
@@ -377,8 +378,8 @@ def test_reconciliation_detects_corruption(ledger):
     repo, user = ledger
     op, _ = reserve(repo, user)
     settle(repo, user, op, 70)
-    with repo.db.begin_immediate() as conn:
-        conn.execute("UPDATE token_buckets SET settled_tokens=71 WHERE user_id=? AND bucket='total'", (user.id,))
+    with repo.db.transaction() as conn:
+        conn.execute("UPDATE token_buckets SET settled_tokens=71 WHERE user_id=%s AND bucket='total'", (user.id,))
     with pytest.raises(AssertionError):
         repo.verify_ledger_invariants(user.id, PERIOD)
 
@@ -400,7 +401,7 @@ def test_router_auth_csrf_and_gateway_delegation(ledger, monkeypatch, tmp_path):
     from lexora_web.security import SESSION_COOKIE_NAME
     repo, user = ledger
     monkeypatch.setenv('LEXORA_PRIVATE_STORAGE_DIR', str(tmp_path / 'storage'))
-    app = create_web_app(replace(repo.settings, cookie_secure=False))
+    app = create_web_app(replace(repo.settings, cookie_secure=False), seed_dev_data=True)
     app.include_router(ai_router)
     calls = []
     class Gateway:
@@ -428,5 +429,37 @@ def test_router_auth_csrf_and_gateway_delegation(ledger, monkeypatch, tmp_path):
         app.state.db.create_session('staffsid', staff, 'csrf', 3600)
         client.cookies.set(SESSION_COOKIE_NAME, 'staffsid')
         assert client.get('/api/ai/operations/missing').status_code == 403
-    with app.state.db.connect() as conn:
+    with repo.db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action='ai.authorize' AND decision='deny'").fetchone()[0] >= 2
+
+@pytest.mark.parametrize("kind", ["subsidy", "pro"])
+def test_competing_budget_reservations(ledger, kind):
+    repo, first = ledger
+    second = repo.db.get_user_by_id("usr_linh") if kind == "subsidy" else first
+    if kind == "subsidy":
+        repo.set_subsidy_cap(PERIOD, 50_000)
+        repo.set_plan_state(second.id, "free")
+        options = {"operation_type": "translate", "estimated_tokens": 240_000}
+    else:
+        repo.set_plan_state(first.id, "pro")
+        options = {"model_id": "lexora_ai_pro", "estimated_tokens": 80_000}
+    barrier = Barrier(2, timeout=10)
+
+    def compete(owner):
+        other = TokenLedgerRepository(LexoraDatabase(repo.db.database_url), repo.settings)
+        barrier.wait()
+        try:
+            return reserve(other, owner, **options)[0]["status"]
+        except LedgerError as exc:
+            return exc.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = sorted(pool.map(compete, (first, second)))
+    assert results == ["SUBSIDY_CAP_REACHED" if kind == "subsidy" else "MODEL_QUOTA_EXCEEDED", "held"]
+    with repo.db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM ai_operations").fetchone()[0] == 1
+        if kind == "subsidy":
+            assert conn.execute("SELECT sum(reserved_cap_tokens) FROM free_translation_subsidies").fetchone()[0] == 40000
+        else:
+            for bucket in ("total", "pro"):
+                assert invariant(repo, first)[bucket]["held_tokens"] == 80000

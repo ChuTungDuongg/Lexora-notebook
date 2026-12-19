@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: lexora
+      POSTGRES_PASSWORD: ${LEXORA_PG_PASSWORD:?Set LEXORA_PG_PASSWORD}
+      POSTGRES_DB: lexora_dev
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+    ports:
+      - "127.0.0.1:${LEXORA_PG_PORT:-15437}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lexora -d lexora_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+volumes:
+  pgdata:

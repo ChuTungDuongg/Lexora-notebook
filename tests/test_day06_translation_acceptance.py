@@ -1,4 +1,4 @@
-"""Independent Day 06 acceptance: real PDF extraction/SQLite/HTTP; explicit mock transport.
+"""Independent Day 06 acceptance: real PDF extraction/PostgreSQL/HTTP; explicit mock transport.
 
 No paid provider is called. Controlled usage and output are fixture measurements,
 and the job remains labelled simulated throughout these tests.
@@ -55,8 +55,8 @@ def login(client):
 def w(tmp_path, monkeypatch):
     monkeypatch.setenv('LEXORA_PRIVATE_STORAGE_DIR', str(tmp_path / 'private'))
     settings = replace(WebSettings.from_env(), env='test', auth_mode='dev_idp', cookie_secure=False,
-                       db_path=tmp_path / 'acceptance.sqlite3', session_secret='acceptance-only', ai_provider_mode='mock')
-    app = create_web_app(settings)
+                        session_secret='acceptance-only', ai_provider_mode='mock')
+    app = create_web_app(settings, seed_dev_data=True)
     with TestClient(app) as client:
         yield SimpleNamespace(app=app, db=app.state.db, settings=settings, client=client, csrf=login(client),
                               repo=TokenLedgerRepository(app.state.db, settings))
@@ -110,7 +110,7 @@ class FixtureProvider:
 
 def worker(w, provider):
     # New database/repository objects prove work does not rely on request RAM callbacks.
-    db = LexoraDatabase(w.settings.db_path)
+    db = LexoraDatabase(w.settings.database_url)
     return TranslationWorker(db, w.settings, AiGatewayService(db, w.settings), provider=provider)
 
 
@@ -118,7 +118,7 @@ def test_auto_intent_survives_closed_client_and_batch_restart_without_duplicate_
     response = upload(w, auto=True)
     assert response.status_code == 202, response.text
     version = response.json()['version_id']
-    intent = sql(w, 'SELECT * FROM translation_jobs WHERE document_version_id=?', (version,))[0]
+    intent = sql(w, 'SELECT * FROM translation_jobs WHERE document_version_id=%s', (version,))[0]
     assert intent['status'] == 'waiting_ingestion'
     assert sql(w, 'SELECT COUNT(*) n FROM ai_operations')[0]['n'] == 1
     assert sql(w, 'SELECT COUNT(*) n FROM ai_attempts')[0]['n'] == 0
@@ -207,7 +207,7 @@ def test_last_balance_admission_serialized_across_two_tabs(w):
     estimate = w.client.get(f'/api/document-versions/{versions[0]}/translation-estimate').json()['estimated_tokens']
     period = datetime.now(UTC).strftime('%Y-%m')
     world.repo.set_bucket_grant_for_test('usr_minh', period, 'total', estimate)
-    with TestClient(w.app) as second:
+    with TestClient(create_web_app(w.settings)) as second:
         second_csrf = login(second)
         barrier = Barrier(2, timeout=10)
         def action(index):
@@ -228,7 +228,7 @@ def test_page_and_selection_scopes_preserve_duplicate_text_ids_and_bbox(w):
     response = upload(w)
     ingest(w)
     version = response.json()['version_id']
-    source = sql(w, 'SELECT id,page_number,text,normalized_bbox_json FROM document_blocks WHERE document_version_id=? '
+    source = sql(w, 'SELECT id,page_number,text,normalized_bbox_json FROM document_blocks WHERE document_version_id=%s '
                  'ORDER BY page_number,block_index', (version,))
     repeats = [block for block in source if block['text'].strip() == 'Do not exceed 20 mg.']
     assert len(repeats) == 3 and len({block['id'] for block in repeats}) == 3
@@ -245,7 +245,8 @@ def test_page_and_selection_scopes_preserve_duplicate_text_ids_and_bbox(w):
     assert {block['page_number'] for block in merged['blocks']} == {1, 2}
     block = next(block for block in merged['blocks'] if block['block_id'] == first_id)
     assert block['bbox'] == json.loads(repeats[0]['normalized_bbox_json'])
-    assert provider.calls[-1][1] == [first_id]
+    assert provider.calls[-1][1] == [item['source_sentence_id'] for item in block['sentences']]
+    assert all(item['block_id'] == first_id for item in block['sentences'])
     assert len(provider.calls) == 2
     invalid = create(w, version, scope='selection', block_ids=['other-version-block'])
     assert invalid.status_code == 403 and invalid.json()['detail']['code'] == 'BLOCK_ACCESS_DENIED'
@@ -322,7 +323,7 @@ def test_access_revoked_between_batches_blocks_further_send_and_read(w):
     ingest(w)
     provider = FixtureProvider()
     worker(w, provider).process_one_job(max_batches=1)
-    with w.db.begin_immediate() as conn:
+    with w.db.transaction() as conn:
         conn.execute("UPDATE users SET status='suspended' WHERE id='usr_minh'")
     stopped = worker(w, provider).process_one_job()
     assert stopped['status'] == 'failed' and stopped['error_code'] == 'ACCESS_REVOKED'
@@ -342,8 +343,8 @@ def test_partial_then_full_translates_only_missing_blocks_and_preserves_correcti
     worker(w, provider).process_one_job()
     old = read(w, version)['blocks']
     correction = 'User correction: Không vượt quá 20 mg.'
-    with w.db.begin_immediate() as conn:
-        conn.execute('UPDATE translated_blocks SET target_text=?,edited_at=123 WHERE block_id=?',
+    with w.db.transaction() as conn:
+        conn.execute('UPDATE translated_blocks SET target_text=%s,edited_at=123 WHERE block_id=%s',
                      (correction, old[0]['block_id']))
     full = create(w, version)
     assert full.status_code == 202, full.text
@@ -388,7 +389,7 @@ def test_luna_missing_credential_and_budget_fail_before_dispatch(w, monkeypatch)
     settings = replace(w.settings, ai_provider_mode='luna', ai_luna_model_id='fixture-luna',
                        ai_luna_model_verified=True, ai_online_budget_tokens=100_000)
     monkeypatch.delenv('LEXORA_SERVER_LUNA_API_KEY', raising=False)
-    app = create_web_app(settings)
+    app = create_web_app(settings, seed_dev_data=True)
     with TestClient(app) as client:
         csrf = login(client)
         preflight = client.get(f'/api/document-versions/{version}/translation-estimate').json()
@@ -429,7 +430,7 @@ def test_disabling_server_key_between_batches_blocks_new_transport_but_preserves
     monkeypatch.setenv('LEXORA_SERVER_LUNA_API_KEY', 'FAKE-TRANSPORT-ONLY-NOT-A-CREDENTIAL')
     settings = replace(w.settings, ai_provider_mode='luna', ai_luna_model_id='fixture-luna',
                        ai_luna_model_verified=True, ai_online_budget_tokens=100_000)
-    app = create_web_app(settings)
+    app = create_web_app(settings, seed_dev_data=True)
     calls = []
     def transport(key, body, batch_id):
         request = json.loads(body)
@@ -444,7 +445,7 @@ def test_disabling_server_key_between_batches_blocks_new_transport_but_preserves
     with TestClient(app) as client:
         csrf = login(client)
         accepted = client.post(f'/api/document-versions/{version}/translation',
-            headers={'X-CSRF-Token': csrf, 'Idempotency-Key': 'real-adapter-fixture'}, json={'confirmed': True})
+            headers={'X-CSRF-Token': csrf, 'Idempotency-Key': 'real-adapter-fixture'}, json={'confirmed': True, 'estimate_id': client.get(f'/api/document-versions/{version}/translation-estimate').json()['estimate_id']})
         assert accepted.status_code == 202, accepted.text
         engine = TranslationWorker(w.db, settings, app.state.ai_gateway, provider=adapter)
         first = engine.process_one_job(max_batches=1)

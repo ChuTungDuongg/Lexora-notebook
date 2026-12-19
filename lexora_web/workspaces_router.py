@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 import re
 import time
 from dataclasses import asdict
@@ -10,11 +9,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lexora_web.database import LexoraDatabase, StaffGrantRecord, UserRecord
 from lexora_web.ai.repository import TokenLedgerRepository
-from lexora_web.releases_service import lookup_latest_release
+from lexora_web.database import LexoraDatabase, StaffGrantRecord, UserRecord
 from lexora_web.library.repository import LibraryRepository
 from lexora_web.library.service import telemetry
+from lexora_web.releases_service import lookup_latest_release
 from lexora_web.security import (
     AuthCtxDep,
     AuthenticatedContext,
@@ -238,15 +237,6 @@ def revoke_grant(
 def _list_model_mappings(db: Any) -> list[dict[str, Any]]:
     overrides: dict[str, dict[str, Any]] = {}
     with db.connect() as conn:
-        conn.execute(
-            """CREATE TABLE IF NOT EXISTS admin_model_mappings (
-                name TEXT PRIMARY KEY,
-                model TEXT NOT NULL,
-                provider TEXT NOT NULL DEFAULT 'OpenAI',
-                updated_at INTEGER NOT NULL,
-                updated_by TEXT
-            )"""
-        )
         for row in conn.execute(
             "SELECT name, model, provider, updated_at, updated_by FROM admin_model_mappings"
         ).fetchall():
@@ -300,7 +290,7 @@ def update_model_mapping(
     with db.connect() as conn:
         conn.execute(
             """INSERT INTO admin_model_mappings (name, model, provider, updated_at, updated_by)
-               VALUES (?, ?, ?, ?, ?)
+               VALUES (%s, %s, %s, %s, %s)
                ON CONFLICT(name) DO UPDATE SET
                  model = excluded.model,
                  provider = excluded.provider,
@@ -308,7 +298,6 @@ def update_model_mapping(
                  updated_by = excluded.updated_by""",
             (name, model, provider[:40], now, ctx.user.id),
         )
-        conn.commit()
     after_list = _list_model_mappings(db)
     after = next((m for m in after_list if m["name"] == name), None)
     audit(

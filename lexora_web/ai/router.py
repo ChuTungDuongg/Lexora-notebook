@@ -2,7 +2,9 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+
 from lexora_web.security import AuthCtxDep, DbDep, SettingsDep, verify_csrf
+
 from .repository import LedgerError, TokenLedgerRepository
 from .schemas import CreateAiOperationRequest, QuotaSummaryResponse, UsageHistoryResponse
 

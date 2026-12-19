@@ -20,12 +20,12 @@ from lexora_web.workspaces_router import workspaces_router
 
 @pytest.fixture
 def settings(tmp_path):
-    return replace(WebSettings.from_env(), db_path=tmp_path / "test.sqlite3")
+    return WebSettings.from_env()
 
 
 @pytest.fixture
 def db(settings):
-    repository = LexoraDatabase(settings.db_path)
+    repository = LexoraDatabase(settings.database_url)
     repository.seed_dev_fixtures()
     return repository
 

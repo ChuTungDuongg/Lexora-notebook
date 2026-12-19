@@ -19,7 +19,7 @@ def environment(app):
         "PYTHONUTF8": "1",
         "LEXORA_ENV": "test",
         "LEXORA_AI_PROVIDER_MODE": "mock",
-        "LEXORA_DB_PATH": str(app.state.settings.db_path),
+        "LEXORA_DATABASE_URL": str(app.state.settings.database_url),
     }
 
 
@@ -61,13 +61,13 @@ from lexora_web.translation.worker import TranslationWorker
 class CrashAfterJournal:
  def translate(self,*args): os._exit(71)
 s=WebSettings.from_env()
-TranslationWorker(LexoraDatabase(s.db_path),s,provider=CrashAfterJournal()).process_one_job()
+TranslationWorker(LexoraDatabase(s.database_url),s,provider=CrashAfterJournal()).process_one_job()
 """
     result = subprocess.run(
         [sys.executable, "-c", code], env=environment(app), capture_output=True, timeout=40
     )
     assert result.returncode == 71
-    with app.state.db.begin_immediate() as conn:
+    with app.state.db.transaction() as conn:
         conn.execute("UPDATE translation_jobs SET lease_expires_at=0")
     assert worker(app).process_one_job() is None
     job = client.get(f"/api/document-versions/{vid}/translation").json()["job"]
@@ -82,11 +82,11 @@ def test_legacy_read_only_upload_keys_remain_compatible(app, client):
     h = login(client)
     data = pdf_bytes(3)
     first = upload(client, h, auto=False, data=data).json()
-    with app.state.db.begin_immediate() as conn:
-        op = conn.execute("SELECT * FROM upload_operations WHERE id=?", (first["operation_id"],)).fetchone()
+    with app.state.db.transaction() as conn:
+        op = conn.execute("SELECT * FROM upload_operations WHERE id=%s", (first["operation_id"],)).fetchone()
         legacy = hashlib.sha256(
             f"{op['notebook_id']}|{op['content_hash']}|day06|default".encode()
         ).hexdigest()
-        conn.execute("UPDATE upload_operations SET request_fingerprint=? WHERE id=?", (legacy, op["id"]))
+        conn.execute("UPDATE upload_operations SET request_fingerprint=%s WHERE id=%s", (legacy, op["id"]))
     assert upload(client, h, auto=False, data=data).status_code == 200
     assert upload(client, h, auto=True, data=data).status_code == 409

@@ -3,9 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
-from starlette.formparsers import MultiPartParser, MultiPartException
-from lexora_web.security import AuthCtxDep, verify_csrf
+from starlette.formparsers import MultiPartException, MultiPartParser
+
 from lexora_web.library.router import authorize, missing
+from lexora_web.security import AuthCtxDep, verify_csrf
 
 
 class UploadTooLarge(MultiPartException):
@@ -68,7 +69,8 @@ async def upload_document(notebook_id: str, request: Request, ctx: AuthCtxDep):
             translation_model=str(form.get('translation_model','lexora')),
             source_language=str(form.get('source_language','en')),
             target_language=str(form.get('target_language','vi')),
-            translation_context=str(form.get('translation_context','general')),
+            translation_context=form.get('translation_context','general'),
+            translation_estimate_id=form.get('translation_estimate_id'),
             translation_confirmed=str(form.get('translation_confirmed','false')).lower() in {'1','true','yes'},
         )
     finally:

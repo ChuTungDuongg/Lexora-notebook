@@ -1,6 +1,7 @@
 """Immutable persistence records (never serialize a version directly to HTTP)."""
 from dataclasses import dataclass
 
+
 @dataclass(frozen=True)
 class Notebook:
     id: str

@@ -1,6 +1,6 @@
 """Authoritative online model and monthly plan policy."""
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def resolve_model_spec(model: str) -> ModelSpec:
 def next_billing_period_reset_ts(period: str) -> int:
     date = datetime.strptime(period, '%Y-%m')
     return int(datetime(date.year + (date.month == 12), date.month % 12 + 1, 1,
-                        tzinfo=timezone.utc).timestamp())
+                        tzinfo=UTC).timestamp())
 
 
 def format_vi_int(n: int) -> str:

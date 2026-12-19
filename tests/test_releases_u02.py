@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import sqlite3
+import psycopg
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -25,9 +25,8 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         env="test",
         auth_mode="dev_idp",
         cookie_secure=False,
-        db_path=tmp_path / "releases.sqlite3",
     )
-    with TestClient(create_web_app(settings)) as browser:
+    with TestClient(create_web_app(settings, seed_dev_data=True)) as browser:
         yield browser
 
 
@@ -180,7 +179,7 @@ def test_REL_15_highest_and_failure(client: TestClient, monkeypatch: pytest.Monk
         assert client.request(method, "/v1/releases/latest", params=QUERY).status_code == 405
 
     def broken(**kwargs: Any) -> list[ReleaseRecord]:
-        raise sqlite3.OperationalError("QA injected database outage")
+        raise psycopg.OperationalError("QA injected database outage")
 
     monkeypatch.setattr(db(client), "list_releases", broken)
     response = client.get("/v1/releases/latest", params=QUERY)

@@ -1,6 +1,6 @@
 """AI Gateway orchestration service (Day 05 — deterministic mock provider).
 
-Owns the strict boundary between short SQLite transactions (reserve -> commit ->
+Owns the strict boundary between short PostgreSQL transactions (reserve -> commit ->
 mark_dispatched -> commit) and out-of-transaction provider execution, ensuring:
 - No SQL write lock is ever held while waiting for the model/provider.
 - Single-winner dispatch claim prevents duplicate provider calls.
@@ -154,7 +154,7 @@ class AiGatewayService:
         )
         with self.db.connect() as conn:
             doc = conn.execute(
-                "SELECT id, title, status FROM documents WHERE id = ? AND owner_id = ?",
+                "SELECT id, title, status FROM documents WHERE id = %s AND owner_id = %s",
                 (version["document_id"], version["owner_id"]),
             ).fetchone()
         if not doc:
@@ -332,7 +332,7 @@ class AiGatewayService:
                 ) from None
             return latest
 
-        # Provider call runs strictly OUTSIDE any SQLite transaction!
+        # Provider call runs strictly OUTSIDE any PostgreSQL transaction!
         try:
             dispatch_res: ProviderDispatchResult = self.provider.dispatch(
                 operation_id=op["id"],
@@ -476,7 +476,7 @@ class AiGatewayService:
     ) -> dict[str, Any]:
         """Server-side reconciliation hook for late / duplicate / out-of-order usage callbacks."""
         with self.db.connect() as conn:
-            durable = conn.execute('SELECT 1 FROM translation_jobs WHERE owner_id=? AND operation_id=?',
+            durable = conn.execute('SELECT 1 FROM translation_jobs WHERE owner_id=%s AND operation_id=%s',
                                    (owner_id,operation_id)).fetchone()
         if durable:
             raise LedgerError(409,'BATCH_RECONCILIATION_REQUIRED',
@@ -498,7 +498,7 @@ class AiGatewayService:
         # Whole-document jobs own multi-batch settlement. Legacy UI/history cancel
         # must use the same durable control boundary rather than release the parent early.
         with self.db.connect() as conn:
-            durable = conn.execute('SELECT id FROM translation_jobs WHERE owner_id=? AND operation_id=?',
+            durable = conn.execute('SELECT id FROM translation_jobs WHERE owner_id=%s AND operation_id=%s',
                                    (user.id,operation_id)).fetchone()
         if durable:
             from lexora_web.translation.service import TranslationService

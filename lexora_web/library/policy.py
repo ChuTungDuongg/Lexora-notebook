@@ -1,5 +1,6 @@
 """Central resource policy; decisions are never cached across requests."""
 import time
+
 from fastapi import HTTPException
 
 MESSAGES = {
@@ -33,13 +34,16 @@ class LibraryPolicy:
             if row['owner_id'] == ctx.user.id:
                 return row
             if ctx.user.role in ('admin','staff'):
-                code = reason = 'RESOURCE_ACCESS_DENIED'; status = 403
+                code = reason = 'RESOURCE_ACCESS_DENIED'
+                status = 403
             elif self.can_read(ctx.user, kind, row):
                 if not owner_only:
                     return row
-                code = reason = 'RESOURCE_ACCESS_DENIED'; status = 403
+                code = reason = 'RESOURCE_ACCESS_DENIED'
+                status = 403
                 message = 'Chỉ chủ sở hữu có quyền chỉnh sửa tài nguyên này.'
             elif self.repo.grants(ctx.user.id, row['owner_id'], self.repo.lineage(kind, row)):
-                code = reason = 'ACCESS_REVOKED'; status = 403
+                code = reason = 'ACCESS_REVOKED'
+                status = 403
         audit_denial(self.repo.db, request, ctx, kind, resource_id, reason)
         raise HTTPException(status, detail={"code":code,"message":message or MESSAGES[code]})

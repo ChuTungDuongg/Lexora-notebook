@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
@@ -33,22 +34,30 @@ def _try_include_optional_routers(app: FastAPI) -> None:
         log.debug("workspaces_router not yet available")
 
 
-def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool = True) -> FastAPI:
+def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool = False) -> FastAPI:
     """Create the Lexora Web FastAPI application with security headers and isolated DB."""
     resolved = settings or WebSettings.from_env()
     resolved.validate()
 
-    db = LexoraDatabase(resolved.db_path)
+    db = LexoraDatabase(resolved.database_url)
     if seed_dev_data and resolved.env in ("development", "test"):
         db.seed_dev_fixtures(issuer=resolved.oidc_issuer or "https://dev-idp.lexora.local")
 
-    from lexora_web.library.storage import LocalPrivateStorage
     from lexora_web.library.service import LibraryService, seed_dev_fixtures
+    from lexora_web.library.storage import LocalPrivateStorage
     storage = LocalPrivateStorage.from_settings(resolved)
     if seed_dev_data and resolved.env in ("development", "test"):
         seed_dev_fixtures(db, storage, resolved)
 
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            db.close()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Lexora Web API",
         version="0.2.0",
         docs_url="/api/docs" if resolved.env != "production" else None,
@@ -78,8 +87,8 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
         # Audit failed authentication here so all library endpoints are covered.
         prefixes = ("/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations", "/api/ai", "/api/user/quota", "/api/user/usage")
         if response.status_code == 401 and any(request.url.path == p or request.url.path.startswith(p + "/") for p in prefixes):
-            from lexora_web.security import SESSION_COOKIE_NAME
             from lexora_web.library.policy import audit_denial
+            from lexora_web.security import SESSION_COOKIE_NAME
             session = db.get_session(request.cookies.get(SESSION_COOKIE_NAME, ""))
             import time
             reason = "SESSION_EXPIRED" if session and session.expires_at <= int(time.time()) else "UNAUTHENTICATED"
@@ -103,6 +112,14 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
 
     @app.get("/api/health", tags=["system"])
     def health() -> dict[str, Any]:
+        from fastapi import HTTPException
+        from psycopg import Error
+        from psycopg_pool import PoolTimeout
+        try:
+            with db.connect() as conn:
+                conn.execute("SELECT 1")
+        except (Error, PoolTimeout):
+            raise HTTPException(503, detail={"code": "DATABASE_UNAVAILABLE"}) from None
         return {
             "status": "ok",
             "service": "lexora-web-api",
@@ -126,4 +143,8 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     return app
 
 
-app = create_web_app()
+def __getattr__(name: str):
+    # Uvicorn imports app in the worker process. Tests and CLI tools import just the factory.
+    if name == "app":
+        return create_web_app()
+    raise AttributeError(name)
