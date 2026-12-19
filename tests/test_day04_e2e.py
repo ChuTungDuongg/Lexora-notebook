@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import re
 import time
+import subprocess
+import sys
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -23,6 +25,36 @@ from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_play
 
 A = "minh.nguyen@lexora.local"
 B = "lan.vo@lexora.local"
+
+
+@pytest.fixture(scope='module', autouse=True)
+def controlled_m3_ingestion():
+    if os.environ.get('LEXORA_M3_CONTROLLED_INGESTION') != '1':
+        yield
+        return
+    import json
+    root = Path(os.environ['LEXORA_DB_PATH']).parent
+    pids = json.loads((root/'processes.json').read_text())
+    subprocess.run(['taskkill','/PID',str(pids['ingestion']),'/T','/F'],capture_output=True)
+    code = '''
+import time
+from lexora_web.ingestion.extraction import DesktopPdfExtractionAdapter
+from lexora_web.ingestion.worker import main
+original=DesktopPdfExtractionAdapter.extract_page
+def paced(self,*args,**kwargs):
+ time.sleep(.3)
+ return original(self,*args,**kwargs)
+DesktopPdfExtractionAdapter.extract_page=paced
+main()
+'''
+    log=open(root/'controlled-ingestion.log','w')
+    proc=subprocess.Popen([sys.executable,'-c',code],stdout=log,stderr=subprocess.STDOUT)
+    try:
+        yield
+    finally:
+        subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],capture_output=True)
+        proc.wait(timeout=15)
+        log.close()
 
 
 @pytest.fixture(scope="module")
@@ -120,6 +152,13 @@ def test_upload_real_progress_close_reload_reader_and_isolation(dual: Dual, tmp_
         if response.status == 200 and re.search(r"/api/(ingestion-jobs/|document-versions/[^/]+/progress)",
                                                 response.url):
             observed.append(response.json())
+        elif response.status == 200 and '/api/user/workspace' in response.url:
+            # The redesigned library reads progress from workspace documents.
+            for doc in response.json().get('documents', []):
+                if doc.get('job_id'):
+                    measured = page.request.get(f"/api/ingestion-jobs/{doc['job_id']}")
+                    if measured.status == 200:
+                        observed.append(measured.json())
 
     page.on("response", observe)
     dialog = open_dialog(page)
@@ -166,6 +205,7 @@ def test_upload_real_progress_close_reload_reader_and_isolation(dual: Dual, tmp_
         f'a[href="/app/notebooks/nb_minh_science/documents/{ids["document_id"]}"]'
     )
     if link.count() == 0:
+        page.get_by_text("Sắp xếp theo notebook", exact=True).click()
         page.get_by_role("button", name=re.compile(r"^Quang học & Vật lý ánh sáng —")).click()
     expect(link).to_be_visible()
     link.click()

@@ -73,6 +73,7 @@ def assert_reader_loaded(page: Page) -> None:
 def open_reader(page: Page) -> str:
     # Open the seeded folder through its keyboard control, then its document link.
     main = page.get_by_role("main")
+    main.get_by_text("Sắp xếp theo notebook", exact=True).click()
     folder = main.get_by_role("button", name=re.compile(r"^Quang học & Vật lý ánh sáng —"))
     expect(folder).to_be_visible()
     folder.press("Enter")

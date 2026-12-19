@@ -69,19 +69,13 @@ def test_UI_01_landing(page: Page) -> None:
     errors: list[str] = []
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.goto("/")
-    expect(page.get_by_role("heading", level=1)).to_contain_text("Đọc sâu hơn.")
-    expect(page.locator("canvas")).to_be_visible()
-    assert page.locator("canvas").evaluate("c => c.width > 0 && c.height > 0")
-    emblems = page.get_by_role("tablist", name="Chọn biểu tượng khoa học để biến hình hạt mực")
-    expect(emblems.get_by_role("tab")).to_have_count(22)
-    emblems.get_by_role("tab", name="Vật lý", exact=True).click()
-    expect(emblems.get_by_role("tab", name="Vật lý", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    for section in ("#preview", "#features", "#how-it-works", "footer"):
+    expect(page.get_by_role("heading", level=1)).to_contain_text("Hai ngôn ngữ.")
+    preview = page.get_by_role("region", name="Xem trước đọc song ngữ")
+    expect(preview).to_be_visible()
+    expect(preview).to_contain_text("Nội dung minh họa được biên soạn thủ công")
+    for section in ("#features", "#how-it-works", "footer"):
         expect(page.locator(section)).to_be_visible()
     expect(page.get_by_role("link", name="Bắt đầu sử dụng").first).to_be_visible()
-    expect(page.get_by_role("button", name="Tạm dừng chuyển đổi biểu tượng")).to_be_visible()
     assert not errors, errors
 
 
@@ -134,6 +128,7 @@ def test_UI_04_user_and_u02(page: Page) -> None:
     page.goto("/#desktop")
     desktop = page.locator("#desktop")
     expect(desktop).to_be_visible()
+    desktop.locator("summary").click()
     with page.expect_response(lambda response: "/v1/releases/latest?" in response.url) as pending:
         desktop.get_by_role("button", name="Kiểm tra phiên bản", exact=True).click()
     response = pending.value
@@ -174,7 +169,7 @@ def test_UI_06_staff(page: Page, expired: bool) -> None:
         assert response.status == 403 and response.json()["detail"]["code"] == "staff_scope_denied"
     else:
         for ticket in ("TK-104", "TK-109"):
-            expect(page.get_by_role("cell", name=ticket, exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name=f"Mở công việc {ticket}", exact=True)).to_be_visible()
         expect(page.get_by_role("cell", name="TK-088", exact=True)).to_have_count(0)
         page.get_by_role("button", name="Xác nhận cảnh báo", exact=True).click()
         expect(page.get_by_role("button", name="Đã xác nhận", exact=True)).to_be_disabled()
@@ -182,6 +177,7 @@ def test_UI_06_staff(page: Page, expired: bool) -> None:
 
 def test_UI_07_states(page: Page) -> None:
     login(page)
+    page.get_by_text("Sắp xếp theo notebook", exact=True).click()
     page.get_by_label("Tìm trong thư viện").fill("QA_NO_MATCH_9381")
     expect(page.get_by_text("Chưa có tài liệu phù hợp. Hãy thử từ khóa khác.")).to_be_visible()
     page.route(
@@ -199,7 +195,7 @@ def test_UI_07_states(page: Page) -> None:
 def test_UI_08_keyboard(page: Page) -> None:
     page.goto("/")
     page.keyboard.press("Tab")
-    skip = page.get_by_role("link", name="Chuyển đến nội dung chính")
+    skip = page.get_by_role("link", name="Chuyển đến nội dung")
     expect(skip).to_be_focused()
     expect(skip).to_be_visible()
     page.keyboard.press("Enter")
@@ -213,18 +209,11 @@ def test_UI_09_reduced_motion(page: Page) -> None:
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.emulate_media(reduced_motion="reduce")
     page.goto("/")
-    expect(page.locator("canvas")).to_be_visible()
-    page.wait_for_function("document.querySelector('canvas')?.width > 0")
-    page.evaluate(
-        "async () => { await document.fonts.ready; "
-        "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }"
-    )
-    before = page.locator("canvas").evaluate("c => c.toDataURL()")
-    selected = page.get_by_role("tab", selected=True).inner_text()
-    # Observe beyond the automatic morph interval; do not fake the application's clock.
+    preview = page.get_by_role("region", name="Xem trước đọc song ngữ")
+    expect(preview).to_be_visible()
+    before = preview.inner_text()
     page.wait_for_timeout(6000)
-    assert page.locator("canvas").evaluate("c => c.toDataURL()") == before
-    expect(page.get_by_role("tab", selected=True)).to_have_text(selected)
+    assert preview.inner_text() == before
     assert not errors, errors
 
 
@@ -232,14 +221,14 @@ def test_UI_09_reduced_motion(page: Page) -> None:
 def test_UI_10_overflow(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 900})
     page.goto("/")
-    expect(page.locator("canvas")).to_be_visible()
+    expect(page.get_by_role("region", name="Xem trước đọc song ngữ")).to_be_visible()
     no_overflow(page)
 
 
 def test_UI_11_vietnamese(page: Page) -> None:
     page.goto("/")
     text = page.locator("body").inner_text()
-    assert "Đọc sâu hơn." in text and "Hiểu xa hơn." in text
+    assert "Hai ngôn ngữ." in text and "Một mạch đọc." in text
     for bad in ("\ufffd", "Ã¡", "Ã©", "Ã ", "Â\xa0", "Ä‘", "á»", "??"):
         assert bad not in text, f"Mojibake marker: {bad}"
 
