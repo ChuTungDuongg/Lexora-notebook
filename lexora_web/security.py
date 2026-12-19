@@ -179,6 +179,20 @@ def get_current_context(
 AuthCtxDep = Annotated[AuthenticatedContext, Depends(get_current_context)]
 
 
+def _request_audit_metadata(request: Request) -> dict[str, Any]:
+    """Correlate denials using identifiers only, without query strings or bodies."""
+    parts = request.url.path.split("/")
+    kinds = {
+        "notebooks": "notebook", "documents": "document",
+        "document-versions": "document_version", "citations": "citation",
+    }
+    metadata = {"request_id": getattr(request.state, "request_id", None)}
+    if len(parts) > 2 and parts[2] in kinds:
+        metadata.update(resource_type=kinds[parts[2]],
+                        resource_id=parts[3] if len(parts) > 3 else "collection")
+    return metadata
+
+
 def verify_csrf(
     request: Request,
     ctx: AuthCtxDep,
@@ -195,6 +209,7 @@ def verify_csrf(
             resource=request.url.path,
             decision="deny",
             reason="cross_site_request_blocked",
+            metadata=_request_audit_metadata(request),
         )
         _raise_auth_error(403, "csrf_failed", "Yêu cầu cross-site bị từ chối.")
 
@@ -207,6 +222,7 @@ def verify_csrf(
             resource=request.url.path,
             decision="deny",
             reason="missing_or_invalid_csrf_token",
+            metadata=_request_audit_metadata(request),
         )
         _raise_auth_error(403, "csrf_failed", "Mã bảo vệ CSRF không hợp lệ hoặc bị thiếu.")
     return ctx

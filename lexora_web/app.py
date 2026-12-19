@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import uuid
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
@@ -37,8 +39,14 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     resolved.validate()
 
     db = LexoraDatabase(resolved.db_path)
-    if seed_dev_data and resolved.env != "production":
+    if seed_dev_data and resolved.env in ("development", "test"):
         db.seed_dev_fixtures(issuer=resolved.oidc_issuer or "https://dev-idp.lexora.local")
+
+    from lexora_web.library.storage import LocalPrivateStorage
+    from lexora_web.library.service import LibraryService, seed_dev_fixtures
+    storage = LocalPrivateStorage.from_settings(resolved)
+    if seed_dev_data and resolved.env in ("development", "test"):
+        seed_dev_fixtures(db, storage, resolved)
 
     app = FastAPI(
         title="Lexora Web API",
@@ -48,11 +56,28 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     )
     app.state.settings = resolved
     app.state.db = db
+    app.state.library = LibraryService(db, storage)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next: Any) -> Response:
+        supplied = request.headers.get("x-request-id", "")
+        request.state.request_id = supplied if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", supplied) else uuid.uuid4().hex
         response: Response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Request-ID"] = request.state.request_id
+        # Authentication dependencies execute before route handlers, including CSRF.
+        # Audit failed authentication here so all library endpoints are covered.
+        prefixes = ("/api/notebooks", "/api/documents", "/api/document-versions", "/api/citations")
+        if response.status_code == 401 and any(request.url.path == p or request.url.path.startswith(p + "/") for p in prefixes):
+            from lexora_web.security import SESSION_COOKIE_NAME
+            from lexora_web.library.policy import audit_denial
+            session = db.get_session(request.cookies.get(SESSION_COOKIE_NAME, ""))
+            import time
+            reason = "SESSION_EXPIRED" if session and session.expires_at <= int(time.time()) else "UNAUTHENTICATED"
+            parts = request.url.path.split("/")
+            kind = {"notebooks":"notebook", "documents":"document", "document-versions":"document_version", "citations":"citation"}[parts[2]]
+            resource_id = parts[3] if len(parts) > 3 else "collection"
+            audit_denial(db, request, None, kind, resource_id, reason)
+        response.headers.setdefault("Cache-Control", "no-store")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -68,6 +93,8 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
             "service_mode": resolved.service_mode,
         }
 
+    from lexora_web.library.router import library_router
+    app.include_router(library_router)
     app.include_router(auth_router)
     _try_include_optional_routers(app)
     return app
