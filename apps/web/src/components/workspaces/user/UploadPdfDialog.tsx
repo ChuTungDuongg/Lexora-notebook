@@ -17,6 +17,7 @@ import {
   NotebookItem,
   UploadDocumentResponse,
   UploadUsageSummary,
+  UserQuotaResponse,
   uploadNotebookPdf,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
@@ -37,6 +38,7 @@ export function UploadPdfDialog({
   defaultNotebookId,
   csrfToken,
   usage,
+  quota,
   onClose,
   onUploaded,
 }: {
@@ -45,6 +47,7 @@ export function UploadPdfDialog({
   defaultNotebookId: string | null;
   csrfToken: string;
   usage: UploadUsageSummary | null;
+  quota?: UserQuotaResponse | null;
   onClose: () => void;
   onUploaded: (result: UploadDocumentResponse) => void;
 }) {
@@ -212,6 +215,9 @@ export function UploadPdfDialog({
 
   const quotaExhausted =
     usage !== null && usage.upload_limit !== null && (usage.remaining_uploads ?? 0) <= 0;
+  const tokenExhausted =
+    (usage !== null && !usage.token_allowance_available) ||
+    (quota != null && quota.available_tokens <= 0);
 
   return (
     <Dialog
@@ -220,34 +226,59 @@ export function UploadPdfDialog({
       onClose={handleClose}
     >
       <div className="space-y-4 pt-1">
-        {/* Upload Quota Summary Strip */}
+        {/* Upload Quota Summary Strip (PDF count strictly separated from Token Ledger) */}
         {usage ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-medium text-ink-secondary">
-              <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              {usage.upload_limit !== null ? (
-                <span>
-                  {locale === "vi"
-                    ? `Lượt tải PDF kỳ ${usage.billing_period}: ${usage.used_uploads}/${usage.upload_limit}`
-                    : `PDF uploads (${usage.billing_period}): ${usage.used_uploads}/${usage.upload_limit}`}
-                </span>
-              ) : (
-                <span>
-                  {locale === "vi"
-                    ? `Đã tải ${usage.used_uploads} PDF kỳ ${usage.billing_period} (Gói ${usage.plan_code.toUpperCase()})`
-                    : `${usage.used_uploads} PDFs uploaded (${usage.plan_code.toUpperCase()})`}
-                </span>
-              )}
-            </span>
-            <Badge tone={quotaExhausted ? "warning" : "default"}>
-              {quotaExhausted
-                ? locale === "vi"
-                  ? "Hết lượt kỳ này"
-                  : "Limit reached"
-                : locale === "vi"
-                  ? "PDF lỗi không trừ lượt"
-                  : "Failed PDFs don't consume quota"}
-            </Badge>
+          <div className="space-y-2 rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-medium text-ink-secondary">
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                {usage.upload_limit !== null ? (
+                  <span>
+                    {locale === "vi"
+                      ? `Lượt tải PDF kỳ ${usage.billing_period}: ${usage.used_uploads}/${usage.upload_limit}`
+                      : `PDF uploads (${usage.billing_period}): ${usage.used_uploads}/${usage.upload_limit}`}
+                  </span>
+                ) : (
+                  <span>
+                    {locale === "vi"
+                      ? `Đã tải ${usage.used_uploads} PDF kỳ ${usage.billing_period} (Gói ${usage.plan_code.toUpperCase()})`
+                      : `${usage.used_uploads} PDFs uploaded (${usage.plan_code.toUpperCase()})`}
+                  </span>
+                )}
+              </span>
+              <Badge tone={quotaExhausted || tokenExhausted ? "warning" : "default"}>
+                {quotaExhausted
+                  ? locale === "vi"
+                    ? "Hết lượt PDF kỳ này"
+                    : "PDF limit reached"
+                  : tokenExhausted
+                    ? locale === "vi"
+                      ? "Hết token kỳ này"
+                      : "Token quota reached"
+                    : locale === "vi"
+                      ? "PDF lỗi không trừ lượt"
+                      : "Failed PDFs don't consume quota"}
+              </Badge>
+            </div>
+            {quota ? (
+              <p className="text-[11px] text-ink-muted">{quota.status_summary_vi}</p>
+            ) : null}
+            <p className="text-[11px] text-ink-muted">
+              {locale === "vi"
+                ? "Tải lên chỉ lưu PDF để đọc — không trừ token AI. (Dịch thử chỉ chạy khi bạn chủ động yêu cầu trong Reader.)"
+                : "Upload stores the PDF for reading only — no AI tokens deducted. Translation runs only on explicit request in the Reader."}
+            </p>
+            {quotaExhausted || tokenExhausted ? (
+              <p className="rounded-lg border border-warning/35 bg-warning-bg px-2.5 py-2 text-[11px] text-warning">
+                {tokenExhausted
+                  ? locale === "vi"
+                    ? "Tài khoản Free đã hết token khả dụng nên tạm chặn tải PDF mới. Bạn vẫn đọc được toàn bộ PDF cũ và chờ cấp lại vào đầu kỳ sau (hoặc tham khảo gói Plus/Pro/Ultra)."
+                    : "No remaining tokens this period so new Free uploads are blocked. Existing PDFs remain readable until the next billing reset."
+                  : locale === "vi"
+                    ? "Đã dùng đủ 3 lượt PDF gói Free trong kỳ này. Bạn vẫn đọc được PDF cũ và tiếp tục hỏi đáp AI trên tài liệu cũ khi còn token."
+                    : "All 3 Free PDF uploads used this period. You can still read existing PDFs and run AI Q&A while tokens remain."}
+              </p>
+            ) : null}
           </div>
         ) : null}
 

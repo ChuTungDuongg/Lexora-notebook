@@ -7,6 +7,7 @@ import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroInkCanvas } from "@/components/landing/HeroInkCanvas";
 import { ProductPreviewSection } from "@/components/landing/ProductPreviewSection";
 import { FeatureShowcaseSection } from "@/components/landing/FeatureShowcaseSection";
+import { SectionSnapRail } from "@/components/landing/SectionSnapRail";
 
 const LANDING_COPY = {
   vi: {
@@ -222,10 +223,11 @@ export default function LandingPage() {
         {t.skip}
       </a>
       <LandingNav />
+      <SectionSnapRail />
 
       <main id="main-content">
         {/* Section 02 — Asymmetric Dantora-inspired Hero */}
-        <section className="relative overflow-hidden px-4 pb-10 pt-4 sm:px-6 lg:px-8 lg:pb-14 lg:pt-6">
+        <section id="hero" className="relative overflow-hidden px-4 pb-10 pt-4 sm:px-6 lg:px-8 lg:pb-14 lg:pt-6">
           <div className="mx-auto max-w-7xl">
             <div className="relative grid min-h-[450px] grid-cols-1 items-center gap-6 lg:min-h-[500px] lg:grid-cols-12">
               {/* Left Editorial Copy (Lexend tight geometric display matching user typography) */}
@@ -402,7 +404,7 @@ export default function LandingPage() {
         </section>
 
         {/* Section 06 — Final CTA */}
-        <section className="mx-auto max-w-7xl px-4 pb-20 pt-6 sm:px-6 lg:px-8">
+        <section id="cta" className="mx-auto max-w-7xl px-4 pb-20 pt-6 sm:px-6 lg:px-8">
           <div className="relative overflow-hidden rounded-[28px] bg-primary px-6 py-12 text-on-primary shadow-lg sm:px-12 lg:flex lg:items-center lg:justify-between lg:px-16 lg:py-16">
             <div className="max-w-xl">
               <p className="text-xs font-medium tracking-[0.18em] text-accent uppercase">

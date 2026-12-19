@@ -268,7 +268,8 @@ def test_user_sample_contract(client, db):
     db.create_session("user-sample", user, "csrf", 3600)
     client.cookies.set("lexora_session", "user-sample")
     payload = client.get("/api/user/workspace").json()
-    assert payload["plan"]["is_sample_data"] is True
+    assert payload["plan"]["is_sample_data"] is False
+    assert payload["plan"]["used_tokens"] == 0
     assert all(d["is_sample_data"] for d in payload["documents"])
     assert [m["enabled"] for m in payload["models"]] == [True, False, False]
     assert payload["desktop_release"]["latest_version"] == "1.3.0"

@@ -251,12 +251,132 @@ export interface UserWorkspaceResponse {
     pro_tokens: number;
     ultra_tokens: number;
     used_tokens: number;
+    held_tokens?: number;
+    available_tokens?: number;
+    subsidized_tokens?: number;
+    billing_period?: string;
     is_sample_data: boolean;
   };
   models: { name: string; model: string; enabled: boolean }[];
   notebooks?: NotebookItem[];
   documents: DocumentItem[];
   desktop_release: ReleaseLookupResponse;
+}
+
+/* Day 05 AI Gateway (Simulated) & Token Ledger API Contracts */
+
+export interface QuotaBucketSummary {
+  granted: number;
+  used: number;
+  held: number;
+  available: number;
+}
+
+export interface TokenBucketSummary {
+  user_id: string;
+  billing_period: string;
+  bucket: "total" | "pro" | "ultra";
+  granted_tokens: number;
+  settled_tokens: number;
+  held_tokens: number;
+  subsidized_tokens: number;
+  updated_at: number;
+}
+
+export interface UserQuotaResponse {
+  user_id: string;
+  billing_period: string;
+  reset_at: number;
+  plan_code: "free" | "plus" | "pro" | "ultra";
+  plan_active: boolean;
+  total: QuotaBucketSummary;
+  pro: QuotaBucketSummary;
+  ultra: QuotaBucketSummary;
+  lexora_subsidized: number;
+  buckets: {
+    total: TokenBucketSummary;
+    pro: TokenBucketSummary;
+    ultra: TokenBucketSummary;
+  };
+  plan_tokens: number;
+  settled_tokens: number;
+  used_tokens: number;
+  held_tokens: number;
+  subsidized_tokens: number;
+  available_tokens: number;
+  upload_usage: {
+    used_uploads: number;
+    upload_limit: number | null;
+    remaining_uploads: number | null;
+  };
+  can_upload_new_pdf: boolean;
+  can_use_ai: boolean;
+  can_read_existing_pdfs: boolean;
+  status_summary_vi: string;
+  is_sample_data: boolean;
+}
+
+export interface AiAttemptItem {
+  id: string;
+  operation_id: string;
+  attempt_number: number;
+  status: "dispatched" | "unknown" | "settled" | "failed" | "cancelled";
+  max_cumulative_tokens: number;
+  verified_tokens: number;
+  error_code: string | null;
+  dispatched_at: number;
+  finished_at: number | null;
+}
+
+export interface AiOperationItem {
+  id: string;
+  idempotency_key: string;
+  operation_type: "qa" | "translate";
+  billing_period: string;
+  plan_code: string;
+  model_id: string;
+  model_label?: string;
+  sub_bucket: "pro" | "ultra" | null;
+  document_id: string;
+  document_version_id: string;
+  scope: string;
+  client_source: "web" | "desktop_sim";
+  status: "held" | "dispatched" | "unknown" | "settled" | "released";
+  termination_reason: string | null;
+  estimated_tokens: number;
+  held_total_tokens: number;
+  held_sub_tokens: number;
+  actual_tokens: number;
+  plan_charged_tokens: number;
+  subsidized_tokens: number;
+  released_tokens: number;
+  subsidy_eligible: boolean;
+  result_text: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  cancel_requested_at: number | null;
+  created_at: number;
+  updated_at: number;
+  reused?: boolean;
+  is_simulated?: boolean;
+  attempts: AiAttemptItem[];
+}
+
+export interface UserUsageHistoryResponse {
+  billing_period: string | null;
+  operations: AiOperationItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CreateAiOperationPayload {
+  operation_type: "qa" | "translate";
+  model: string;
+  document_version_id: string;
+  prompt?: string;
+  scope?: string;
+  client_source?: "web" | "desktop_sim";
 }
 
 export interface ResourceGrantItem {
@@ -503,6 +623,7 @@ export async function uploadNotebookPdf(
   file: File,
   options: {
     title?: string;
+    autoTranslate?: boolean;
     idempotencyKey: string;
     csrfToken?: string;
     signal?: AbortSignal;
@@ -512,6 +633,9 @@ export async function uploadNotebookPdf(
   form.append("file", file, file.name);
   if (options.title?.trim()) {
     form.append("title", options.title.trim());
+  }
+  if (options.autoTranslate) {
+    form.append("auto_translate", "true");
   }
   return apiFetch<UploadDocumentResponse>(
     `/api/notebooks/${encodeURIComponent(notebookId)}/documents`,
@@ -548,4 +672,64 @@ export async function fetchVersionPages(
 
 export async function fetchUploadUsage(signal?: AbortSignal): Promise<UploadUsageSummary> {
   return apiFetch<UploadUsageSummary>("/api/user/upload-usage", { signal });
+}
+
+export async function fetchUserQuota(signal?: AbortSignal): Promise<UserQuotaResponse> {
+  return apiFetch<UserQuotaResponse>("/api/user/quota", { signal });
+}
+
+export async function fetchUserUsageHistory(
+  params: { billing_period?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<UserUsageHistoryResponse> {
+  const sp = new URLSearchParams();
+  if (params.billing_period) sp.set("billing_period", params.billing_period);
+  if (params.limit !== undefined) sp.set("limit", String(params.limit));
+  if (params.offset !== undefined) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return apiFetch<UserUsageHistoryResponse>(`/api/user/usage${qs ? `?${qs}` : ""}`, { signal });
+}
+
+export async function createAiOperation(
+  payload: CreateAiOperationPayload,
+  options: {
+    idempotencyKey: string;
+    csrfToken?: string;
+    signal?: AbortSignal;
+  },
+): Promise<AiOperationItem> {
+  return apiFetch<AiOperationItem>("/api/ai/operations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    headers: {
+      "Idempotency-Key": options.idempotencyKey,
+    },
+    csrfToken: options.csrfToken,
+    signal: options.signal,
+  });
+}
+
+export async function fetchAiOperation(
+  operationId: string,
+  signal?: AbortSignal,
+): Promise<AiOperationItem> {
+  return apiFetch<AiOperationItem>(`/api/ai/operations/${encodeURIComponent(operationId)}`, {
+    signal,
+  });
+}
+
+export async function cancelAiOperation(
+  operationId: string,
+  csrfToken?: string,
+  signal?: AbortSignal,
+): Promise<AiOperationItem> {
+  return apiFetch<AiOperationItem>(
+    `/api/ai/operations/${encodeURIComponent(operationId)}/cancel`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+      csrfToken,
+      signal,
+    },
+  );
 }

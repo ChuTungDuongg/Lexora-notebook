@@ -1,0 +1,442 @@
+"""Transactional SQLite token ledger. All decisions share a write transaction."""
+from __future__ import annotations
+
+import sqlite3
+import time
+import uuid
+from contextlib import nullcontext
+from dataclasses import replace
+from typing import Any
+
+from lexora_web.config import WebSettings
+from lexora_web.database import LexoraDatabase, UserRecord
+from lexora_web.ingestion.accounting import current_billing_period
+from .policy import (MODELS_BY_ID, build_quota_summary_vi, next_billing_period_reset_ts,
+                     normalize_model_id, plan_spec)
+
+Row = dict[str, Any]
+
+
+class LedgerError(ValueError):
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code, self.code, self.message = status_code, code, message
+
+
+def timestamp(now: int | None) -> int:
+    return int(time.time()) if now is None else now
+
+
+def available(bucket: Row) -> int:
+    return bucket['granted_tokens'] - bucket['settled_tokens'] - bucket['held_tokens']
+
+
+def require_tx(conn: sqlite3.Connection) -> None:
+    if not conn.in_transaction:
+        raise RuntimeError('Token ledger requires an active transaction')
+
+
+class TokenLedgerRepository:
+    # Explicit fixture grants apply to every repository for that test database.
+    # Production admission never populates this registry.
+    _fixture_grants: dict[str, dict[tuple[str, str, str], tuple[int, int]]] = {}
+
+    def __init__(self, db: LexoraDatabase, settings: WebSettings) -> None:
+        self.db, self.settings = db, settings
+        self._test_grants = self._fixture_grants.setdefault(str(db.db_path.resolve()), {})
+
+    def _plan(self, conn: sqlite3.Connection, user: UserRecord, now: int,
+              require_active: bool = True) -> tuple[UserRecord, bool]:
+        state = conn.execute('SELECT * FROM user_plan_states WHERE user_id=?', (user.id,)).fetchone()
+        active = user.status == 'active' and (state is None or (
+            state['plan_status'] == 'active' and (state['expires_at'] is None or state['expires_at'] > now)))
+        if require_active and not active:
+            raise LedgerError(403, 'PLAN_INACTIVE', 'Gói tài khoản không còn hoạt động.')
+        return replace(user, plan_code=state['plan_code']) if state else user, active
+
+    def ensure_user_buckets_in_tx(self, conn: sqlite3.Connection, user: UserRecord,
+                                  billing_period: str, now: int, *, require_active: bool = True) -> dict[str, Row]:
+        require_tx(conn)
+        user, _ = self._plan(conn, user, now, require_active)
+        spec = plan_spec(user.plan_code)
+        for bucket in ('total', 'pro', 'ultra'):
+            grant = getattr(spec, bucket)
+            override = self._test_grants.get((user.id, billing_period, bucket))
+            if override and grant <= override[1]:
+                grant = override[0]
+            conn.execute("""INSERT INTO token_buckets(user_id,billing_period,bucket,granted_tokens,updated_at)
+                VALUES(?,?,?,?,?) ON CONFLICT(user_id,billing_period,bucket) DO UPDATE SET
+                granted_tokens=MAX(granted_tokens,excluded.granted_tokens),updated_at=excluded.updated_at""",
+                         (user.id, billing_period, bucket, grant, now))
+        return self._buckets(conn, user.id, billing_period)
+
+    def _buckets(self, conn: sqlite3.Connection, user_id: str, period: str) -> dict[str, Row]:
+        return {r['bucket']: dict(r) for r in conn.execute(
+            'SELECT * FROM token_buckets WHERE user_id=? AND billing_period=?', (user_id, period))}
+
+    def set_bucket_grant_for_test(self, user_id: str, billing_period: str, bucket: str,
+                                  granted_tokens: int) -> None:
+        with self.db.begin_immediate() as conn:
+            row = conn.execute('SELECT plan_code FROM users WHERE id=?', (user_id,)).fetchone()
+            if row is None:
+                raise LedgerError(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.')
+            state = conn.execute('SELECT plan_code FROM user_plan_states WHERE user_id=?', (user_id,)).fetchone()
+            limit = getattr(plan_spec(state[0] if state else row[0]), bucket)
+            conn.execute("""INSERT INTO token_buckets(user_id,billing_period,bucket,granted_tokens,updated_at)
+                VALUES(?,?,?,?,?) ON CONFLICT(user_id,billing_period,bucket)
+                DO UPDATE SET granted_tokens=excluded.granted_tokens,updated_at=excluded.updated_at""",
+                         (user_id, billing_period, bucket, granted_tokens, timestamp(None)))
+        self._test_grants[(user_id, billing_period, bucket)] = (granted_tokens, limit)
+
+    def set_subsidy_cap(self, billing_period: str, cap_tokens: int) -> None:
+        with self.db.begin_immediate() as conn:
+            conn.execute('INSERT OR REPLACE INTO subsidy_budget_caps VALUES(?,?,?)',
+                         (billing_period, cap_tokens, timestamp(None)))
+
+    def get_subsidy_cap_in_tx(self, conn: sqlite3.Connection, billing_period: str) -> int:
+        require_tx(conn)
+        row = conn.execute('SELECT cap_tokens FROM subsidy_budget_caps WHERE billing_period=?',
+                           (billing_period,)).fetchone()
+        return row[0] if row else self.settings.free_subsidy_budget_cap
+
+    def set_plan_state(self, user_id: str, plan_code: str, plan_status: str = 'active',
+                       expires_at: int | None = None) -> None:
+        plan_spec(plan_code)
+        with self.db.begin_immediate() as conn:
+            conn.execute('INSERT OR REPLACE INTO user_plan_states VALUES(?,?,?,?,?)',
+                         (user_id, plan_code, plan_status, expires_at, timestamp(None)))
+            conn.execute('UPDATE users SET plan_code=?,updated_at=? WHERE id=?',
+                         (plan_code, timestamp(None), user_id))
+
+    def _admit_subsidy(self, conn: sqlite3.Connection, user_id: str, period: str, potential: int) -> None:
+        if conn.execute("""SELECT 1 FROM free_translation_subsidies
+            WHERE owner_id=? AND billing_period=? AND status='active'""", (user_id, period)).fetchone():
+            raise LedgerError(409, 'FREE_SUBSIDY_BUSY',
+                              'Đang có lượt dịch hỗ trợ Free khác đang xử lý. Vui lòng chờ hoàn tất.')
+        used = conn.execute("""SELECT COALESCE(SUM(subsidized_tokens+reserved_cap_tokens),0)
+            FROM free_translation_subsidies WHERE billing_period=? AND status IN ('active','settled')""",
+                            (period,)).fetchone()[0]
+        if potential > 0 and used + potential > self.get_subsidy_cap_in_tx(conn, period):
+            raise LedgerError(429, 'SUBSIDY_CAP_REACHED', 'Đã chạm trần hỗ trợ mô phỏng của kỳ này.')
+
+    def check_free_upload_and_subsidy_admission_in_tx(
+        self, conn: sqlite3.Connection, user: UserRecord, billing_period: str, now: int, *,
+        with_translate: bool = False, estimated_tokens: int = 0,
+    ) -> None:
+        buckets = self.ensure_user_buckets_in_tx(conn, user, billing_period, now)
+        user, _ = self._plan(conn, user, now)
+        balance = available(buckets['total'])
+        if balance <= 0:
+            raise LedgerError(429, 'TOKEN_QUOTA_EXCEEDED', 'Đã hết hạn mức token trong kỳ này.')
+        if with_translate and user.plan_code == 'free':
+            self._admit_subsidy(conn, user.id, billing_period, max(0, estimated_tokens - balance))
+
+    def _operation(self, conn: sqlite3.Connection, owner_id: str, operation_id: str) -> Row:
+        row = conn.execute('SELECT * FROM ai_operations WHERE id=? AND owner_id=?',
+                           (operation_id, owner_id)).fetchone()
+        if row is None:
+            raise LedgerError(404, 'OPERATION_NOT_FOUND', 'Không tìm thấy thao tác AI.')
+        result = dict(row)
+        result['attempts'] = [dict(r) for r in conn.execute(
+            'SELECT * FROM ai_attempts WHERE operation_id=? ORDER BY attempt_number', (operation_id,))]
+        return result
+
+    def _insert(self, conn: sqlite3.Connection, table: str, values: Row) -> None:
+        require_tx(conn)
+        # Identifiers come exclusively from internal constants.
+        conn.execute(f"INSERT INTO {table}({','.join(values)}) VALUES({','.join('?' for _ in values)})",
+                     tuple(values.values()))
+
+    def _entry(self, conn: sqlite3.Connection, op: Row, bucket: str, kind: str, now: int, *,
+               held: int = 0, settled: int = 0, subsidy: int = 0, attempt_id: str | None = None) -> None:
+        self._insert(conn, 'token_ledger_entries', dict(
+            id=uuid.uuid4().hex, user_id=op['owner_id'], billing_period=op['billing_period'],
+            bucket=bucket, operation_id=op['id'], attempt_id=attempt_id, entry_type=kind,
+            delta_held=held, delta_settled=settled, delta_subsidy=subsidy, created_at=now))
+
+    def _adjust(self, conn: sqlite3.Connection, op: Row, bucket: str, now: int, *,
+                held: int = 0, settled: int = 0, subsidy: int = 0) -> None:
+        require_tx(conn)
+        conn.execute("""UPDATE token_buckets SET held_tokens=held_tokens+?,
+            settled_tokens=settled_tokens+?,subsidized_tokens=subsidized_tokens+?,updated_at=?
+            WHERE user_id=? AND billing_period=? AND bucket=?""",
+                     (held, settled, subsidy, now, op['owner_id'], op['billing_period'], bucket))
+
+    def reserve_operation(self, user: UserRecord, *, idempotency_key: str, operation_type: str,
+                          request_fingerprint: str, model_id: str, document_id: str,
+                          document_version_id: str, scope: str, estimated_tokens: int,
+                          client_source: str = 'web', now: int | None = None,
+                          allow_free_subsidy_override: bool | None = None) -> tuple[Row, bool]:
+        now = timestamp(now)
+        with self.db.begin_immediate() as conn:
+            old = conn.execute("""SELECT * FROM ai_operations WHERE owner_id=?
+                AND idempotency_key=?""", (user.id, idempotency_key)).fetchone()
+            if old:
+                if old['request_fingerprint'] != request_fingerprint or old['operation_type'] != operation_type:
+                    raise LedgerError(409, 'IDEMPOTENCY_CONFLICT', 'Khóa yêu cầu đã được dùng cho nội dung khác.')
+                return self._operation(conn, user.id, old['id']), True
+            if estimated_tokens < 0:
+                raise LedgerError(400, 'INVALID_TOKEN_ESTIMATE', 'Ước tính token không hợp lệ.')
+            user, _ = self._plan(conn, user, now)
+            model_id = normalize_model_id(model_id)
+            if model_id == 'vinai_offline':
+                raise LedgerError(400, 'OFFLINE_MODEL_LOCAL_ONLY', 'VinAI chỉ chạy ngoại tuyến.')
+            model = MODELS_BY_ID.get(model_id)
+            if model is None:
+                raise LedgerError(400, 'MODEL_NOT_FOUND', 'Mô hình không hợp lệ.')
+            if model.sub_bucket and getattr(plan_spec(user.plan_code), model.sub_bucket) == 0:
+                raise LedgerError(403, 'MODEL_NOT_IN_PLAN', 'Mô hình không thuộc gói hiện tại.')
+            period = current_billing_period(now)
+            buckets = self.ensure_user_buckets_in_tx(conn, user, period, now)
+            count = conn.execute("""SELECT COUNT(*) FROM ai_operations WHERE owner_id=?
+                AND status IN ('held','dispatched','unknown')""", (user.id,)).fetchone()[0]
+            if count >= self.settings.ai_max_concurrent_ops:
+                raise LedgerError(429, 'CONCURRENCY_LIMIT_REACHED', 'Đã đạt giới hạn thao tác đồng thời.')
+            balance = available(buckets['total'])
+            eligible = (user.plan_code == 'free' and operation_type == 'translate'
+                        and model_id == 'lexora_ai' and balance > 0 and not conn.execute(
+                            'SELECT 1 FROM free_translation_subsidies WHERE owner_id=? AND document_id=?',
+                            (user.id, document_id)).fetchone())
+            if allow_free_subsidy_override is False:
+                eligible = False
+            if balance <= 0 or (estimated_tokens > balance and not eligible):
+                raise LedgerError(429, 'TOKEN_QUOTA_EXCEEDED', 'Đã hết hạn mức token trong kỳ này.')
+            if eligible and estimated_tokens >= balance:
+                self._admit_subsidy(conn, user.id, period, max(0, estimated_tokens - balance))
+            if model.sub_bucket and available(buckets[model.sub_bucket]) < estimated_tokens:
+                raise LedgerError(429, 'MODEL_QUOTA_EXCEEDED', 'Đã hết hạn mức mô hình trong kỳ này.')
+            hold = min(estimated_tokens, balance)
+            sub_hold = estimated_tokens if model.sub_bucket else 0
+            op = dict(id=uuid.uuid4().hex, owner_id=user.id, idempotency_key=idempotency_key,
+                      operation_type=operation_type, request_fingerprint=request_fingerprint,
+                      billing_period=period, plan_code=user.plan_code, model_id=model_id,
+                      sub_bucket=model.sub_bucket, document_id=document_id, document_version_id=document_version_id,
+                      scope=scope, client_source=client_source, status='held', estimated_tokens=estimated_tokens,
+                      held_total_tokens=hold, held_sub_tokens=sub_hold, subsidy_eligible=int(eligible),
+                      created_at=now, updated_at=now)
+            self._insert(conn, 'ai_operations', op)
+            for bucket, amount in [('total', hold)] + ([(model.sub_bucket, sub_hold)] if model.sub_bucket else []):
+                self._adjust(conn, op, bucket, now, held=amount)
+                self._entry(conn, op, bucket, 'hold', now, held=amount)
+            if eligible:
+                self._insert(conn, 'free_translation_subsidies', dict(
+                    id=uuid.uuid4().hex, owner_id=user.id, billing_period=period, document_id=document_id,
+                    document_version_id=document_version_id, operation_id=op['id'], scope=scope, status='active',
+                    reserved_cap_tokens=max(0, estimated_tokens-hold), created_at=now, updated_at=now))
+            return self._operation(conn, user.id, op['id']), False
+
+    def mark_dispatched(self, owner_id: str, operation_id: str, now: int | None = None) -> Row:
+        now = timestamp(now)
+        with self.db.begin_immediate() as conn:
+            updated = conn.execute("""UPDATE ai_operations SET status='dispatched',updated_at=?
+                WHERE id=? AND owner_id=? AND status='held'""", (now, operation_id, owner_id)).rowcount
+            if not updated:
+                raise LedgerError(409, 'DISPATCH_ALREADY_CLAIMED', 'Thao tác đã được nhận xử lý.')
+            attempt = dict(id=uuid.uuid4().hex, operation_id=operation_id, attempt_number=1,
+                           status='dispatched', dispatched_at=now)
+            self._insert(conn, 'ai_attempts', attempt)
+            return dict(conn.execute('SELECT * FROM ai_attempts WHERE id=?', (attempt['id'],)).fetchone())
+
+    def _attempt(self, conn: sqlite3.Connection, op: Row, attempt_id: str) -> Row:
+        row = conn.execute('SELECT * FROM ai_attempts WHERE id=? AND operation_id=?',
+                           (attempt_id, op['id'])).fetchone()
+        if row is None:
+            raise LedgerError(404, 'ATTEMPT_NOT_FOUND', 'Không tìm thấy lần xử lý.')
+        return dict(row)
+
+    def mark_unknown(self, owner_id: str, operation_id: str, attempt_id: str, error_code: str,
+                     error_message: str, *, partial_event_id: str | None = None,
+                     partial_tokens: int = 0, now: int | None = None) -> Row:
+        now = timestamp(now)
+        with self.db.begin_immediate() as conn:
+            op = self._operation(conn, owner_id, operation_id)
+            self._attempt(conn, op, attempt_id)
+            if op['status'] not in ('dispatched', 'unknown'):
+                return op
+            if partial_event_id and partial_tokens > 0:
+                self._record(conn, op, attempt_id, partial_event_id, partial_tokens, False, 1, False,
+                             None, None, now)
+            conn.execute("""UPDATE ai_operations SET status='unknown',error_code=?,error_message=?,updated_at=?
+                WHERE id=?""", (error_code, error_message, now, operation_id))
+            conn.execute("UPDATE ai_attempts SET status='unknown',error_code=? WHERE id=?", (error_code, attempt_id))
+            return self._operation(conn, owner_id, operation_id)
+
+    def record_usage_event_and_settle(self, owner_id: str, operation_id: str, attempt_id: str, *,
+                                      event_id: str, reported_tokens: int, is_cumulative: bool = False,
+                                      sequence_no: int = 1, is_final: bool = True,
+                                      result_text: str | None = None, termination_reason: str | None = None,
+                                      now: int | None = None) -> Row:
+        with self.db.begin_immediate() as conn:
+            op = self._operation(conn, owner_id, operation_id)
+            return self._record(conn, op, attempt_id, event_id, reported_tokens, is_cumulative,
+                                sequence_no, is_final, result_text, termination_reason, timestamp(now))
+
+    def _record(self, conn: sqlite3.Connection, op: Row, attempt_id: str, event_id: str,
+                reported: int, cumulative: bool, sequence: int, final: bool,
+                result: str | None, reason: str | None, now: int) -> Row:
+        require_tx(conn)
+        if conn.execute('SELECT 1 FROM ai_usage_events WHERE event_id=?', (event_id,)).fetchone():
+            return op
+        attempt = self._attempt(conn, op, attempt_id)
+        if op['status'] in ('settled', 'released'):
+            return op
+        if op['status'] not in ('dispatched', 'unknown'):
+            raise LedgerError(409, 'OPERATION_NOT_DISPATCHED', 'Thao tác chưa được gửi xử lý.')
+        if reported < 0:
+            raise LedgerError(400, 'INVALID_USAGE', 'Số token không hợp lệ.')
+        delta = max(0, reported-attempt['max_cumulative_tokens']) if cumulative else reported
+        self._insert(conn, 'ai_usage_events', dict(
+            event_id=event_id, operation_id=op['id'], attempt_id=attempt_id, sequence_no=sequence,
+            is_cumulative=int(cumulative), reported_tokens=reported, delta_tokens=delta,
+            is_final=int(final), created_at=now))
+        conn.execute('UPDATE ai_attempts SET verified_tokens=verified_tokens+?,max_cumulative_tokens=? WHERE id=?',
+                     (delta, max(attempt['max_cumulative_tokens'], reported) if cumulative
+                      else attempt['max_cumulative_tokens'], attempt_id))
+        if not final:
+            return self._operation(conn, op['owner_id'], op['id'])
+        actual = attempt['verified_tokens'] + delta
+        buckets = self._buckets(conn, op['owner_id'], op['billing_period'])
+        hold = op['held_total_tokens']
+        charge = min(actual, hold + available(buckets['total']))
+        subsidy = max(0, actual-charge) if op['subsidy_eligible'] else 0
+        if not op['subsidy_eligible']:
+            actual = charge
+        released = max(0, hold-charge)
+        for bucket, held, paid in [('total', hold, charge)] + ([
+            (op['sub_bucket'], op['held_sub_tokens'],
+             min(charge, op['held_sub_tokens'] + available(buckets[op['sub_bucket']])))
+        ] if op['sub_bucket'] else []):
+            refund = max(0, held-paid)
+            self._adjust(conn, op, bucket, now, held=-held, settled=paid,
+                         subsidy=subsidy if bucket == 'total' else 0)
+            self._entry(conn, op, bucket, 'settle_plan', now, held=-(held-refund),
+                        settled=paid, attempt_id=attempt_id)
+            if refund:
+                self._entry(conn, op, bucket, 'release', now, held=-refund, attempt_id=attempt_id)
+        if subsidy:
+            self._entry(conn, op, 'total', 'settle_subsidy', now, subsidy=subsidy, attempt_id=attempt_id)
+        conn.execute("""UPDATE free_translation_subsidies SET status=?,reserved_cap_tokens=0,
+            subsidized_tokens=?,updated_at=? WHERE operation_id=?""",
+                     ('settled' if subsidy else 'closed', subsidy, now, op['id']))
+        conn.execute("UPDATE ai_attempts SET status='settled',finished_at=? WHERE id=?", (now, attempt_id))
+        conn.execute("""UPDATE ai_operations SET status='settled',actual_tokens=?,plan_charged_tokens=?,
+            subsidized_tokens=?,released_tokens=?,result_text=?,termination_reason=?,updated_at=? WHERE id=?""",
+                     (actual, charge, subsidy, released, result, reason, now, op['id']))
+        return self._operation(conn, op['owner_id'], op['id'])
+
+    def _release(self, conn: sqlite3.Connection, op: Row, reason: str, allow: bool, now: int, *,
+                 error_code: str | None = None, error_message: str | None = None) -> Row:
+        require_tx(conn)
+        if op['status'] in ('released', 'settled'):
+            return op
+        permitted = op['status'] == 'held' or (op['status'] == 'dispatched' and allow
+                                               and not any(a['verified_tokens'] for a in op['attempts']))
+        if not permitted:
+            raise LedgerError(409, 'OPERATION_NOT_RELEASABLE', 'Chưa xác định được chi phí xử lý.')
+        for bucket, held in [('total', op['held_total_tokens'])] + ([
+            (op['sub_bucket'], op['held_sub_tokens'])] if op['sub_bucket'] else []):
+            self._adjust(conn, op, bucket, now, held=-held)
+            self._entry(conn, op, bucket, 'release', now, held=-held)
+        conn.execute("""UPDATE free_translation_subsidies SET status='closed',reserved_cap_tokens=0,
+            updated_at=? WHERE operation_id=?""", (now, op['id']))
+        conn.execute("""UPDATE ai_operations SET status='released',released_tokens=?,termination_reason=?,
+            error_code=COALESCE(?,error_code),error_message=COALESCE(?,error_message),updated_at=? WHERE id=?""",
+                     (op['held_total_tokens'], reason, error_code, error_message, now, op['id']))
+        conn.execute("UPDATE ai_attempts SET status='failed',error_code=COALESCE(?,error_code),finished_at=? WHERE operation_id=?",
+                     (error_code, now, op['id']))
+        return self._operation(conn, op['owner_id'], op['id'])
+
+    def release_operation(self, owner_id: str, operation_id: str, *, reason: str = 'released_before_dispatch',
+                          allow_from_dispatched_zero_usage: bool = False,
+                          error_code: str | None = None, error_message: str | None = None,
+                          now: int | None = None) -> Row:
+        with self.db.begin_immediate() as conn:
+            return self._release(conn, self._operation(conn, owner_id, operation_id), reason,
+                                 allow_from_dispatched_zero_usage, timestamp(now),
+                                 error_code=error_code, error_message=error_message)
+
+    def cancel_operation(self, owner_id: str, operation_id: str, now: int | None = None) -> Row:
+        now = timestamp(now)
+        with self.db.begin_immediate() as conn:
+            op = self._operation(conn, owner_id, operation_id)
+            if op['status'] == 'held':
+                return self._release(conn, op, 'cancelled_before_dispatch', False, now)
+            if op['status'] in ('settled', 'released'):
+                return op
+            attempt = op['attempts'][-1]
+            if attempt['verified_tokens'] > 0:
+                return self._record(conn, op, attempt['id'], 'cancel_' + op['id'], 0, False, 1,
+                                    True, None, 'cancelled_partial', now)
+            conn.execute("UPDATE ai_operations SET cancel_requested_at=?,status='unknown',updated_at=? WHERE id=?",
+                         (now, now, operation_id))
+            conn.execute("UPDATE ai_attempts SET status='unknown' WHERE id=?", (attempt['id'],))
+            return self._operation(conn, owner_id, operation_id)
+
+    def get_quota_summary(self, user: UserRecord, now: int | None = None, *,
+                          conn: sqlite3.Connection | None = None) -> Row:
+        now = timestamp(now)
+        period = current_billing_period(now)
+        with self.db.begin_immediate() if conn is None else nullcontext(conn) as tx:
+            require_tx(tx)
+            user, active = self._plan(tx, user, now, False)
+            buckets = self.ensure_user_buckets_in_tx(tx, user, period, now, require_active=False)
+            total = buckets['total']
+            balance = available(total)
+            used = tx.execute("""SELECT COUNT(*) FROM upload_usage WHERE owner_id=?
+                AND billing_period=? AND status='committed'""", (user.id, period)).fetchone()[0]
+            limit = plan_spec(user.plan_code).free_pdf_limit
+            upload = dict(used_uploads=used, upload_limit=limit,
+                          remaining_uploads=max(0, limit-used) if limit is not None else None)
+            public_buckets = {name: dict(granted=row['granted_tokens'], used=row['settled_tokens'],
+                                         held=row['held_tokens'], available=available(row))
+                              for name, row in buckets.items()}
+            return dict(user_id=user.id, plan_code=user.plan_code, plan_active=active, billing_period=period,
+                        **public_buckets, lexora_subsidized=total['subsidized_tokens'],
+                        reset_at=next_billing_period_reset_ts(period), buckets=buckets,
+                        plan_tokens=total['granted_tokens'], settled_tokens=total['settled_tokens'],
+                        used_tokens=total['settled_tokens'], held_tokens=total['held_tokens'],
+                        subsidized_tokens=total['subsidized_tokens'], available_tokens=balance,
+                        upload_usage=upload, can_use_ai=active and balance > 0,
+                        can_upload_new_pdf=active and balance > 0 and (limit is None or used < limit),
+                        can_read_existing_pdfs=True, is_sample_data=False,
+                        status_summary_vi=build_quota_summary_vi(total['granted_tokens'], total['settled_tokens'],
+                                                                 total['subsidized_tokens'], balance))
+
+    def get_operation(self, owner_id: str, operation_id: str) -> Row | None:
+        with self.db.connect() as conn:
+            conn.execute('BEGIN')
+            try:
+                return self._operation(conn, owner_id, operation_id)
+            except LedgerError as exc:
+                if exc.status_code == 404:
+                    return None
+                raise
+
+    def list_operations(self, owner_id: str, *, billing_period: str | None = None,
+                        limit: int = 50, offset: int = 0) -> Row:
+        if not 1 <= limit <= 200 or offset < 0:
+            raise LedgerError(400, 'INVALID_PAGINATION', 'Phân trang không hợp lệ.')
+        where, args = 'owner_id=?', [owner_id]
+        if billing_period is not None:
+            where += ' AND billing_period=?'
+            args.append(billing_period)
+        with self.db.connect() as conn:
+            conn.execute('BEGIN')
+            count = conn.execute(f'SELECT COUNT(*) FROM ai_operations WHERE {where}', args).fetchone()[0]
+            ids = conn.execute(f'SELECT id FROM ai_operations WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?',
+                               [*args, limit, offset]).fetchall()
+            return dict(operations=[self._operation(conn, owner_id, r[0]) for r in ids],
+                        total=count, limit=limit, offset=offset, is_sample_data=False)
+
+    def verify_ledger_invariants(self, user_id: str, billing_period: str) -> Row:
+        with self.db.connect() as conn:
+            conn.execute('BEGIN')
+            buckets = self._buckets(conn, user_id, billing_period)
+            assert set(buckets) == {'total', 'pro', 'ultra'}
+            for bucket, row in buckets.items():
+                sums = conn.execute("""SELECT COALESCE(SUM(delta_held),0),COALESCE(SUM(delta_settled),0),
+                    COALESCE(SUM(delta_subsidy),0) FROM token_ledger_entries
+                    WHERE user_id=? AND billing_period=? AND bucket=?""", (user_id, billing_period, bucket)).fetchone()
+                assert tuple(sums) == (row['held_tokens'], row['settled_tokens'], row['subsidized_tokens'])
+                assert available(row) >= 0
+            return dict(user_id=user_id, billing_period=billing_period, valid=True, buckets=buckets)
