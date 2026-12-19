@@ -33,6 +33,7 @@ import {
   CitationItem,
   DocumentDetailResponse,
   DocumentVersionItem,
+  ExtractedPageItem,
   ProcessingProgressItem,
   UserWorkspaceResponse,
   apiFetch,
@@ -40,6 +41,7 @@ import {
   fetchCitation,
   fetchDocumentDetail,
   fetchVersionCitations,
+  fetchVersionPages,
   fetchVersionProgress,
 } from "@/lib/api";
 import { LanguageToggle, useLocale } from "@/lib/i18n";
@@ -65,6 +67,7 @@ export function ReaderWorkspace({
   const [activeVersion, setActiveVersion] = useState<DocumentVersionItem | null>(null);
   const [progress, setProgress] = useState<ProcessingProgressItem | null>(null);
   const [citations, setCitations] = useState<CitationItem[]>([]);
+  const [extractedPages, setExtractedPages] = useState<ExtractedPageItem[]>([]);
   const [verifiedCitation, setVerifiedCitation] = useState<CitationItem | null>(null);
   const [models, setModels] = useState<{ name: string; enabled: boolean }[]>([
     { name: "Lexora AI", enabled: true },
@@ -95,6 +98,7 @@ export function ReaderWorkspace({
     setActiveVersion(null);
     setProgress(null);
     setCitations([]);
+    setExtractedPages([]);
     setVerifiedCitation(null);
   }, []);
 
@@ -149,9 +153,21 @@ export function ReaderWorkspace({
             return;
           }
           setDetail(docRes);
-          setActiveVersion(docRes.latest_version ?? docRes.versions[0] ?? null);
+          // Preserve prior READY version if latest version failed (Day 04 safety rule).
+          const preferredVersion =
+            docRes.latest_version?.status === "failed" && docRes.latest_ready_version
+              ? docRes.latest_ready_version
+              : docRes.latest_version ?? docRes.versions[0] ?? null;
+          setActiveVersion(preferredVersion);
           setProgress(docRes.latest_progress);
           setCitations(docRes.citations);
+          if (preferredVersion) {
+            fetchVersionPages(preferredVersion.id, controller.signal)
+              .then((res) => {
+                if (!controller.signal.aborted) setExtractedPages(res.pages);
+              })
+              .catch(() => {});
+          }
           if (wsRes?.models?.length) {
             setModels(wsRes.models);
           }
@@ -191,6 +207,40 @@ export function ReaderWorkspace({
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [wipeSensitiveState]);
 
+  // Poll progress & extracted page checkpoints while active version is still running.
+  const activeVersionId = activeVersion?.id ?? null;
+  const activeProgressStatus = progress?.status ?? null;
+  useEffect(() => {
+    if (
+      !activeVersionId ||
+      (activeProgressStatus !== "queued" &&
+        activeProgressStatus !== "running" &&
+        activeProgressStatus !== "retry_wait")
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const [latestProg, pagesRes] = await Promise.all([
+          fetchVersionProgress(activeVersionId, controller.signal),
+          fetchVersionPages(activeVersionId, controller.signal).catch(() => null),
+        ]);
+        if (cancelled) return;
+        setProgress(latestProg);
+        if (pagesRes) setExtractedPages(pagesRes.pages);
+      } catch (err: unknown) {
+        if (!cancelled && err instanceof ApiError) handleApiAccessError(err);
+      }
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeVersionId, activeProgressStatus, progress?.pages_processed, handleApiAccessError]);
+
   const handleSelectVersion = useCallback(
     async (version: DocumentVersionItem) => {
       setActiveVersion(version);
@@ -198,12 +248,18 @@ export function ReaderWorkspace({
       setCurrentPage(1);
       const controller = new AbortController();
       try {
-        const [progRes, citRes] = await Promise.all([
+        const [progRes, citRes, pagesRes] = await Promise.all([
           fetchVersionProgress(version.id, controller.signal),
           fetchVersionCitations(version.id, controller.signal),
+          fetchVersionPages(version.id, controller.signal).catch(() => ({
+            document_version_id: version.id,
+            page_count: 0,
+            pages: [],
+          })),
         ]);
         setProgress(progRes);
         setCitations(citRes.citations);
+        setExtractedPages(pagesRes.pages);
       } catch (err: unknown) {
         if (err instanceof ApiError) handleApiAccessError(err);
       }
@@ -508,6 +564,7 @@ export function ReaderWorkspace({
                 activeVersion={activeVersion}
                 progress={progress}
                 citations={citations}
+                extractedPages={extractedPages}
                 verifiedCitation={verifiedCitation}
                 models={models}
                 selectedModel={selectedModel}

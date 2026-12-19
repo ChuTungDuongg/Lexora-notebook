@@ -182,12 +182,12 @@ function inkColorFor(
 ): string {
   if (isDark) {
     if (highlight > 0.34 || accent > 0.9) {
-      return highlight > 0.5 ? "#E5F38C" : "#6EE7B7";
+      return highlight > 0.5 ? "#B8C48A" : "#76B3A5";
     }
-    if (shade < 0.28) return "#10B981";
-    if (shade < 0.62) return "#34D399";
-    if (shade < 0.85) return "#2DD4BF";
-    return "#5EEAD4";
+    if (shade < 0.28) return "#2B7A6B";
+    if (shade < 0.62) return "#3F8E7E";
+    if (shade < 0.85) return "#5AA897";
+    return "#7CC0B1";
   }
   if (highlight > 0.34 || accent > 0.9) {
     return highlight > 0.5 ? "#84CC16" : "#10B981";

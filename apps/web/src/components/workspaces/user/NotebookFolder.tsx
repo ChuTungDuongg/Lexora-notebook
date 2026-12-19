@@ -112,7 +112,7 @@ export function NotebookFolder({
             className={cn(
               "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors",
               selected
-                ? "bg-white text-primary hover:bg-primary-soft"
+                ? "lx-folder-open-selected"
                 : "bg-primary text-on-primary hover:bg-primary-hover",
             )}
           >

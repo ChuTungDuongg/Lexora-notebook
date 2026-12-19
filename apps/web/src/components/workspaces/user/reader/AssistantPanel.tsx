@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import {
+  AlertTriangle,
   ArrowUp,
   CheckCircle2,
   Download,
   FileCheck2,
+  Layers,
+  Loader2,
   Quote,
   RefreshCw,
   ShieldCheck,
@@ -15,6 +18,7 @@ import { Badge, Button } from "@/components/ui";
 import {
   CitationItem,
   DocumentVersionItem,
+  ExtractedPageItem,
   ProcessingProgressItem,
   documentVersionContentUrl,
 } from "@/lib/api";
@@ -26,6 +30,7 @@ export function AssistantPanel({
   activeVersion,
   progress,
   citations,
+  extractedPages,
   verifiedCitation,
   models,
   selectedModel,
@@ -38,6 +43,7 @@ export function AssistantPanel({
   activeVersion: DocumentVersionItem;
   progress: ProcessingProgressItem | null;
   citations: CitationItem[];
+  extractedPages: ExtractedPageItem[];
   verifiedCitation: CitationItem | null;
   models: { name: string; enabled: boolean }[];
   selectedModel: string;
@@ -47,9 +53,18 @@ export function AssistantPanel({
   onRefreshProgress: () => void;
 }) {
   const { locale } = useLocale();
-  const [activeTab, setActiveTab] = useState<"citations" | "assistant">("citations");
+  const [activeTab, setActiveTab] = useState<"citations" | "extracted" | "assistant">(
+    citations.length > 0 ? "citations" : "extracted",
+  );
   const [question, setQuestion] = useState("");
   const [previewNote, setPreviewNote] = useState("");
+
+  const isRunning =
+    progress?.status === "queued" ||
+    progress?.status === "running" ||
+    progress?.status === "retry_wait";
+  const isFailed = progress?.status === "failed" || activeVersion.status === "failed";
+  const needsOcr = progress?.stage === "completed_needs_ocr";
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 bg-canvas p-3">
@@ -102,9 +117,27 @@ export function AssistantPanel({
           <div className="mt-3 rounded-xl border border-border/80 bg-surface-muted p-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-                <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                {isRunning ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />
+                ) : isFailed ? (
+                  <AlertTriangle className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                )}
                 <span>
-                  {locale === "vi" ? "Tiến độ xử lý" : "Processing"}: {progress.progress}%
+                  {isFailed
+                    ? locale === "vi"
+                      ? "Xử lý thất bại"
+                      : "Processing failed"
+                    : needsOcr
+                      ? locale === "vi"
+                        ? "Hoàn tất (Cần OCR)"
+                        : "Done (Needs OCR)"
+                      : isRunning
+                        ? locale === "vi"
+                          ? `Đang trích xuất: ${progress.progress}%`
+                          : `Extracting: ${progress.progress}%`
+                        : `${locale === "vi" ? "Tiến độ xử lý" : "Processing"}: ${progress.progress}%`}
                 </span>
               </span>
               <button
@@ -119,8 +152,11 @@ export function AssistantPanel({
             </div>
             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas-subtle">
               <div
-                className="h-full rounded-full bg-primary transition-all"
-                style={{ width: `${progress.progress}%` }}
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  isFailed ? "bg-danger" : "bg-primary",
+                )}
+                style={{ width: `${Math.max(isRunning ? 6 : 0, progress.progress)}%` }}
               />
             </div>
             <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] text-ink-muted">
@@ -130,29 +166,49 @@ export function AssistantPanel({
               </span>
               <span>SHA {activeVersion.content_hash.slice(0, 10)}</span>
             </div>
+            {progress.error_message ? (
+              <p className="mt-1.5 text-[11px] text-danger">{progress.error_message}</p>
+            ) : null}
           </div>
         ) : null}
       </section>
 
-      {/* Bottom Discussion / Citations Panel */}
+      {/* Bottom Discussion / Extracted / Citations Panel */}
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-        <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
-          <div role="tablist" aria-label="Công cụ nghiên cứu" className="flex items-center gap-1">
+        <div className="flex items-center justify-between border-b border-border px-3 py-2">
+          <div role="tablist" aria-label="Công cụ nghiên cứu" className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === "citations"}
               onClick={() => setActiveTab("citations")}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                "inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition-colors",
                 activeTab === "citations"
                   ? "bg-primary-soft text-primary"
                   : "text-ink-secondary hover:bg-canvas",
               )}
             >
-              <Quote className="h-3.5 w-3.5" aria-hidden="true" />
+              <Quote className="h-3 w-3" aria-hidden="true" />
               <span>
-                {locale === "vi" ? "Trích dẫn nguồn" : "Citations"} ({citations.length})
+                {locale === "vi" ? "Trích dẫn" : "Citations"} ({citations.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "extracted"}
+              onClick={() => setActiveTab("extracted")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition-colors",
+                activeTab === "extracted"
+                  ? "bg-primary-soft text-primary"
+                  : "text-ink-secondary hover:bg-canvas",
+              )}
+            >
+              <Layers className="h-3 w-3" aria-hidden="true" />
+              <span>
+                {locale === "vi" ? "Khối chữ" : "Extracted"} ({extractedPages.length})
               </span>
             </button>
             <button
@@ -161,21 +217,76 @@ export function AssistantPanel({
               aria-selected={activeTab === "assistant"}
               onClick={() => setActiveTab("assistant")}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                "inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition-colors",
                 activeTab === "assistant"
                   ? "bg-primary-soft text-primary"
                   : "text-ink-secondary hover:bg-canvas",
               )}
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{locale === "vi" ? "Trợ lý AI" : "AI Assistant"}</span>
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              <span>{locale === "vi" ? "Trợ lý AI" : "AI"}</span>
             </button>
           </div>
         </div>
 
         {/* Tab Body */}
         <div className="flex-1 overflow-y-auto p-3.5">
-          {activeTab === "citations" ? (
+          {activeTab === "extracted" ? (
+            <div className="space-y-3">
+              <p className="text-[11px] leading-relaxed text-ink-muted">
+                {locale === "vi"
+                  ? "Kết quả tách chữ và tọa độ lưu checkpoint theo từng trang từ bộ trích xuất SongNgu/Lexora."
+                  : "Per-page extracted text and bounding-box checkpoints from the Lexora PDF engine."}
+              </p>
+              {extractedPages.map((pg) => (
+                <div
+                  key={pg.id}
+                  className="rounded-xl border border-border bg-surface-muted p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">
+                      {locale === "vi" ? `Trang ${pg.page_number}` : `Page ${pg.page_number}`}
+                    </span>
+                    <Badge tone={pg.extraction_status === "needs_ocr" ? "warning" : "default"}>
+                      {pg.extraction_status === "needs_ocr"
+                        ? locale === "vi"
+                          ? "Cần OCR"
+                          : "Needs OCR"
+                        : pg.extraction_status === "empty"
+                          ? locale === "vi"
+                            ? "Trang trống"
+                            : "Empty"
+                          : `${pg.block_count} blocks`}
+                    </Badge>
+                  </div>
+                  {pg.blocks.slice(0, 3).map((blk) => (
+                    <p
+                      key={blk.id}
+                      className="mt-1.5 line-clamp-2 border-l-2 border-primary/40 pl-2 text-[11.5px] text-ink-secondary"
+                    >
+                      {blk.text}
+                    </p>
+                  ))}
+                  {pg.blocks.length > 3 ? (
+                    <p className="mt-1 font-mono text-[10px] text-ink-muted">
+                      +{pg.blocks.length - 3} {locale === "vi" ? "khối khác" : "more blocks"}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+              {!extractedPages.length ? (
+                <p className="py-6 text-center text-xs text-ink-muted">
+                  {isRunning
+                    ? locale === "vi"
+                      ? "Worker nền đang trích xuất từng trang…"
+                      : "Background worker is extracting pages…"
+                    : locale === "vi"
+                      ? "Chưa có checkpoint trang được trích xuất cho phiên bản này."
+                      : "No extracted page checkpoints for this version yet."}
+                </p>
+              ) : null}
+            </div>
+          ) : activeTab === "citations" ? (
             <div className="space-y-3">
               <p className="text-[11px] leading-relaxed text-ink-muted">
                 {locale === "vi"

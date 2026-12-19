@@ -1,0 +1,464 @@
+"use client";
+
+import { DragEvent, useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  FileUp,
+  Loader2,
+  RotateCcw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { Badge, Button, Dialog, Input } from "@/components/ui";
+import {
+  ApiError,
+  NotebookItem,
+  UploadDocumentResponse,
+  UploadUsageSummary,
+  uploadNotebookPdf,
+} from "@/lib/api";
+import { useLocale } from "@/lib/i18n";
+import { cn, formatBytes } from "@/lib/utils";
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB client preview cap (re-checked server-side)
+
+function generateOperationKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `op_${crypto.randomUUID().replace(/-/g, "")}`;
+  }
+  return `op_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export function UploadPdfDialog({
+  open,
+  notebooks,
+  defaultNotebookId,
+  csrfToken,
+  usage,
+  onClose,
+  onUploaded,
+}: {
+  open: boolean;
+  notebooks: NotebookItem[];
+  defaultNotebookId: string | null;
+  csrfToken: string;
+  usage: UploadUsageSummary | null;
+  onClose: () => void;
+  onUploaded: (result: UploadDocumentResponse) => void;
+}) {
+  const { locale } = useLocale();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const errorBoxRef = useRef<HTMLDivElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  const [targetNotebookId, setTargetNotebookId] = useState<string>(
+    defaultNotebookId || notebooks[0]?.id || "",
+  );
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [customTitle, setCustomTitle] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateOperationKey());
+  const [errorMsg, setErrorMsg] = useState("");
+  const [errorCode, setErrorCode] = useState("");
+  const [canRetry, setCanRetry] = useState(false);
+  const [abortedNotice, setAbortedNotice] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    const preferred =
+      defaultNotebookId && notebooks.some((n) => n.id === defaultNotebookId)
+        ? defaultNotebookId
+        : notebooks[0]?.id || "";
+    const timer = setTimeout(() => {
+      setTargetNotebookId(preferred);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [open, defaultNotebookId, notebooks]);
+
+  useEffect(() => {
+    if (errorMsg) {
+      errorBoxRef.current?.focus();
+    }
+  }, [errorMsg]);
+
+  const resetForm = () => {
+    uploadAbortRef.current?.abort();
+    setSelectedFile(null);
+    setCustomTitle("");
+    setErrorMsg("");
+    setErrorCode("");
+    setCanRetry(false);
+    setAbortedNotice("");
+    setDragging(false);
+    setUploading(false);
+    setIdempotencyKey(generateOperationKey());
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleClose = () => {
+    if (uploading) {
+      uploadAbortRef.current?.abort();
+    }
+    resetForm();
+    onClose();
+  };
+
+  const acceptFile = (file: File | null | undefined) => {
+    setErrorMsg("");
+    setErrorCode("");
+    setCanRetry(false);
+    setAbortedNotice("");
+    if (!file) return;
+
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith(".pdf") && file.type !== "application/pdf") {
+      setSelectedFile(null);
+      setErrorCode("UNSUPPORTED_FILE_TYPE");
+      setErrorMsg(
+        locale === "vi"
+          ? "Tệp này không phải là PDF hợp lệ. Vui lòng chọn tệp có phần mở rộng .pdf."
+          : "This file is not a valid PDF. Please select a .pdf file.",
+      );
+      return;
+    }
+    if (file.size === 0) {
+      setSelectedFile(null);
+      setErrorCode("EMPTY_FILE");
+      setErrorMsg(
+        locale === "vi"
+          ? "Tệp tải lên đang trống (0 B). Vui lòng chọn tệp PDF hợp lệ."
+          : "Selected file is empty (0 B). Please pick a valid PDF.",
+      );
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setSelectedFile(null);
+      setErrorCode("FILE_TOO_LARGE");
+      setErrorMsg(
+        locale === "vi"
+          ? `Tài liệu vượt quá dung lượng cho phép (${formatBytes(MAX_UPLOAD_BYTES)}).`
+          : `Document exceeds the maximum upload size (${formatBytes(MAX_UPLOAD_BYTES)}).`,
+      );
+      return;
+    }
+
+    setSelectedFile(file);
+    setCustomTitle(file.name.replace(/\.pdf$/i, ""));
+    setIdempotencyKey(generateOperationKey());
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    if (uploading) return;
+    const file = e.dataTransfer.files?.[0];
+    acceptFile(file);
+  };
+
+  const submitUpload = async (reuseExistingKey = false) => {
+    if (!selectedFile || !targetNotebookId) return;
+    const opKey = reuseExistingKey ? idempotencyKey : idempotencyKey;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
+    setUploading(true);
+    setErrorMsg("");
+    setErrorCode("");
+    setAbortedNotice("");
+    setCanRetry(false);
+
+    try {
+      const result = await uploadNotebookPdf(targetNotebookId, selectedFile, {
+        title: customTitle.trim() || undefined,
+        idempotencyKey: opKey,
+        csrfToken,
+        signal: controller.signal,
+      });
+      resetForm();
+      onUploaded(result);
+      onClose();
+    } catch (err: unknown) {
+      if (controller.signal.aborted) {
+        setAbortedNotice(
+          locale === "vi"
+            ? "Đã dừng chờ phản hồi từ trình duyệt. Nếu máy chủ đã tiếp nhận tệp, bấm Thử lại sẽ tái sử dụng cùng mã thao tác mà không tạo bản trùng."
+            : "Client request cancelled. If the server already accepted the file, retrying reuses the same operation ID without creating duplicates.",
+        );
+        setCanRetry(true);
+      } else if (err instanceof ApiError) {
+        setErrorCode(err.code);
+        setErrorMsg(err.message);
+        // Allow retry with same Idempotency-Key for transient/network/5xx errors; not for corrupted/unsupported files.
+        setCanRetry(err.status >= 500 || err.code === "request_failed");
+      } else {
+        setErrorCode("NETWORK_ERROR");
+        setErrorMsg(
+          locale === "vi"
+            ? "Kết nối bị gián đoạn trong khi gửi tài liệu. Bấm Thử lại để tiếp tục với cùng mã thao tác (không tạo bản trùng)."
+            : "Connection interrupted while uploading. Click Retry to resume safely with the same operation ID.",
+        );
+        setCanRetry(true);
+      }
+    } finally {
+      setUploading(false);
+      uploadAbortRef.current = null;
+    }
+  };
+
+  const quotaExhausted =
+    usage !== null && usage.upload_limit !== null && (usage.remaining_uploads ?? 0) <= 0;
+
+  return (
+    <Dialog
+      open={open}
+      title={locale === "vi" ? "Thêm tài liệu PDF" : "Add PDF document"}
+      onClose={handleClose}
+    >
+      <div className="space-y-4 pt-1">
+        {/* Upload Quota Summary Strip */}
+        {usage ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-ink-secondary">
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              {usage.upload_limit !== null ? (
+                <span>
+                  {locale === "vi"
+                    ? `Lượt tải PDF kỳ ${usage.billing_period}: ${usage.used_uploads}/${usage.upload_limit}`
+                    : `PDF uploads (${usage.billing_period}): ${usage.used_uploads}/${usage.upload_limit}`}
+                </span>
+              ) : (
+                <span>
+                  {locale === "vi"
+                    ? `Đã tải ${usage.used_uploads} PDF kỳ ${usage.billing_period} (Gói ${usage.plan_code.toUpperCase()})`
+                    : `${usage.used_uploads} PDFs uploaded (${usage.plan_code.toUpperCase()})`}
+                </span>
+              )}
+            </span>
+            <Badge tone={quotaExhausted ? "warning" : "default"}>
+              {quotaExhausted
+                ? locale === "vi"
+                  ? "Hết lượt kỳ này"
+                  : "Limit reached"
+                : locale === "vi"
+                  ? "PDF lỗi không trừ lượt"
+                  : "Failed PDFs don't consume quota"}
+            </Badge>
+          </div>
+        ) : null}
+
+        {/* Focusable Error Summary (UI UX Pro Max accessibility standard) */}
+        {errorMsg ? (
+          <div
+            ref={errorBoxRef}
+            role="alert"
+            tabIndex={-1}
+            className="flex items-start gap-2.5 rounded-xl border border-danger/35 bg-danger-bg p-3.5 text-xs text-danger focus:outline-none focus:ring-2 focus:ring-danger"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p className="font-semibold">
+                {locale === "vi" ? "Không thể tiếp nhận tệp PDF" : "Unable to accept PDF"}
+                {errorCode ? <span className="ml-1.5 font-mono text-[10.5px]">({errorCode})</span> : null}
+              </p>
+              <p className="leading-relaxed text-ink">{errorMsg}</p>
+            </div>
+          </div>
+        ) : null}
+
+        {abortedNotice ? (
+          <div
+            role="status"
+            className="rounded-xl border border-warning/35 bg-warning-bg p-3 text-xs text-warning"
+          >
+            {abortedNotice}
+          </div>
+        ) : null}
+
+        {/* Target Notebook Selector */}
+        <label className="block space-y-1.5 text-xs">
+          <span className="font-semibold text-ink">
+            {locale === "vi" ? "Notebook đích" : "Destination notebook"}
+          </span>
+          <select
+            aria-label={locale === "vi" ? "Chọn notebook đích" : "Select destination notebook"}
+            value={targetNotebookId}
+            disabled={uploading}
+            onChange={(e) => {
+              setTargetNotebookId(e.target.value);
+              setIdempotencyKey(generateOperationKey());
+            }}
+            className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs text-ink focus:border-primary focus:outline-none"
+          >
+            {notebooks.map((nb) => (
+              <option key={nb.id} value={nb.id}>
+                {nb.title} ({nb.document_count} PDF)
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* Drag & Drop Zone */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!uploading) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+          className={cn(
+            "relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-7 text-center transition-colors",
+            dragging
+              ? "border-primary bg-primary-soft/60"
+              : "border-border-strong bg-surface-muted/70 hover:border-primary/60",
+          )}
+        >
+          <input
+            ref={fileInputRef}
+            id="lexora-pdf-file-input"
+            type="file"
+            accept=".pdf,application/pdf"
+            disabled={uploading}
+            onChange={(e) => acceptFile(e.target.files?.[0])}
+            className="sr-only"
+          />
+          <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+            <FileUp className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <p className="mt-3 text-xs font-semibold text-ink">
+            {dragging
+              ? locale === "vi"
+                ? "Thả tệp PDF vào đây"
+                : "Drop PDF file here"
+              : locale === "vi"
+                ? "Kéo thả tệp PDF vào đây hoặc chọn từ máy tính"
+                : "Drag and drop a PDF here, or browse from device"}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">
+            {locale === "vi"
+              ? `Chỉ hỗ trợ .pdf · Tối đa ${formatBytes(MAX_UPLOAD_BYTES)} · Tối đa 200 trang (cấu hình phát triển)`
+              : `PDF only · Up to ${formatBytes(MAX_UPLOAD_BYTES)} · Up to 200 pages`}
+          </p>
+          <Button
+            variant="secondary"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="mt-3.5 !min-h-9 !px-3.5 !text-xs"
+          >
+            {locale === "vi" ? "Chọn tệp PDF" : "Choose PDF file"}
+          </Button>
+        </div>
+
+        {/* Selected File Preview */}
+        {selectedFile ? (
+          <div className="space-y-3 rounded-xl border border-primary/35 bg-primary-soft/25 p-3.5">
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-on-primary">
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-ink" title={selectedFile.name}>
+                    {selectedFile.name}
+                  </p>
+                  <p className="font-mono text-[11px] text-ink-muted">
+                    {formatBytes(selectedFile.size)} · Key {idempotencyKey.slice(0, 12)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => {
+                  setSelectedFile(null);
+                  setCustomTitle("");
+                  setErrorMsg("");
+                  setCanRetry(false);
+                  if (fileInputRef.current) fileInputRef.current.value = "";
+                }}
+                aria-label={locale === "vi" ? "Bỏ tệp đã chọn" : "Remove selected file"}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface hover:text-danger disabled:opacity-40"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <Input
+              label={locale === "vi" ? "Tiêu đề hiển thị (tùy chọn)" : "Document title (optional)"}
+              value={customTitle}
+              disabled={uploading}
+              onChange={(e) => setCustomTitle(e.target.value)}
+            />
+          </div>
+        ) : null}
+
+        {/* Uploading Indeterminate Bar */}
+        {uploading ? (
+          <div role="status" className="space-y-2 rounded-xl border border-border bg-surface-muted p-3 text-xs">
+            <div className="flex items-center justify-between gap-2 text-primary">
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                {locale === "vi"
+                  ? "Đang tải lên và kiểm tra định dạng PDF…"
+                  : "Uploading and validating PDF…"}
+              </span>
+              <button
+                type="button"
+                onClick={() => uploadAbortRef.current?.abort()}
+                className="text-[11px] font-medium text-ink-muted underline hover:text-danger"
+              >
+                {locale === "vi" ? "Dừng chờ" : "Cancel wait"}
+              </button>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas-subtle">
+              <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+            </div>
+          </div>
+        ) : null}
+
+        {/* Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+            <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            {locale === "vi"
+              ? "Hỗ trợ gửi lại an toàn (Idempotent)"
+              : "Idempotent retry safe"}
+          </span>
+
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={handleClose}>
+              {locale === "vi" ? "Hủy" : "Cancel"}
+            </Button>
+            {canRetry && selectedFile ? (
+              <Button disabled={uploading} onClick={() => void submitUpload(true)}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{locale === "vi" ? "Thử lại" : "Retry"}</span>
+              </Button>
+            ) : (
+              <Button
+                disabled={!selectedFile || !targetNotebookId || uploading}
+                onClick={() => void submitUpload(false)}
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <span>{locale === "vi" ? "Đang tải lên…" : "Uploading…"}</span>
+                  </>
+                ) : (
+                  <>
+                    <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{locale === "vi" ? "Tải lên" : "Upload"}</span>
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
