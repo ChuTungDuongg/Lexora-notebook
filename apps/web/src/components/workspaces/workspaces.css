@@ -1,7 +1,7 @@
-/* Shared Workspace UI & Sculpted Lexora Folder Styles (Light + Dark WCAG AA) */
+/* Research Studio shared workspace surfaces. */
 
-/* Quiet, compact product typography; the landing and Lexora wordmark keep Lexend. */
-.lexora-user-shell {font-family:"Segoe UI",system-ui,sans-serif;letter-spacing:normal;line-height:1.5}
+/* Vietnamese-complete typography shared with landing and operations. */
+.lexora-user-shell {font-family:var(--font-sans);letter-spacing:normal;line-height:1.5}
 .lexora-user-shell [data-brand="lexora"] {font-family:var(--font-sans)}
 .lexora-user-shell .lx-button {border-radius:7px;font-weight:600}
 .lexora-user-shell input,.lexora-user-shell select {border-radius:7px}
@@ -44,14 +44,14 @@
 .lx-table-wrap th,.lx-table-wrap td{padding:12px 16px;border-top:1px solid var(--color-border);font-size:12px;overflow-wrap:anywhere}
 .lx-table-wrap th{background:var(--color-surface-muted);color:var(--color-ink-muted);font-weight:600}
 .lx-dialog{background:var(--color-surface);color:var(--color-ink);border:1px solid var(--color-border);border-radius:18px;width:min(540px,calc(100vw - 32px));max-height:90dvh;padding:22px;position:fixed;inset:0;margin:auto;overflow:auto;box-shadow:var(--shadow-lg)}
-.lx-dialog::backdrop{background:rgba(16,36,33,.52)}
+.lx-dialog::backdrop{background:var(--color-primary-soft)}
 .lx-dialog h2{font-size:18px;font-weight:600}
 .lx-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .lx-tabs button{padding:8px 14px;min-height:40px;border-radius:8px;cursor:pointer}
 .lx-tabs button[aria-selected=true]{background:var(--color-primary);color:var(--color-on-primary)}
 .lx-empty,.lx-loading{padding:44px 24px;color:var(--color-ink-muted);text-align:center}
 .lx-skeleton{height:56px;margin:12px 0;border-radius:12px;background:var(--color-border)}
-.lx-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);right:auto;bottom:auto;max-width:min(520px,calc(100vw - 32px));background:var(--color-surface-dark);color:#f4f7f6;padding:12px 16px;border-radius:12px;border:1px solid var(--color-border);display:flex;align-items:center;gap:12px;z-index:100;box-shadow:var(--shadow-md);font-size:13px}
+.lx-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);right:auto;bottom:auto;max-width:min(520px,calc(100vw - 32px));background:var(--color-surface-dark);color:var(--color-surface);padding:12px 16px;border-radius:12px;border:1px solid var(--color-border);display:flex;align-items:center;gap:12px;z-index:100;box-shadow:var(--shadow-md);font-size:13px}
 .lx-quota{-webkit-appearance:none;appearance:none;border:none;border-radius:999px;overflow:hidden;background:var(--color-canvas-subtle);height:8px;width:100%;margin:8px 0}
 .lx-quota::-webkit-progress-bar{background:var(--color-canvas-subtle);border-radius:999px}
 .lx-quota::-webkit-progress-value{background:var(--color-primary);border-radius:999px}
@@ -62,215 +62,20 @@
 /* =====================================================================
    SCULPTED LAYERED NOTEBOOK FOLDER (Ref 02 Kintsugi × Lexora Emerald)
    ===================================================================== */
-.lx-folder-card {
-  position: relative;
-  min-height: 204px;
-  padding-top: 56px;
-  isolation: isolate;
-  transform: translateY(0);
-}
+.lx-folder-card { min-height:160px; border:1px solid var(--color-border); background:var(--color-surface); }
+.lx-folder-selected { border-color:var(--color-primary); background:var(--color-primary-soft); }
+.lx-folder-open-selected { background:var(--color-primary);color:var(--color-on-primary); }
 
-.lx-folder-card:hover {
-  transform: translateY(-2px);
-}
-
-.lx-folder-back {
-  position: absolute;
-  inset: 0;
-  border-radius: 22px;
-  transition: background 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
-}
-
-.lx-folder-tab {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 44%;
-  height: 24px;
-  border-top-left-radius: 22px;
-  border-top-right-radius: 14px;
-}
-
-.lx-folder-paper-rear {
-  position: absolute;
-  top: 10px;
-  left: 16px;
-  right: 16px;
-  height: 64px;
-  border-radius: 12px;
-  background: var(--color-surface-muted);
-  border: 1px solid var(--color-border);
-  opacity: 0.75;
-  transform: translateY(2px) scale(0.96);
-  transition: transform 220ms var(--ease-editorial);
-}
-
-.lx-folder-paper-front {
-  position: absolute;
-  top: 14px;
-  left: 12px;
-  right: 12px;
-  height: 74px;
-  border-radius: 12px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  box-shadow: 0 4px 12px rgba(17, 26, 23, 0.06);
-  transform: translateY(0);
-  transition: transform 220ms var(--ease-editorial), box-shadow 220ms ease;
-}
-
-.lx-folder-card:hover .lx-folder-paper-rear {
-  transform: translateY(-3px) scale(0.97);
-}
-
-.lx-folder-card:hover .lx-folder-paper-front {
-  transform: translateY(-5px);
-  box-shadow: 0 8px 18px rgba(17, 26, 23, 0.09);
-}
-
-.lx-folder-flap {
-  min-height: 148px;
-  border-bottom-left-radius: 21px;
-  border-bottom-right-radius: 21px;
-  border-top-right-radius: 14px;
-  transition: background 200ms ease, box-shadow 200ms ease;
-}
-
-/* Default Folder State (Ivory / Soft Mint) */
-.lx-folder-default .lx-folder-back {
-  background: linear-gradient(180deg, #e7f1eb 0%, #eff6f1 100%);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-xs);
-}
-
-.lx-folder-default:hover .lx-folder-back {
-  border-color: var(--color-border-strong);
-  box-shadow: var(--shadow-sm);
-}
-
-.lx-folder-default .lx-folder-flap {
-  background: linear-gradient(180deg, rgba(248, 252, 249, 0.96) 0%, #f1f7f3 100%);
-  border-top: 1px solid rgba(255, 255, 255, 0.8);
-}
-
-.lx-folder-default .lx-folder-notch path {
-  fill: #f8fcf9;
-}
-
-/* Selected Folder State (Lexora Emerald Green) */
-.lx-folder-selected .lx-folder-back {
-  background: linear-gradient(160deg, #1b7367 0%, #165b52 100%);
-  border: 1px solid #104941;
-  box-shadow: 0 14px 28px rgba(22, 91, 82, 0.24);
-}
-
-.lx-folder-selected .lx-folder-paper-rear {
-  background: rgba(255, 255, 255, 0.55);
-  border-color: rgba(255, 255, 255, 0.45);
-  transform: translateY(-2px) scale(0.96);
-}
-
-.lx-folder-selected .lx-folder-paper-front {
-  background: #ffffff;
-  border-color: rgba(255, 255, 255, 0.9);
-  transform: translateY(-5px);
-}
-
-.lx-folder-selected .lx-folder-flap {
-  background: linear-gradient(165deg, rgba(22, 114, 102, 0.96) 0%, #165b52 55%, #114b43 100%);
-  border-top: 1px solid rgba(255, 255, 255, 0.22);
-}
-
-.lx-folder-selected .lx-folder-notch path {
-  fill: #167266;
-}
-
-/* Dark Mode Folder & Badge Tuning (Warm Charcoal & Muted Sage) */
-[data-theme="dark"] .lx-folder-default .lx-folder-back {
-  background: linear-gradient(180deg, #252828 0%, #1f2121 100%);
-  border-color: var(--color-border);
-}
-
-[data-theme="dark"] .lx-folder-default .lx-folder-paper-rear {
-  background: #2b2f2f;
-  border-color: var(--color-border);
-}
-
-[data-theme="dark"] .lx-folder-default .lx-folder-paper-front {
-  background: #323736;
-  border-color: var(--color-border-strong);
-}
-
-[data-theme="dark"] .lx-folder-default .lx-folder-flap {
-  background: linear-gradient(180deg, #262929 0%, #202222 100%);
-  border-top-color: rgba(228, 230, 228, 0.07);
-}
-
-[data-theme="dark"] .lx-folder-default .lx-folder-notch path {
-  fill: #262929;
-}
-
-[data-theme="dark"] .lx-folder-selected .lx-folder-back {
-  background: linear-gradient(160deg, #296b5e 0%, #1f5349 100%);
-  border-color: #4d9989;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
-}
-
-[data-theme="dark"] .lx-folder-selected .lx-folder-paper-rear {
-  background: rgba(212, 224, 220, 0.35);
-  border-color: rgba(212, 224, 220, 0.25);
-}
-
-[data-theme="dark"] .lx-folder-selected .lx-folder-paper-front {
-  background: #cdd9d5;
-  color: #181c1b;
-}
-
-[data-theme="dark"] .lx-folder-selected .lx-folder-paper-front p {
-  color: #1f2826;
-}
-
-[data-theme="dark"] .lx-folder-selected .lx-folder-flap {
-  background: linear-gradient(165deg, #266458 0%, #1d4e45 100%);
-}
-
-[data-theme="dark"] .lx-folder-selected .lx-folder-notch path {
-  fill: #266458;
-}
-
-.lx-folder-open-selected {
-  background: #ffffff;
-  color: #165b52;
-}
-
-.lx-folder-open-selected:hover {
-  background: #e0f2ec;
-}
-
-[data-theme="dark"] .lx-folder-open-selected {
-  background: rgba(22, 23, 23, 0.82);
-  color: #e4e6e4;
-  border: 1px solid rgba(228, 230, 228, 0.14);
-}
-
-[data-theme="dark"] .lx-folder-open-selected:hover {
-  background: #161717;
-}
-
-[data-theme="dark"] .lx-badge,
-[data-theme="dark"] .lx-secondary,
-[data-theme="dark"] .lx-mark {
-  color: #7cc0b1;
-}
-
-[data-theme="dark"] .lx-badge-warning {
-  color: var(--color-warning);
-}
-
-[data-theme="dark"] .lx-badge-danger {
-  color: var(--color-danger);
-}
-
-[data-theme="dark"] .lx-badge-muted {
-  color: var(--color-ink-secondary);
+/* Keep the reading action visible without sideways scrolling on narrow screens. */
+@media (max-width: 767px) {
+  .lx-document-table table, .lx-document-table tbody { display:block; width:100%; }
+  .lx-document-table thead { display:none; }
+  .lx-document-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; padding:16px; }
+  .lx-document-table td { min-width:0; padding:0; }
+  .lx-document-table td:first-child { grid-column:1 / -1; }
+  .lx-document-table td:first-child .min-w-0 { max-width:100%; }
+  .lx-document-table td:nth-child(2), .lx-document-table td:nth-child(3),
+  .lx-document-table td:nth-child(4), .lx-document-table td:nth-child(6) { display:none; }
+  .lx-document-table td:last-child { align-self:end; }
+  .lx-document-table td:last-child a { min-height:44px; }
 }

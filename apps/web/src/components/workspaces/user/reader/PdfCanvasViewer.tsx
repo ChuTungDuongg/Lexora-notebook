@@ -12,6 +12,7 @@ interface RenderedPage {
 }
 
 export function PdfCanvasViewer({
+  visible = true,
   versionId,
   zoom,
   currentPage,
@@ -21,6 +22,7 @@ export function PdfCanvasViewer({
   showThumbnails,
   highlight,
 }: {
+  visible?: boolean;
   versionId: string;
   zoom: number;
   currentPage: number;
@@ -44,11 +46,13 @@ export function PdfCanvasViewer({
   const observedPageRef = useRef<number | null>(null);
   const programmaticScrollRef = useRef(false);
   const previousHighlightRef = useRef<TranslationBlock | null | undefined>(null);
+  const previousZoomRef = useRef(zoom);
 
   // Load real protected PDF binary via authenticated endpoint (never static URL or iframe).
   useEffect(() => {
     const controller = new AbortController();
     let destroyed = false;
+    const canvases=canvasMapRef.current;const thumbs=thumbMapRef.current;
 
     async function loadPdf() {
       setLoading(true);
@@ -72,6 +76,7 @@ export function PdfCanvasViewer({
         if (destroyed || controller.signal.aborted) return;
 
         const pdfjs = await import("pdfjs-dist");
+        if (destroyed || controller.signal.aborted) return;
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
         const loadingTask = pdfjs.getDocument({ data: bytes });
@@ -115,6 +120,7 @@ export function PdfCanvasViewer({
     return () => {
       destroyed = true;
       controller.abort();
+      for (const canvas of [...canvases.values(), ...thumbs.values()]) { canvas.width=0; canvas.height=0; }
       pdfDocRef.current = null;
       const task = loadingTaskRef.current;
       loadingTaskRef.current = null;
@@ -145,7 +151,8 @@ export function PdfCanvasViewer({
           canvas.width = Math.floor(viewport.width * dpr);
           canvas.height = Math.floor(viewport.height * dpr);
           canvas.style.width = `${Math.floor(viewport.width)}px`;
-          canvas.style.height = `${Math.floor(viewport.height)}px`;
+          // max-width may shrink this canvas on mobile; preserve the bitmap ratio.
+          canvas.style.height = "auto";
           const ctx = canvas.getContext("2d");
           if (!ctx) continue;
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -160,7 +167,7 @@ export function PdfCanvasViewer({
             thumb.width = Math.floor(tvp.width * dpr);
             thumb.height = Math.floor(tvp.height * dpr);
             thumb.style.width = `${Math.floor(tvp.width)}px`;
-            thumb.style.height = `${Math.floor(tvp.height)}px`;
+            thumb.style.height = "auto";
             const tctx = thumb.getContext("2d");
             if (tctx) {
               tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -189,11 +196,40 @@ export function PdfCanvasViewer({
     };
   }, [pages, zoom, showThumbnails]);
 
+  // Resize changes rendered CSS geometry independently of PDF coordinates.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || !highlight) return;
+    let frame = 0;
+    let previousWidth = root.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const width = root.clientWidth;
+      const resized = width > 0 && previousWidth > 0 && width !== previousWidth;
+      previousWidth = width;
+      // Hiding/revealing a mounted mobile pane must preserve its reading position.
+      if (!resized) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const target = pageWrapMapRef.current.get(highlight.page_number);
+        if (!target || !root.clientHeight) return;
+        const box = target.getBoundingClientRect();
+        const viewport = root.getBoundingClientRect();
+        const center = box.height * (highlight.bbox[1] + highlight.bbox[3]) / 2;
+        root.scrollTop += box.top - viewport.top + center - root.clientHeight / 2;
+      });
+    });
+    observer.observe(root);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [highlight, pages]);
+
   // Explicit navigation scrolls; observing a normal scroll must never snap the page.
   useEffect(() => {
     const highlightChanged = previousHighlightRef.current !== highlight;
+    const zoomChanged = previousZoomRef.current !== zoom;
+    previousZoomRef.current = zoom;
     previousHighlightRef.current = highlight;
-    if (observedPageRef.current === currentPage && !highlightChanged) return;
+    if (!visible) return;
+    if (observedPageRef.current === currentPage && !highlightChanged && !zoomChanged) return;
     const target = pageWrapMapRef.current.get(currentPage);
     const scroller = scrollRef.current;
     if (!target || !scroller) return;
@@ -208,7 +244,7 @@ export function PdfCanvasViewer({
     observedPageRef.current = currentPage;
     const frame = requestAnimationFrame(() => { programmaticScrollRef.current = false; });
     return () => cancelAnimationFrame(frame);
-  }, [currentPage, highlight, pages]);
+  }, [currentPage, highlight, pages, zoom, visible]);
 
   useEffect(() => {
     if (loading || !pages.length) return;
@@ -315,7 +351,7 @@ export function PdfCanvasViewer({
               highlight.bbox.length === 4 ? (
                 <span
                   data-testid="pdf-block-highlight"
-                  className="pointer-events-none absolute z-10 border-2 border-emerald-600 bg-emerald-300/30"
+                  className="pointer-events-none absolute z-10 border-2 border-primary bg-primary/20"
                   style={{
                     left: `${highlight.bbox[0] * 100}%`,
                     top: `${highlight.bbox[1] * 100}%`,

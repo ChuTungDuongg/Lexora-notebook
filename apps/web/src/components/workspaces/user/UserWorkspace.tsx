@@ -1,4 +1,6 @@
 "use client";
+import { AccountQuotaPanel } from "./AccountQuotaPanel";
+import { useSmartRefresh } from "@/lib/useSmartRefresh";
 import { workspaceText } from "@/lib/workspace-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,21 +10,18 @@ import {
   FolderPlus,
   LayoutGrid,
   List,
-  LockKeyhole,
   PanelRight,
   Plus,
   Search,
   Upload,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   Dialog,
   EmptyState,
   ErrorState,
   Input,
   LoadingState,
-  Select,
   Sheet,
   Toast,
 } from "@/components/ui";
@@ -47,7 +46,7 @@ import {
   renameNotebook,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
-import { cn, formatBytes, formatTimestamp } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 import { DocumentInfoPanel } from "./DocumentInfoPanel";
 import { DocumentList } from "./DocumentList";
 import type { UserNavSection } from "./LibrarySidebar";
@@ -109,9 +108,6 @@ export function UserWorkspace({
   );
   const [quota, setQuota] = useState<UserQuotaResponse | null>(null);
   const [usageHistory, setUsageHistory] = useState<AiOperationItem[]>([]);
-  const [expandedUsageOpId, setExpandedUsageOpId] = useState<string | null>(
-    null,
-  );
 
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -142,23 +138,7 @@ export function UserWorkspace({
     setUploadUsage(null);
     setQuota(null);
     setUsageHistory([]);
-    setExpandedUsageOpId(null);
     setSearch("");
-  }, []);
-
-  const syncQuotaOnly = useCallback(async () => {
-    try {
-      const [usageRes, quotaRes, historyRes] = await Promise.all([
-        fetchUploadUsage().catch(() => null),
-        fetchUserQuota().catch(() => null),
-        fetchUserUsageHistory({ limit: 30 }).catch(() => null),
-      ]);
-      if (usageRes) setUploadUsage(usageRes);
-      if (quotaRes) setQuota(quotaRes);
-      if (historyRes) setUsageHistory(historyRes.operations);
-    } catch {
-      // Ignore transient focus-sync errors
-    }
   }, []);
 
   const loadLibrary = useCallback(async () => {
@@ -226,19 +206,11 @@ export function UserWorkspace({
     };
   }, [session.user.id, clearAccountState, loadLibrary]);
 
-  // Keep two windows of the same account synchronized on focus / visibility restore.
-  useEffect(() => {
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "hidden") return;
-      void syncQuotaOnly();
-    };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-    return () => {
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [syncQuotaOnly]);
+  const refreshQuota = useCallback(async (signal:AbortSignal) => {
+    const [result, uploads, history] = await Promise.all([fetchUserQuota(signal), fetchUploadUsage(signal), fetchUserUsageHistory({limit:30},signal)]);
+    if (!signal.aborted) { setQuota(result); setUploadUsage(uploads); setUsageHistory(history.operations); }
+  }, []);
+  useSmartRefresh(refreshQuota, false, session.user.id);
 
   // Load documents for the currently opened notebook.
   useEffect(() => {
@@ -317,6 +289,7 @@ export function UserWorkspace({
     const controller = new AbortController();
 
     const pollOnce = async () => {
+      if (document.hidden) { timer=setTimeout(()=>void pollOnce(),4000); return; }
       let anyFinished = false;
       for (const vid of versionIds) {
         if (cancelled) return;
@@ -374,7 +347,7 @@ export function UserWorkspace({
           return;
         }
         const delay =
-          typeof document !== "undefined" && document.hidden ? 5000 : 1500;
+          typeof document !== "undefined" && document.hidden ? 10000 : 4000;
         timer = setTimeout(() => void pollOnce(), delay);
       }
     };
@@ -572,7 +545,8 @@ export function UserWorkspace({
           {section === "library" && activeNotebook ? (
             <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 lg:px-6">
               <div className="flex min-w-0 items-center gap-2">
-                {section === "library" && activeNotebook ? (
+
+            {section === "library" && activeNotebook ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -655,6 +629,7 @@ export function UserWorkspace({
 
           {/* Scrollable Content Region */}
           <div className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
+                {section === "library" && quota ? <button onClick={()=>setSection("account")} className="mb-4 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-4 py-3 text-left text-xs" data-testid="library-quota-summary"><span>{locale === "vi" ? "Token khả dụng" : "Available tokens"}: <b className="font-mono">{quota.available_tokens.toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}</b> · {locale === "vi" ? "Đang giữ" : "Held"}: {quota.held_tokens.toLocaleString()}</span><span className="text-primary">{locale === "vi" ? "Mô phỏng · Hạn mức & lịch sử →" : "Mock · Quota & history →"}</span></button> : null}
             {section === "library" ? (
               <div className="mx-auto max-w-5xl space-y-6">
                 {/* Page Title & Actions */}
@@ -836,7 +811,34 @@ export function UserWorkspace({
                   )
                 ) : (
                   <div className="space-y-8">
-                    <section aria-label="Notebooks">
+                    {/* Scoped Documents Quick Section */}
+                    {filteredDocuments.length > 0 ? (
+                      <section
+                        aria-labelledby="recent-docs-heading"
+                        className="space-y-3 border-t border-border pt-6"
+                      >
+                        <div className="flex items-center justify-between">
+                          <h2
+                            id="recent-docs-heading"
+                            className="text-sm font-semibold text-ink"
+                          >
+                            {locale === "vi"
+                              ? "Tài liệu của bạn"
+                              : "Your documents"}
+                          </h2>
+                          <span className="font-mono text-xs text-ink-muted">
+                            {filteredDocuments.length} PDF
+                          </span>
+                        </div>
+                        <DocumentList
+                          documents={filteredDocuments}
+                          viewMode="list"
+                          selectedDocumentId={selectedDocument?.id ?? null}
+                          onSelectDocument={(doc) => setSelectedDocument(doc)}
+                        />
+                      </section>
+                    ) : null}
+                    <details className="rounded-lg border border-border bg-surface p-4"><summary className="mb-3 cursor-pointer text-sm font-semibold">{locale === "vi" ? "Sắp xếp theo notebook" : "Organize by notebook"}</summary>
                       {filteredNotebooks.length === 0 ? (
                         <EmptyState
                           message={
@@ -943,396 +945,14 @@ export function UserWorkspace({
                           </table>
                         </div>
                       )}
-                    </section>
+                    </details>
 
-                    {/* Scoped Documents Quick Section */}
-                    {filteredDocuments.length > 0 ? (
-                      <section
-                        aria-labelledby="recent-docs-heading"
-                        className="space-y-3 border-t border-border pt-6"
-                      >
-                        <div className="flex items-center justify-between">
-                          <h2
-                            id="recent-docs-heading"
-                            className="text-sm font-semibold text-ink"
-                          >
-                            {locale === "vi"
-                              ? "Tài liệu của bạn"
-                              : "Your documents"}
-                          </h2>
-                          <span className="font-mono text-xs text-ink-muted">
-                            {filteredDocuments.length} PDF
-                          </span>
-                        </div>
-                        <DocumentList
-                          documents={filteredDocuments}
-                          viewMode="list"
-                          selectedDocumentId={selectedDocument?.id ?? null}
-                          onSelectDocument={(doc) => setSelectedDocument(doc)}
-                        />
-                      </section>
-                    ) : null}
                   </div>
                 )}
               </div>
             ) : null}
 
-            {section === "account" && workspaceData ? (
-              <div className="mx-auto max-w-3xl space-y-5">
-                <div>
-                  <h1 className="text-2xl font-semibold tracking-tight text-ink">
-                    {locale === "vi"
-                      ? t("Tài khoản & hạn mức")
-                      : "Account & Quota"}
-                  </h1>
-                  <p className="mt-1 text-xs text-ink-secondary">
-                    {locale === "vi"
-                      ? "Danh tính và phạm vi tài nguyên luôn được xác minh phía máy chủ."
-                      : "Identity and resource scope are strictly verified server-side."}
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border rounded-2xl border border-border bg-surface">
-                  <div className="p-5">
-                    <h2 className="text-sm font-semibold text-ink">
-                      {locale === "vi"
-                        ? "Thông tin định danh"
-                        : "Verified Identity"}
-                    </h2>
-                    <dl className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                      <div>
-                        <dt className="text-ink-muted">
-                          {locale === "vi" ? "Họ tên" : "Display name"}
-                        </dt>
-                        <dd className="mt-0.5 font-semibold text-ink">
-                          {session.user.display_name}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-ink-muted">Email</dt>
-                        <dd className="mt-0.5 font-mono text-ink">
-                          {session.user.email}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-ink-muted">
-                          {locale === "vi" ? "Mã định danh" : "Account ID"}
-                        </dt>
-                        <dd className="mt-0.5 font-mono text-ink">
-                          {session.user.id}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-ink-muted">
-                          {locale === "vi" ? "Gói dịch vụ" : "Plan"}
-                        </dt>
-                        <dd className="mt-0.5">
-                          <Badge>{workspaceData.plan.name}</Badge>
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  <div className="p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-sm font-semibold text-ink">
-                          {locale === "vi"
-                            ? `Sổ Token & Hạn mức — Gói ${workspaceData.plan.name}`
-                            : `Token Ledger — ${workspaceData.plan.name} Plan`}
-                        </h2>
-                        {quota ? (
-                          <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                            {locale === "vi"
-                              ? `Kỳ ${quota.billing_period} · Cấp lại vào ${formatTimestamp(quota.reset_at, locale)}`
-                              : `Period ${quota.billing_period} · Resets ${formatTimestamp(quota.reset_at, locale)}`}
-                          </p>
-                        ) : null}
-                      </div>
-                      <Badge
-                        tone={
-                          quota && !quota.can_use_ai ? "warning" : "default"
-                        }
-                      >
-                        {locale === "vi"
-                          ? "Sổ token trực tiếp"
-                          : "Live Token Ledger"}
-                      </Badge>
-                    </div>
-
-                    <p
-                      className="rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs font-medium text-ink"
-                      data-testid="account-quota-summary"
-                    >
-                      {quota
-                        ? (locale === "vi" ? quota.status_summary_vi : `${quota.settled_tokens.toLocaleString("en-US")} / ${quota.plan_tokens.toLocaleString("en-US")} tokens used · ${quota.available_tokens.toLocaleString("en-US")} available`)
-                        : `${workspaceData.plan.used_tokens.toLocaleString("vi-VN")} / ${workspaceData.plan.tokens.toLocaleString("vi-VN")} token / tháng`}
-                    </p>
-
-                    <progress
-                      className="lx-quota"
-                      aria-label="Hạn mức token kỳ hiện tại"
-                      max={quota?.plan_tokens ?? workspaceData.plan.tokens}
-                      value={
-                        quota
-                          ? quota.settled_tokens + quota.held_tokens
-                          : workspaceData.plan.used_tokens
-                      }
-                    />
-
-                    {quota ? (
-                      <dl className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
-                        <div className="rounded-xl border border-border bg-surface-muted p-3">
-                          <dt className="text-[11px] text-ink-muted">
-                            {locale === "vi" ? "Đã chốt" : "Settled"}
-                          </dt>
-                          <dd className="mt-1 font-mono font-semibold text-ink">
-                            {quota.settled_tokens.toLocaleString("vi-VN")}
-                          </dd>
-                        </div>
-                        <div className="rounded-xl border border-border bg-surface-muted p-3">
-                          <dt className="text-[11px] text-ink-muted">
-                            {locale === "vi" ? "Đang giữ" : "Held"}
-                          </dt>
-                          <dd className="mt-1 font-mono font-semibold text-warning">
-                            {quota.held_tokens.toLocaleString("vi-VN")}
-                          </dd>
-                        </div>
-                        <div className="rounded-xl border border-border bg-surface-muted p-3">
-                          <dt className="text-[11px] text-ink-muted">
-                            {locale === "vi" ? "Khả dụng" : "Available"}
-                          </dt>
-                          <dd className="mt-1 font-mono font-semibold text-primary">
-                            {quota.available_tokens.toLocaleString("vi-VN")}
-                          </dd>
-                        </div>
-                        <div className="rounded-xl border border-border bg-surface-muted p-3">
-                          <dt className="text-[11px] text-ink-muted">
-                            {locale === "vi"
-                              ? "Lexora hỗ trợ"
-                              : "Lexora subsidy"}
-                          </dt>
-                          <dd className="mt-1 font-mono font-semibold text-ink">
-                            {quota.subsidized_tokens.toLocaleString("vi-VN")}
-                          </dd>
-                        </div>
-                      </dl>
-                    ) : null}
-
-                    {/* Separate PDF Upload Counter & Sub-Buckets */}
-                    {quota ? (
-                      <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
-                        <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                          <p className="text-[11px] text-ink-muted">
-                            {locale === "vi"
-                              ? "Lượt tải PDF kỳ này (tách biệt)"
-                              : "PDF uploads (separate)"}
-                          </p>
-                          <p className="mt-1 font-mono font-semibold text-ink">
-                            {quota.upload_usage.upload_limit !== null
-                              ? `${quota.upload_usage.used_uploads} / ${quota.upload_usage.upload_limit} PDF`
-                              : `${quota.upload_usage.used_uploads} PDF`}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                          <p className="text-[11px] text-ink-muted">
-                            Lexora AI Pro
-                          </p>
-                          <p className="mt-1 font-mono font-semibold text-ink">
-                            {quota.pro.available.toLocaleString("vi-VN")} /{" "}
-                            {quota.pro.granted.toLocaleString("vi-VN")}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                          <p className="text-[11px] text-ink-muted">
-                            Lexora AI Ultra
-                          </p>
-                          <p className="mt-1 font-mono font-semibold text-ink">
-                            {quota.ultra.available.toLocaleString("vi-VN")} /{" "}
-                            {quota.ultra.granted.toLocaleString("vi-VN")}
-                          </p>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {quota &&
-                    (!quota.can_use_ai || !quota.can_upload_new_pdf) ? (
-                      <div
-                        role="status"
-                        className="rounded-xl border border-warning/35 bg-warning-bg p-3 text-xs text-warning"
-                      >
-                        <p className="font-semibold">
-                          {!quota.can_use_ai
-                            ? locale === "vi"
-                              ? "Đã hết token khả dụng trong kỳ này."
-                              : "Token quota exhausted for this period."
-                            : locale === "vi"
-                              ? "Đã dùng đủ lượt tải PDF gói Free trong kỳ này (vẫn hỏi đáp AI được trên PDF cũ)."
-                              : "Free PDF upload limit reached (AI Q&A still available on existing PDFs)."}
-                        </p>
-                        <p className="mt-1 text-ink">
-                          {locale === "vi"
-                            ? `Bạn vẫn đọc được toàn bộ tài liệu PDF cũ. Kỳ cấp lại tiếp theo: ${formatTimestamp(quota.reset_at, locale)}. Các gói tham khảo: Plus (800.000), Pro (2.000.000), Ultra (10.000.000) — thanh toán chưa kích hoạt trong P0.`
-                            : `Existing PDFs remain readable. Next reset: ${formatTimestamp(quota.reset_at, locale)}.`}
-                        </p>
-                      </div>
-                    ) : null}
-
-                    <Select
-                      label={t("Mô hình AI")}
-                      value={selectedModel}
-                      onChange={(e) => setSelectedModel(e.target.value)}
-                    >
-                      {workspaceData.models.map((m) => (
-                        <option
-                          key={m.name}
-                          value={m.name}
-                          disabled={!m.enabled}
-                        >
-                          {m.name}
-                          {!m.enabled ? " — Cần nâng gói" : ""}
-                        </option>
-                      ))}
-                    </Select>
-                    <p className="flex items-center gap-1.5 text-xs text-ink-muted">
-                      <LockKeyhole
-                        className="h-3.5 w-3.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        Lexora AI Pro dành cho Pro và Ultra; Lexora AI Ultra
-                        dành cho Ultra. VinAI chạy offline không qua sổ token
-                        online.
-                      </span>
-                    </p>
-                  </div>
-
-                  {/* Live Operation Usage History (1 row per operation, expandable attempts) */}
-                  <div className="p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-ink">
-                        {locale === "vi"
-                          ? "Lịch sử tiêu dùng AI (Mô phỏng Gateway)"
-                          : "AI Usage History"}
-                      </h2>
-                      <span className="font-mono text-xs text-ink-muted">
-                        {usageHistory.length}{" "}
-                        {locale === "vi" ? "thao tác" : "ops"}
-                      </span>
-                    </div>
-                    {usageHistory.length === 0 ? (
-                      <p className="text-xs text-ink-muted">
-                        {locale === "vi"
-                          ? "Chưa có lượt gọi AI nào trong kỳ này. Tải PDF để đọc không trừ token."
-                          : "No AI operations recorded yet. Uploading PDFs for reading never deducts tokens."}
-                      </p>
-                    ) : (
-                      <div className="overflow-x-auto rounded-xl border border-border">
-                        <table className="w-full border-collapse text-left text-xs">
-                          <thead>
-                            <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold text-ink-muted">
-                              <th scope="col" className="px-3 py-2">
-                                {locale === "vi" ? t("Thao tác") : "Operation"}
-                              </th>
-                              <th scope="col" className="px-3 py-2">
-                                {locale === "vi" ? "Mô hình" : "Model"}
-                              </th>
-                              <th scope="col" className="px-3 py-2">
-                                {locale === "vi" ? "Trạng thái" : "Status"}
-                              </th>
-                              <th scope="col" className="px-3 py-2">
-                                {locale === "vi"
-                                  ? "Trừ gói / Hỗ trợ"
-                                  : "Plan / Subsidy"}
-                              </th>
-                              <th scope="col" className="px-3 py-2">
-                                {locale === "vi" ? "Chi tiết" : "Details"}
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border">
-                            {usageHistory.map((op) => {
-                              const isOpen = expandedUsageOpId === op.id;
-                              return (
-                                <tr key={op.id} className="align-top">
-                                  <td className="px-3 py-2">
-                                    <p className="font-medium text-ink">
-                                      {op.operation_type === "translate"
-                                        ? "Dịch thử"
-                                        : "Hỏi đáp"}
-                                    </p>
-                                    <p className="font-mono text-[10px] text-ink-muted">
-                                      {op.id}
-                                    </p>
-                                  </td>
-                                  <td className="px-3 py-2 font-mono text-[11px] text-ink-secondary">
-                                    {op.model_label || op.model_id}
-                                  </td>
-                                  <td className="px-3 py-2">
-                                    <Badge
-                                      tone={
-                                        op.status === "settled"
-                                          ? "default"
-                                          : op.status === "released"
-                                            ? "muted"
-                                            : "warning"
-                                      }
-                                    >
-                                      {op.status}
-                                    </Badge>
-                                  </td>
-                                  <td className="px-3 py-2 font-mono text-[11px] text-ink">
-                                    {op.plan_charged_tokens.toLocaleString(
-                                      "vi-VN",
-                                    )}
-                                    {op.subsidized_tokens > 0
-                                      ? ` (+${op.subsidized_tokens.toLocaleString("vi-VN")} hỗ trợ)`
-                                      : ""}
-                                  </td>
-                                  <td className="px-3 py-2">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedUsageOpId(
-                                          isOpen ? null : op.id,
-                                        )
-                                      }
-                                      className="text-[11px] font-medium text-primary hover:underline"
-                                    >
-                                      {isOpen
-                                        ? "Ẩn"
-                                        : `${op.attempts.length} attempt`}
-                                    </button>
-                                    {isOpen ? (
-                                      <div className="mt-1 space-y-0.5 font-mono text-[10px] text-ink-muted">
-                                        <p>
-                                          Kỳ: {op.billing_period} · Key:{" "}
-                                          {op.idempotency_key}
-                                        </p>
-                                        {op.attempts.map((a) => (
-                                          <p key={a.id}>
-                                            #{a.attempt_number} {a.status} ·
-                                            verified{" "}
-                                            {a.verified_tokens.toLocaleString(
-                                              "vi-VN",
-                                            )}
-                                          </p>
-                                        ))}
-                                      </div>
-                                    ) : null}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
+            {section === "account" && workspaceData ? <AccountQuotaPanel session={session} workspaceData={workspaceData} quota={quota} usageHistory={usageHistory} selectedModel={selectedModel} setSelectedModel={setSelectedModel}/> : null}
             {section === "desktop" ? (
               <div className="mx-auto max-w-3xl space-y-5">
                 <div>

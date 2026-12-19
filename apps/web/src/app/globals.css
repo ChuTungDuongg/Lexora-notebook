@@ -41,7 +41,7 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   scroll-padding-top: var(--nav-height);
   background-color: var(--color-canvas);
   color: var(--color-ink);
@@ -85,7 +85,9 @@ body {
   display: none;
 }
 
-/* Eye-friendly muted sage accent for text/icons in Dark Mode (WCAG AA) */
-[data-theme="dark"] .text-primary {
-  color: #7cc0b1;
-}
+
+.lx-reader-toolbar button { min-height: 36px; min-width: 36px; }
+.lx-reading-panes { isolation: isolate; }
+.lx-product-preview .source-sentence { border-left: 2px solid var(--color-primary); background: var(--color-primary-soft); padding: 16px; }
+@media(prefers-reduced-motion:no-preference){.lx-product-preview .source-sentence{animation:reading-reveal 900ms ease-out both}}
+@keyframes reading-reveal{from{opacity:.3;transform:translateY(6px)}to{opacity:1;transform:none}}

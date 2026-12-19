@@ -87,7 +87,7 @@ export function DocumentList({
 
   if (viewMode === "list") {
     return (
-      <div className="overflow-x-auto rounded-2xl border border-border bg-surface">
+      <div className="lx-document-table overflow-x-auto rounded-2xl border border-border bg-surface">
         <table className="w-full border-collapse text-left text-xs">
           <caption className="sr-only">
             {locale === "vi" ? "Danh sách tài liệu PDF" : "PDF documents list"}

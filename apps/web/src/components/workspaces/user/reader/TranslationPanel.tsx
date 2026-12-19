@@ -1,4 +1,5 @@
 "use client";
+import { useSmartRefresh } from "@/lib/useSmartRefresh";
 import { workspaceText } from "@/lib/workspace-copy";
 import { useLocale } from "@/lib/i18n";
 
@@ -44,6 +45,7 @@ export function TranslationPanel({
   currentPage,
   pages,
   onBlock,
+  onActiveChange,
   onAccessError,
 }: {
   versionId: string;
@@ -51,6 +53,7 @@ export function TranslationPanel({
   currentPage: number;
   pages: ExtractedPageItem[];
   onBlock: (block: TranslationBlock) => void;
+  onActiveChange: (active:boolean)=>void;
   onAccessError: (e: ApiError) => void;
 }) {
   const { locale } = useLocale();
@@ -75,6 +78,7 @@ export function TranslationPanel({
         const res = await apiFetch<DocumentTranslation>(endpoint, { signal });
         if (!signal?.aborted) {
           setData(res);
+          onActiveChange(!!res.job && !TERMINAL.includes(res.job.status));
           setLoading(false);
         }
         return res;
@@ -92,35 +96,16 @@ export function TranslationPanel({
         return null;
       }
     },
-    [endpoint, onAccessError],
+    [endpoint, onAccessError, onActiveChange],
   );
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      const res = await load(controller.signal);
-      if (controller.signal.aborted) return;
-      if (res?.job && !TERMINAL.includes(res.job.status))
-        timer = setTimeout(poll, document.hidden ? 5000 : 1500);
-    };
-    timer = setTimeout(() => {
-      setData(null);
-      setError("");
-      setSelected([]);
-      setLoading(true);
-      void poll();
-    }, 0);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [load, revision]);
+  const refresh = useCallback(async (signal:AbortSignal) => { const result = await load(signal); if (!result && !signal.aborted) throw new Error("Translation refresh failed"); }, [load]);
+  useSmartRefresh(refresh, !!data?.job && !TERMINAL.includes(data.job.status), `${versionId}:${revision}`, true);
   useEffect(() => {
     const block = data?.blocks.find((b) => b.page_number === currentPage);
     if (block)
       blockRefs.current
         .get(block.block_id)
-        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        ?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }, [currentPage, data?.blocks]);
   const prepare = async () => {
     setBusy(true);
@@ -210,7 +195,7 @@ export function TranslationPanel({
           </h2>
           <Badge>
             {job?.is_simulated
-              ? t("Mô phỏng")
+              ? (locale === "vi" ? "Mô phỏng · chưa dịch thật" : "Mock · not a real translation")
               : job
                 ? t("Provider thật")
                 : t("Chưa dịch")}
@@ -397,7 +382,7 @@ export function TranslationPanel({
                   aria-label={locale === "vi" ? `Đối chiếu đoạn ${block.block_id}, trang ${block.page_number}` : `Compare block ${block.block_id}, page ${block.page_number}`}
                 >
                   <span className="block whitespace-pre-wrap text-[15px] font-normal leading-7 text-ink">
-                    {block.target_text}
+                    {block.is_simulated ? block.target_text.replace(/^\[Mô phỏng[^\]]*\]\s*/u, "") : block.target_text}
                   </span>
                 </button>
               </div>

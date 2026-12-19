@@ -13,6 +13,7 @@ import { Badge, Button, EmptyState, ErrorState, LoadingState, Toast } from "@/co
 import { AuthMeResponse, apiFetch } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { cn, formatTimestamp } from "@/lib/utils";
+import { StaffTaskDetails } from "./StaffTaskDetails";
 import { OpsShell } from "../shared/OpsShell";
 
 interface Grant {
@@ -52,6 +53,7 @@ export function StaffWorkspace({
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selectedTask,setSelectedTask]=useState<{scope:string;id:string}|null>(null);
   const [acks, setAcks] = useState<string[]>([]);
   const [activeScope, setActiveScope] = useState<string>("all");
   const [search, setSearch] = useState("");
@@ -124,6 +126,7 @@ export function StaffWorkspace({
     if (!data) return [];
     const q = search.trim().toLowerCase();
     return Object.entries(data.sections)
+      .sort(([a],[b]) => Number(b === "ops_alerts")-Number(a === "ops_alerts"))
       .filter(([scope]) => activeScope === "all" || scope === activeScope)
       .map(([scope, rows]) => ({
         scope,
@@ -315,7 +318,7 @@ export function StaffWorkspace({
                       const isAcked = acks.includes(row.id);
                       return (
                         <tr key={row.id} className="hover:bg-canvas/60">
-                          <td className="px-4 py-3 font-mono font-semibold text-ink">{row.id}</td>
+                          <td className="px-4 py-3 font-mono font-semibold text-ink"><button className="min-h-9 text-primary underline underline-offset-4" onClick={()=>setSelectedTask({scope,id:row.id})} aria-label={`${locale === "vi" ? "Mở công việc" : "Open task"} ${row.id}`}>{row.id}</button></td>
                           <td className="px-4 py-3 text-ink-secondary">
                             {SCOPE_NAMES[scope] || scope}
                           </td>
@@ -367,6 +370,7 @@ export function StaffWorkspace({
         </div>
       </div>
 
+      {selectedTask && data.sections[selectedTask.scope]?.some(row=>row.id===selectedTask.id) ? <StaffTaskDetails id={selectedTask.id} scope={selectedTask.scope} scopeLabel={SCOPE_NAMES[selectedTask.scope]} status={data.sections[selectedTask.scope]?.find(row=>row.id===selectedTask.id)?.status ?? ""} busy={busy} acknowledged={acks.includes(selectedTask.id)} onAck={()=>void ack(selectedTask.id)} onClose={()=>setSelectedTask(null)}/> : null}
       <Toast message={toast} onClose={() => setToast("")} />
     </OpsShell>
   );

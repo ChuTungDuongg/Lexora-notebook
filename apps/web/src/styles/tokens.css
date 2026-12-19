@@ -1,127 +1,83 @@
-/* Lexora Design System Tokens (Synthesized via UI UX Pro Max + Dantora Art Direction) */
-
+/* Research Studio: semantic palette, shared by all role surfaces. */
 :root {
-  /* Surface & Canvas */
-  --color-canvas: #f2f8f4;
-  --color-canvas-subtle: #eaf3ed;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f6faf7;
-  --color-surface-dark: #102421;
-
-  /* Brand & Accent */
-  --color-primary: #165b52;
-  --color-primary-hover: #104941;
-  --color-primary-soft: #e0f2ec;
-  --color-on-primary: #ffffff;
-
-  --color-secondary: #0d8e85;
-  --color-secondary-soft: #d9f6ef;
-  --color-on-secondary: #ffffff;
-
-  --color-accent: #eef7a2;
-  --color-accent-hover: #e5f282;
-  --color-on-accent: #13251f;
-
-  /* Ink & Borders */
-  --color-ink: #111a17;
-  --color-ink-secondary: #465852;
-  --color-ink-muted: #5d7069;
-  --color-border: #d5e2da;
-  --color-border-strong: #b7ccc0;
-
-  /* Semantic Status */
-  --color-success: #157347;
-  --color-success-bg: #e7f6ee;
-  --color-warning: #9a5b08;
-  --color-warning-bg: #fef6e4;
-  --color-danger: #c62828;
-  --color-danger-bg: #fdecec;
-  --color-info: #165b52;
-  --color-info-bg: #e6f4f1;
-
-  /* Focus Ring */
-  --color-ring: #165b52;
-
-  /* Typography */
-  --font-sans: var(--font-lexend), "Lexend", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-
-  /* Spacing Rhythm (4/8px) */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.25rem;
-  --space-6: 1.5rem;
-  --space-8: 2rem;
-  --space-10: 2.5rem;
-  --space-12: 3rem;
-  --space-16: 4rem;
-  --space-20: 5rem;
-
-  /* Radii */
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1.125rem;
-  --radius-xl: 1.75rem;
-  --radius-pill: 9999px;
-
-  /* Elevation */
-  --shadow-xs: 0 1px 2px rgba(17, 26, 23, 0.05);
-  --shadow-sm: 0 4px 14px rgba(17, 26, 23, 0.05);
-  --shadow-md: 0 12px 32px rgba(17, 26, 23, 0.07);
-  --shadow-lg: 0 24px 56px rgba(16, 36, 33, 0.11);
-
-  /* Motion */
-  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
-  --duration-fast: 140ms;
-  --duration-normal: 240ms;
-  --duration-slow: 480ms;
-
-  /* Layout */
-  --nav-height: 4.75rem;
+ --color-canvas: #F4F5F7;
+ --color-canvas-subtle: #EAEDF2;
+ --color-surface: #FFFFFF;
+ --color-surface-muted: #F8F9FC;
+ --color-surface-dark: #192131;
+ --color-primary: #354FC4;
+ --color-primary-hover: #293EA0;
+ --color-primary-soft: #EBEFFF;
+ --color-on-primary: #FFFFFF;
+ --color-secondary: #4A5E99;
+ --color-secondary-soft: #EDF0F8;
+ --color-on-secondary: #FFFFFF;
+ --color-accent: #E0E7FF;
+ --color-accent-hover: #CFD9FF;
+ --color-on-accent: #263C98;
+ --color-ink: #202633;
+ --color-ink-secondary: #4B5567;
+ --color-ink-muted: #626D80;
+ --color-border: #DCE1EA;
+ --color-border-strong: #ADB8CD;
+ --color-success: #354FC4;
+ --color-success-bg: #EBEFFF;
+ --color-warning: #825100;
+ --color-warning-bg: #FFF4D9;
+ --color-danger: #B42338;
+ --color-danger-bg: #FFF0F2;
+ --color-info: #354FC4;
+ --color-info-bg: #EBEFFF;
+ --color-ring: #354FC4;
+ --color-pdf-paper: #FFFFFF;
+ --color-pdf-ink: #172033;
+ --font-sans: var(--font-vietnam), "Segoe UI", Arial, sans-serif;
+ --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+ --radius-sm: 0.375rem; --radius-md: 0.5rem; --radius-lg: 0.75rem; --radius-xl: 1rem; --radius-pill: 9999px;
+ --shadow-xs: 0 1px 2px #1018280a; --shadow-sm: 0 3px 10px #1018280d;
+ --shadow-md: 0 12px 28px #1018281a; --shadow-lg: 0 24px 50px #10182826;
+ --nav-height: 3.5rem; --ease-editorial: cubic-bezier(.22,1,.36,1);
+ --duration-fast: 140ms; --duration-normal: 200ms; --duration-slow: 350ms;
+ --space-1: 0.25rem;
+ --space-2: 0.5rem;
+ --space-3: 0.75rem;
+ --space-4: 1.0rem;
+ --space-5: 1.25rem;
+ --space-6: 1.5rem;
+ --space-8: 2.0rem;
+ --space-10: 2.5rem;
+ --space-12: 3.0rem;
+ --space-16: 4.0rem;
+ --space-20: 5.0rem;
 }
-
 [data-theme="dark"] {
-  /* Warm Charcoal & Muted Sage (Claude / Notion-inspired eye-comfort dark theme) */
-  --color-canvas: #161717;
-  --color-canvas-subtle: #1c1e1e;
-  --color-surface: #212323;
-  --color-surface-muted: #282b2b;
-  --color-surface-dark: #111212;
-
-  --color-primary: #2b7a6b;
-  --color-primary-hover: #338d7c;
-  --color-primary-soft: #1e312d;
-  --color-on-primary: #f4f7f6;
-
-  --color-secondary: #5aa897;
-  --color-secondary-soft: #1d2e2b;
-  --color-on-secondary: #141918;
-
-  --color-accent: #b8c48a;
-  --color-accent-hover: #c7d29c;
-  --color-on-accent: #181b19;
-
-  --color-ink: #e4e6e4;
-  --color-ink-secondary: #b0b6b3;
-  --color-ink-muted: #88908c;
-  --color-border: #2e3232;
-  --color-border-strong: #3e4443;
-
-  --color-success: #6bbf8e;
-  --color-success-bg: #1b2d23;
-  --color-warning: #d9a959;
-  --color-warning-bg: #2e271b;
-  --color-danger: #df7d7d;
-  --color-danger-bg: #311f20;
-  --color-info: #76b3a5;
-  --color-info-bg: #1b2c29;
-
-  --color-ring: #5aa897;
-
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.32);
-  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.38);
-  --shadow-lg: 0 24px 52px rgba(0, 0, 0, 0.48);
+ --color-canvas: #12151C;
+ --color-canvas-subtle: #171C26;
+ --color-surface: #1D2330;
+ --color-surface-muted: #242C3B;
+ --color-surface-dark: #0D1119;
+ --color-primary: #A7B8FF;
+ --color-primary-hover: #C4CEFF;
+ --color-primary-soft: #2B3657;
+ --color-on-primary: #151F41;
+ --color-secondary: #B6C3EB;
+ --color-secondary-soft: #28334B;
+ --color-on-secondary: #151F41;
+ --color-accent: #354571;
+ --color-accent-hover: #45588A;
+ --color-on-accent: #E4EAFF;
+ --color-ink: #EEF1F8;
+ --color-ink-secondary: #C0C8D8;
+ --color-ink-muted: #A3AEC3;
+ --color-border: #374257;
+ --color-border-strong: #657590;
+ --color-success: #A7B8FF;
+ --color-success-bg: #2B3657;
+ --color-warning: #F1CD7D;
+ --color-warning-bg: #392F1E;
+ --color-danger: #FFA7B6;
+ --color-danger-bg: #3E2430;
+ --color-info: #A7B8FF;
+ --color-info-bg: #2B3657;
+ --color-ring: #A7B8FF;
 }

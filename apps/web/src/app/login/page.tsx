@@ -8,9 +8,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
-  KeyRound,
-  Lock,
-  Shield,
   UserCheck,
 } from "lucide-react";
 import {
@@ -80,7 +77,12 @@ function LoginContent() {
 
   const errorCode = searchParams.get("error") || searchParams.get("reason") || "";
   const nextPath = searchParams.get("next") || "";
-  const banner = errorCode ? ERROR_MESSAGES[errorCode] : null;
+  const originalBanner = errorCode ? ERROR_MESSAGES[errorCode] : null;
+  const banner = originalBanner && locale === "en" ? {
+    ...originalBanner,
+    title: errorCode === "session_expired" ? "Your session has expired" : errorCode === "session_revoked" ? "Your session was revoked" : errorCode === "logged_out" ? "Signed out" : "Sign in to continue",
+    body: errorCode === "logged_out" ? "Your previous session has ended." : "Choose an account below to start a new session and continue.",
+  } : originalBanner;
 
   useEffect(() => {
     let active = true;
@@ -130,7 +132,7 @@ function LoginContent() {
           </Link>
           <div className="flex items-center gap-2.5">
             <span className="hidden font-mono text-xs text-ink-muted sm:inline">
-              OIDC · Authorization Code + PKCE
+              Lexora · Research Studio
             </span>
             <ThemeToggle />
             <LanguageToggle compact />
@@ -138,42 +140,11 @@ function LoginContent() {
         </div>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          {/* Left editorial explanation */}
-          <div className="flex flex-col justify-between rounded-[28px] bg-primary p-8 text-on-primary shadow-md lg:col-span-5 lg:p-10">
-            <div>
-              <p className="text-xs font-medium tracking-[0.16em] text-accent uppercase">
-                XÁC THỰC & PHÂN QUYỀN MÁY CHỦ
-              </p>
-              <h1 className="mt-4 text-3xl font-light tracking-tight sm:text-4xl">
-                Đăng nhập vào Lexora
-              </h1>
-              <p className="mt-4 text-sm leading-relaxed text-white/80">
-                Danh tính và vai trò được xác minh hoàn toàn tại máy chủ thông
-                qua cookie phiên HttpOnly và mã bảo vệ CSRF. Trình duyệt không
-                bao giờ tự quyết định quyền truy cập.
-              </p>
-            </div>
-
-            <ul className="mt-8 space-y-3 border-t border-white/15 pt-6 text-xs text-white/85">
-              <li className="flex items-start gap-2.5">
-                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                <span>Xác minh state, nonce, PKCE S256 và đổi mã phiên mới sau đăng nhập.</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Shield className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                <span>Tự động điều hướng về đúng không gian làm việc theo vai trò được cấp.</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                <span>Đăng xuất thu hồi phiên trực tiếp trong cơ sở dữ liệu máy chủ.</span>
-              </li>
-            </ul>
-          </div>
-
+          <div className="flex flex-col justify-center rounded-xl border border-border bg-surface p-8 lg:col-span-5 lg:p-10"><p className="text-xs tracking-widest text-primary">LEXORA / RESEARCH STUDIO</p><h1 className="mt-5 text-4xl font-semibold tracking-tight">{locale === "vi" ? "Tiếp tục mạch đọc." : "Pick up where you left off."}</h1><p className="mt-5 text-sm leading-7 text-ink-secondary">{locale === "vi" ? "Tài liệu, bản dịch và ghi chú của bạn trong một không gian yên tĩnh." : "Your documents, translations and notes in one quiet workspace."}</p></div>
           {/* Right auth card */}
           <div className="rounded-[28px] border border-border bg-surface p-6 shadow-sm sm:p-10 lg:col-span-7">
             <h2 className="text-xl font-medium text-ink">
-              Chọn phương thức xác thực
+              {locale === "vi" ? "Đăng nhập vào Lexora" : "Sign in to Lexora"}
             </h2>
             <p className="mt-1.5 text-sm text-ink-secondary">
               Hệ thống sẽ chuyển hướng tới dịch vụ định danh, xác minh mã ủy

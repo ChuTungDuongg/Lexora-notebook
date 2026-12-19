@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono, Lexend } from "next/font/google";
+import { JetBrains_Mono, Be_Vietnam_Pro } from "next/font/google";
 import { LocaleProvider } from "@/lib/i18n";
 import { ThemeProvider } from "@/lib/theme";
 import "./globals.css";
 
-const lexend = Lexend({
+const vietnam = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
   weight: ["300", "400", "500", "600", "700"],
-  variable: "--font-lexend",
+  variable: "--font-vietnam",
   display: "swap",
 });
 
@@ -32,7 +32,7 @@ export default function RootLayout({
   return (
     <html
       lang="vi"
-      className={`${lexend.variable} ${jetbrainsMono.variable}`}
+      className={`${vietnam.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-screen bg-canvas text-ink antialiased selection:bg-primary-soft selection:text-ink">
         <LocaleProvider>

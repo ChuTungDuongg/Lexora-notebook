@@ -37,7 +37,7 @@ export function UserTopBar({
   return (
     <>
       <header
-        className="z-30 flex min-h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 lg:px-6"
+        className="z-30 flex h-12 min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 lg:px-6"
         data-testid="user-top-navigation"
       >
         <div className="flex items-center gap-2">
