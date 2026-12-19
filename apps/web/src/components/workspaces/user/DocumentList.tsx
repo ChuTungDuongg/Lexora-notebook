@@ -1,0 +1,186 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowUpRight, BookOpen, CheckCircle2, FileText } from "lucide-react";
+import { Badge, EmptyState } from "@/components/ui";
+import { DocumentItem } from "@/lib/api";
+import { useLocale } from "@/lib/i18n";
+import { cn, formatBytes, formatDateShort } from "@/lib/utils";
+
+export function DocumentList({
+  documents,
+  viewMode,
+  selectedDocumentId,
+  onSelectDocument,
+}: {
+  documents: DocumentItem[];
+  viewMode: "grid" | "list";
+  selectedDocumentId: string | null;
+  onSelectDocument: (doc: DocumentItem) => void;
+}) {
+  const { locale } = useLocale();
+
+  if (!documents.length) {
+    return (
+      <EmptyState
+        message={
+          locale === "vi"
+            ? "Chưa có tài liệu phù hợp. Hãy thử từ khóa khác."
+            : "No matching documents found. Try a different search term."
+        }
+      />
+    );
+  }
+
+  if (viewMode === "list") {
+    return (
+      <div className="overflow-x-auto rounded-2xl border border-border bg-surface">
+        <table className="w-full border-collapse text-left text-xs">
+          <caption className="sr-only">
+            {locale === "vi" ? "Danh sách tài liệu PDF" : "PDF documents list"}
+          </caption>
+          <thead>
+            <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Tên tài liệu" : "Document"}</th>
+              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Phiên bản" : "Version"}</th>
+              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Trang" : "Pages"}</th>
+              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Dung lượng" : "Size"}</th>
+              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Trạng thái" : "Status"}</th>
+              <th scope="col" className="px-4 py-3">{locale === "vi" ? "Cập nhật" : "Updated"}</th>
+              <th scope="col" className="px-4 py-3 text-right">{locale === "vi" ? "Mở" : "Open"}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {documents.map((doc) => {
+              const selected = selectedDocumentId === doc.id;
+              return (
+                <tr
+                  key={doc.id}
+                  onClick={() => onSelectDocument(doc)}
+                  className={cn(
+                    "cursor-pointer transition-colors",
+                    selected ? "bg-primary-soft/65" : "hover:bg-canvas/70",
+                  )}
+                >
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                        <FileText className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink">{doc.title}</p>
+                        <p className="truncate font-mono text-[10.5px] text-ink-muted">
+                          {doc.original_filename}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-ink-secondary">
+                    v{doc.latest_version_number ?? 1}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-ink-secondary">
+                    {doc.page_count ?? doc.pages ?? "—"}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-ink-secondary">
+                    {formatBytes(doc.file_size)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge>{doc.status === "ready" ? (locale === "vi" ? "Sẵn sàng" : "Ready") : doc.status}</Badge>
+                  </td>
+                  <td className="px-4 py-3 text-ink-muted">
+                    {formatDateShort(doc.updated_at, locale)}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <Link
+                      href={`/app/notebooks/${encodeURIComponent(doc.notebook_id)}/documents/${encodeURIComponent(doc.id)}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-[11.5px] font-semibold text-on-primary no-underline transition-colors hover:bg-primary-hover"
+                    >
+                      <span>{locale === "vi" ? "Đọc PDF" : "Read PDF"}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {documents.map((doc) => {
+        const selected = selectedDocumentId === doc.id;
+        return (
+          <article
+            key={doc.id}
+            onClick={() => onSelectDocument(doc)}
+            className={cn(
+              "group flex cursor-pointer flex-col justify-between rounded-2xl border p-4 transition-all duration-150",
+              selected
+                ? "border-primary bg-primary-soft/45 shadow-sm"
+                : "border-border bg-surface hover:border-border-strong hover:shadow-xs",
+            )}
+          >
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                  <FileText className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Badge tone="muted">v{doc.latest_version_number ?? 1}</Badge>
+                  <Badge>
+                    {doc.progress_percent === 100 || doc.status === "ready"
+                      ? locale === "vi"
+                        ? "Sẵn sàng"
+                        : "Ready"
+                      : doc.status}
+                  </Badge>
+                </div>
+              </div>
+
+              <h3 className="mt-3.5 text-[15px] font-semibold text-ink">{doc.title}</h3>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
+                {doc.original_filename}
+              </p>
+
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary">
+                <span>
+                  {doc.page_count ?? doc.pages ?? "—"} {locale === "vi" ? "trang" : "pages"}
+                </span>
+                <span>·</span>
+                <span className="font-mono">{formatBytes(doc.file_size)}</span>
+                {doc.progress_percent !== undefined && doc.progress_percent !== null ? (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1 text-primary">
+                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      {doc.progress_percent}%
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3">
+              <span className="text-[11px] text-ink-muted">
+                {formatDateShort(doc.updated_at, locale)}
+              </span>
+              <Link
+                href={`/app/notebooks/${encodeURIComponent(doc.notebook_id)}/documents/${encodeURIComponent(doc.id)}`}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary no-underline transition-colors hover:bg-primary-hover"
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{locale === "vi" ? "Mở tài liệu" : "Open document"}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
