@@ -1,7 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Copy,
+  History,
+  Info,
+  KeyRound,
+  RefreshCw,
+  Terminal,
+} from "lucide-react";
 import {
   Badge,
   Button,
@@ -47,6 +59,7 @@ export function AdminOpsPanel({
   const [decision, setDecision] = useState("");
   const [offset, setOffset] = useState(0);
   const [toast, setToast] = useState("");
+  const [copiedEnv, setCopiedEnv] = useState("");
   const [confirm, setConfirm] = useState<{
     alias: string;
     enabled: boolean;
@@ -154,35 +167,40 @@ export function AdminOpsPanel({
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          <label className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink shadow-2xs">
-            <Calendar className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-            <select
-              aria-label={copy("Khoảng đo", locale)}
-              className="bg-transparent text-xs font-medium text-ink outline-none"
-              value={days}
-              onChange={(e) => {
-                setDays(e.target.value);
-                setOffset(0);
-              }}
-            >
-              <option value="1">{copy("24 giờ qua", locale)}</option>
-              <option value="7">{copy("7 ngày qua", locale)}</option>
-              <option value="30">{copy("30 ngày qua", locale)}</option>
-              <option value="365">{copy("365 ngày qua", locale)}</option>
-            </select>
-          </label>
+          {view !== "provider-keys" ? (
+            <label className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink shadow-2xs">
+              <Calendar className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+              <select
+                aria-label={copy("Khoảng đo", locale)}
+                className="bg-transparent text-xs font-medium text-ink outline-none"
+                value={days}
+                onChange={(e) => {
+                  setDays(e.target.value);
+                  setOffset(0);
+                }}
+              >
+                <option value="1">{copy("24 giờ qua", locale)}</option>
+                <option value="7">{copy("7 ngày qua", locale)}</option>
+                <option value="30">{copy("30 ngày qua", locale)}</option>
+                <option value="365">{copy("365 ngày qua", locale)}</option>
+              </select>
+            </label>
+          ) : null}
           <button
             type="button"
             disabled={busy}
             onClick={() => void load()}
             aria-label={copy("Làm mới dữ liệu", locale)}
             title={copy("Làm mới dữ liệu", locale)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface text-ink-secondary shadow-2xs transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink-secondary shadow-2xs transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-4 w-4 ${busy ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`}
               aria-hidden="true"
             />
+            {view === "provider-keys" ? (
+              <span>{locale === "vi" ? "Làm mới" : "Refresh"}</span>
+            ) : null}
           </button>
         </div>
       </div>
@@ -921,86 +939,224 @@ export function AdminOpsPanel({
             </>
           ) : null}
           {view === "provider-keys" ? (
-            <>
-              <p className="rounded-xl border border-border bg-surface-muted p-4 text-sm text-ink-secondary">
-                {locale === "vi"
-                  ? (data.instructions ??
-                    "Khóa được quản lý phía máy chủ. Chưa hỗ trợ xoay khóa tự động.")
-                  : "Configure luna-primary or luna-secondary on the server using LEXORA_SERVER_LUNA_API_KEY or LEXORA_SERVER_LUNA_API_KEY_NEXT, then restart the worker. Only pre-provisioned aliases can be selected here. Automatic rotation is not supported."}
-              </p>
-              <p className="text-xs text-ink-muted">
-                {locale === "vi" ? "Chế độ provider:" : "Provider mode:"}{" "}
-                <Badge>{data.provider_mode ?? copy("Chưa biết", locale)}</Badge>{" "}
-                ·{" "}
-                {locale === "vi"
-                  ? "Không kiểm tra API có phí khi mở màn này."
-                  : "Opening this screen makes no paid API calls."}
-              </p>
-              <div className="grid gap-4 lg:grid-cols-2">
-                {data.keys?.map((key) => (
-                  <Card title={key.alias} key={key.alias}>
-                    <div className="space-y-3 p-4 text-sm">
-                      <dl className="grid grid-cols-2 gap-2">
-                        <dt className="text-ink-muted">
-                          {copy("Provider / môi trường", locale)}
-                        </dt>
-                        <dd>
-                          {key.provider} / {key.environment}
-                        </dd>
-                        <dt className="text-ink-muted">
-                          {copy("Cấu hình", locale)}
-                        </dt>
-                        <dd>
-                          {key.configured
-                            ? copy("Đã cấu hình", locale)
-                            : copy("Thiếu credential server", locale)}
-                        </dd>
-                        <dt className="text-ink-muted">
-                          {copy("Trạng thái", locale)}
-                        </dt>
-                        <dd>{key.status}</dd>
-                        <dt className="text-ink-muted">
-                          {copy("Alias đang dùng", locale)}
-                        </dt>
-                        <dd>{copy(key.active ? "Có" : "Không", locale)}</dd>
-                        <dt className="text-ink-muted">
-                          {copy("Kiểm tra gần nhất", locale)}
-                        </dt>
-                        <dd>
-                          {key.last_checked_at
-                            ? formatTimestamp(key.last_checked_at, locale)
-                            : copy("Chưa kiểm tra", locale)}
-                        </dd>
-                      </dl>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirm({
-                              alias: key.alias,
-                              enabled: !key.enabled,
-                            })
-                          }
-                        >
-                          {copy(key.enabled ? "Tắt khóa" : "Bật khóa", locale)}
-                        </Button>
-                        {!key.active ? (
-                          <Button
-                            disabled={busy || !key.configured}
-                            onClick={() =>
-                              setConfirm({ alias: key.alias, enabled: true })
-                            }
-                          >
-                            {copy("Chọn alias này", locale)}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </Card>
-                ))}
+            <div className="space-y-6">
+              {/* Soft Blue Provider Mode Callout Banner */}
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-primary/20 bg-primary-soft/65 px-4 py-3 text-xs">
+                <span className="inline-flex items-center gap-2 font-semibold text-primary">
+                  <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {data.provider_mode === "mock"
+                      ? locale === "vi"
+                        ? "Chế độ mô phỏng"
+                        : "Mock mode"
+                      : `${locale === "vi" ? "Chế độ" : "Mode"}: ${data.provider_mode ?? "mock"}`}
+                  </span>
+                </span>
+                <span className="hidden h-4 w-px bg-primary/20 sm:inline-block" />
+                <span className="text-ink-secondary">
+                  {locale === "vi"
+                    ? "Không có yêu cầu có phí nào được gửi đến Luna. Giá trị khóa bí mật không bao giờ hiển thị trên trình duyệt."
+                    : "No paid requests are sent to Luna. Secret key values are never exposed to the browser."}
+                </span>
               </div>
-            </>
+
+              {/* Luna Keys Header + Audit Link */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-lg font-bold tracking-tight text-ink">
+                      {locale === "vi" ? "Khóa của Luna" : "Luna Provider Keys"}
+                    </h2>
+                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-surface-muted px-1.5 font-mono text-xs font-semibold text-ink-secondary">
+                      {(data.keys ?? []).length}
+                    </span>
+                  </div>
+                  <a
+                    href="?view=audit-logs"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary no-underline hover:underline"
+                  >
+                    <History className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{locale === "vi" ? "Nhật ký thay đổi" : "Change log"}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+
+                {/* Crisp 4-Column Keys Table */}
+                <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-surface-muted/60 text-[11px] font-semibold text-ink-muted">
+                          <th className="px-5 py-3">{locale === "vi" ? "Tên khóa" : "Key alias"}</th>
+                          <th className="px-5 py-3">{locale === "vi" ? "Cấu hình máy chủ" : "Server config"}</th>
+                          <th className="px-5 py-3">{locale === "vi" ? "Kiểm tra gần nhất" : "Last checked"}</th>
+                          <th className="px-5 py-3 text-right">{locale === "vi" ? "Bật khóa" : "Enabled"}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {(data.keys ?? []).map((key) => (
+                          <tr key={key.alias} className="transition-colors hover:bg-canvas/50">
+                            <td className="px-5 py-4">
+                              <div className="flex items-center gap-3">
+                                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-canvas text-ink-secondary">
+                                  <KeyRound className="h-4 w-4" aria-hidden="true" />
+                                </span>
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono text-sm font-semibold text-ink">
+                                      {key.alias}
+                                    </span>
+                                    {key.active ? (
+                                      <Badge>{locale === "vi" ? "Đang chọn" : "Active"}</Badge>
+                                    ) : null}
+                                  </div>
+                                  <p className="mt-0.5 text-[11px] text-ink-muted">
+                                    {key.provider} · {key.environment}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-5 py-4">
+                              {key.configured ? (
+                                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                  <span>{copy("Đã cấu hình", locale)}</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
+                                  <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                                  <span>{locale === "vi" ? "Thiếu khóa" : "Missing key"}</span>
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-4 text-ink-secondary">
+                              {key.last_checked_at
+                                ? formatTimestamp(key.last_checked_at, locale)
+                                : copy("Chưa kiểm tra", locale)}
+                            </td>
+                            <td className="px-5 py-4">
+                              <div className="flex items-center justify-end gap-3">
+                                {!key.active && key.configured ? (
+                                  <Button
+                                    variant="secondary"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setConfirm({ alias: key.alias, enabled: true })
+                                    }
+                                    className="!min-h-8 !px-2.5 !text-[11px]"
+                                  >
+                                    {copy("Chọn alias này", locale)}
+                                  </Button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={key.enabled}
+                                  aria-label={
+                                    key.enabled
+                                      ? `${copy("Tắt khóa", locale)} ${key.alias}`
+                                      : `${copy("Bật khóa", locale)} ${key.alias}`
+                                  }
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setConfirm({
+                                      alias: key.alias,
+                                      enabled: !key.enabled,
+                                    })
+                                  }
+                                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+                                    key.enabled ? "bg-primary" : "bg-border"
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow-xs transition-transform ${
+                                      key.enabled ? "translate-x-5.5" : "translate-x-1"
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              {/* Collapsible Configuration Instructions Card with Copy Buttons */}
+              <details
+                open
+                className="group rounded-2xl border border-border bg-surface p-5 shadow-xs"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
+                  <span className="inline-flex items-center gap-2.5">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-canvas text-ink-secondary">
+                      <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <span>{locale === "vi" ? "Hướng dẫn cấu hình" : "Server configuration guide"}</span>
+                  </span>
+                  <span className="text-xs font-normal text-ink-muted">
+                    {locale === "vi" ? "Biến môi trường máy chủ" : "Server env vars"}
+                  </span>
+                </summary>
+                <div className="mt-4 space-y-3 border-t border-border pt-4 text-xs">
+                  <p className="text-ink-secondary">
+                    {locale === "vi"
+                      ? "Đặt biến môi trường tương ứng trên máy chủ trước khi bật chế độ Luna thật:"
+                      : "Set the corresponding environment variables on the server before enabling live Luna mode:"}
+                  </p>
+                  <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-canvas/60">
+                    {[
+                      {
+                        label: locale === "vi" ? "Khóa chính" : "Primary key",
+                        env: "LEXORA_SERVER_LUNA_API_KEY",
+                      },
+                      {
+                        label: locale === "vi" ? "Khóa dự phòng" : "Backup key",
+                        env: "LEXORA_SERVER_LUNA_API_KEY_NEXT",
+                      },
+                    ].map((row) => (
+                      <div
+                        key={row.env}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="w-28 font-medium text-ink-muted">
+                            {row.label}
+                          </span>
+                          <span className="hidden h-4 w-px bg-border sm:inline-block" />
+                          <code className="font-mono text-xs font-semibold text-ink">
+                            {row.env}
+                          </code>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(row.env);
+                            setCopiedEnv(row.env);
+                            setTimeout(() => setCopiedEnv(""), 1800);
+                          }}
+                          aria-label={`Copy ${row.env}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface hover:text-primary"
+                        >
+                          {copiedEnv === row.env ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-ink-muted">
+                    {locale === "vi"
+                      ? "Khởi động lại worker sau khi thay đổi cấu hình. Chưa hỗ trợ xoay khóa tự động."
+                      : "Restart workers after updating server configuration. Automatic rotation is not yet supported."}
+                  </p>
+                </div>
+              </details>
+            </div>
           ) : null}
         </>
       )}
