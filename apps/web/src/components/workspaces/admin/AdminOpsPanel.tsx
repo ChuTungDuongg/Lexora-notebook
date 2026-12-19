@@ -631,13 +631,32 @@ export function AdminOpsPanel({
 
                 <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs lg:col-span-8">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-ink">
-                      {copy("Fixture đánh giá có thể truy vết", locale)}
-                    </h2>
-                    <Badge tone="muted">P0 Mock Contract</Badge>
+                    <div>
+                      <h2 className="text-sm font-semibold text-ink">
+                        {locale === "vi"
+                          ? "Bộ kiểm tra độ chuẩn bản dịch (Evaluation)"
+                          : "Translation Contract Verification"}
+                      </h2>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        {locale === "vi"
+                          ? "Chạy thử 1 bộ câu mẫu để đảm bảo AI trả về đúng định dạng, không lệch câu gốc và không mất số liệu trước khi phát hành prompt/mô hình."
+                          : "Run a sample test suite to verify formatting, block ID mapping, and number/unit preservation before releasing changes."}
+                      </p>
+                    </div>
+                    <Badge tone="muted">
+                      {locale === "vi" ? "Chế độ thử nghiệm (0đ)" : "Mock check (0 cost)"}
+                    </Badge>
                   </div>
-                  <div className="mt-3 space-y-3">
+                  <div className="mt-4 space-y-3">
                     {(data.evaluation_fixtures ?? []).map((f) => {
+                      const checkLabelsVi: Record<string, string> = {
+                        exact_ids: "Khớp đúng ID từng đoạn",
+                        separate_repeated_blocks: "Tách riêng 2 câu trùng chữ",
+                        numbers_units_negation: "Giữ nguyên số, đơn vị & phủ định",
+                        context_expected: "Đúng nghĩa theo ngành",
+                        missing_id_rejected: "Chặn bản dịch thiếu đoạn",
+                        duplicate_id_rejected: "Chặn lỗi lặp ID đoạn",
+                      };
                       const checksList = Array.isArray(f.checks)
                         ? f.checks.map(String)
                         : [];
@@ -648,35 +667,33 @@ export function AdminOpsPanel({
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <span className="font-mono font-semibold text-ink">
-                                {String(f.id)}
+                              <span className="font-semibold text-ink">
+                                {locale === "vi"
+                                  ? "Bộ kiểm tra chuẩn dịch song ngữ"
+                                  : "Bilingual translation check"}
                               </span>
                               <span className="ml-2 font-mono text-[11px] text-ink-muted">
-                                v{String(f.version ?? "1.0")}
+                                ({String(f.id)} · v{String(f.version ?? "1.0")})
                               </span>
                             </div>
                             <Button
                               disabled={busy}
                               onClick={() => void evaluate(String(f.id))}
-                              className="!min-h-8 !px-3 !text-xs"
+                              className="!min-h-8 !px-3.5 !text-xs"
                             >
-                              {locale === "vi" ? "Chạy kiểm tra" : "Run check"}{" "}
-                              (mock)
+                              {locale === "vi"
+                                ? "Chạy kiểm tra ngay"
+                                : "Run check now"}
                             </Button>
                           </div>
-                          {f.description ? (
-                            <p className="mt-2 text-ink-secondary">
-                              {String(f.description)}
-                            </p>
-                          ) : null}
                           {checksList.length > 0 ? (
-                            <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            <div className="mt-3 flex flex-wrap gap-1.5">
                               {checksList.map((chk) => (
                                 <span
                                   key={chk}
-                                  className="rounded-md bg-primary-soft px-2 py-0.5 font-mono text-[10px] font-medium text-primary"
+                                  className="rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-medium text-primary"
                                 >
-                                  {chk}
+                                  ✓ {locale === "vi" ? (checkLabelsVi[chk] ?? chk) : chk}
                                 </span>
                               ))}
                             </div>
@@ -687,8 +704,8 @@ export function AdminOpsPanel({
                   </div>
                   <p className="mt-3 text-[11px] text-ink-muted">
                     {locale === "vi"
-                      ? "Kiểm tra contract bằng fixture mô phỏng, không thay thế đánh giá chất lượng bản dịch thật."
-                      : "Simulated fixtures verify the transport contract, not real translation quality."}
+                      ? "Lưu ý: Bài kiểm tra này chạy ở chế độ mô phỏng (không tốn phí API) để xác minh cấu trúc hệ thống, chưa đánh giá chất lượng ngôn ngữ của LLM thật."
+                      : "Note: Runs in mock mode (zero API cost) to verify system contracts; does not measure real LLM linguistic quality."}
                   </p>
                 </div>
               </div>
