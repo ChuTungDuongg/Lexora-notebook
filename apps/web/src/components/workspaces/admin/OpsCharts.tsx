@@ -153,22 +153,20 @@ export function TickBarMetric({
         ) : null}
       </div>
       <div
-        className="mt-3 flex h-7 items-end gap-[3px]"
+        className="mt-3 flex h-6 items-center gap-[3px]"
         role="img"
         aria-label={`${title}: ${valueLabel}`}
       >
         {Array.from({ length: ticks }).map((_, idx) => {
           const filled = idx < activeCount;
-          const heightPct = 52 + ((idx * 17) % 48);
           const color = !filled ? "var(--color-border)" : accentColor;
           return (
             <span
               key={idx}
-              className="flex-1 rounded-full transition-opacity"
+              className="h-full flex-1 rounded-full transition-opacity"
               style={{
-                height: `${heightPct}%`,
                 backgroundColor: color,
-                opacity: filled ? 0.92 : 0.45,
+                opacity: filled ? 0.92 : 0.4,
               }}
             />
           );
