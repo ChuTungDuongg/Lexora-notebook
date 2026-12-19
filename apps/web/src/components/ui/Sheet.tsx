@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,42 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusable = () =>
+      [
+        ...(panel?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]',
+        ) ?? []),
+      ].filter((el) => el.getClientRects().length > 0);
+    focusable()[0]?.focus();
+    const trap = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const items = focusable();
+      if (!items.length) {
+        e.preventDefault();
+        return;
+      }
+      if (e.shiftKey && document.activeElement === items[0]) {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (
+        !e.shiftKey &&
+        document.activeElement === items[items.length - 1]
+      ) {
+        e.preventDefault();
+        items[0].focus();
+      }
+    };
+    window.addEventListener("keydown", trap);
+    return () => {
+      window.removeEventListener("keydown", trap);
+      previous?.focus();
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -42,6 +78,7 @@ export function Sheet({
         className="fixed inset-0 bg-surface-dark/45 backdrop-blur-[1px]"
       />
       <div
+        ref={panelRef}
         className={cn(
           "relative z-10 flex h-full w-[min(320px,88vw)] flex-col border-border bg-surface text-ink shadow-lg",
           side === "right" ? "ml-auto border-l" : "mr-auto border-r",

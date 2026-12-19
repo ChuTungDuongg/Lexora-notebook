@@ -1,4 +1,5 @@
 "use client";
+import { workspaceText } from "@/lib/workspace-copy";
 
 import { DragEvent, useEffect, useRef, useState } from "react";
 import {
@@ -18,6 +19,8 @@ import {
   UploadDocumentResponse,
   UploadUsageSummary,
   UserQuotaResponse,
+  TranslationEstimate,
+  apiFetch,
   uploadNotebookPdf,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
@@ -26,7 +29,10 @@ import { cn, formatBytes } from "@/lib/utils";
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB client preview cap (re-checked server-side)
 
 function generateOperationKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return `op_${crypto.randomUUID().replace(/-/g, "")}`;
   }
   return `op_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
@@ -37,6 +43,7 @@ export function UploadPdfDialog({
   notebooks,
   defaultNotebookId,
   csrfToken,
+  userId,
   usage,
   quota,
   onClose,
@@ -46,12 +53,14 @@ export function UploadPdfDialog({
   notebooks: NotebookItem[];
   defaultNotebookId: string | null;
   csrfToken: string;
+  userId: string;
   usage: UploadUsageSummary | null;
   quota?: UserQuotaResponse | null;
   onClose: () => void;
   onUploaded: (result: UploadDocumentResponse) => void;
 }) {
   const { locale } = useLocale();
+  const t = (text: string) => workspaceText(locale, text);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const errorBoxRef = useRef<HTMLDivElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -63,11 +72,69 @@ export function UploadPdfDialog({
   const [customTitle, setCustomTitle] = useState("");
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateOperationKey());
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    generateOperationKey(),
+  );
   const [errorMsg, setErrorMsg] = useState("");
   const [errorCode, setErrorCode] = useState("");
   const [canRetry, setCanRetry] = useState(false);
   const [abortedNotice, setAbortedNotice] = useState("");
+  const [autoTranslate, setAutoTranslate] = useState(false);
+  const [rememberChoice, setRememberChoice] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [estimate, setEstimate] = useState<TranslationEstimate | null>(null);
+  const [estimating, setEstimating] = useState(false);
+  const [estimateError, setEstimateError] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem(
+          `lexora.upload.translation.${userId}`,
+        );
+        setAutoTranslate(saved === "auto");
+        setRememberChoice(saved !== null);
+      } catch {
+        setAutoTranslate(false);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [userId]);
+  useEffect(() => {
+    if (!open || !autoTranslate || !selectedFile) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setEstimating(true);
+      setEstimate(null);
+      setEstimateError("");
+      setConfirmed(false);
+      const form = new FormData();
+      form.append("file", selectedFile, selectedFile.name);
+      apiFetch<TranslationEstimate>("/api/translation-estimate", {
+        method: "POST",
+        body: form,
+        csrfToken,
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (!controller.signal.aborted) setEstimate(res);
+        })
+        .catch((err) => {
+          if (!controller.signal.aborted)
+            setEstimateError(
+              err instanceof Error
+                ? err.message
+                : "Không thể dự toán bản dịch.",
+            );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setEstimating(false);
+        });
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, autoTranslate, selectedFile, csrfToken]);
 
   useEffect(() => {
     if (!open) return;
@@ -90,6 +157,8 @@ export function UploadPdfDialog({
   const resetForm = () => {
     uploadAbortRef.current?.abort();
     setSelectedFile(null);
+    setConfirmed(false);
+    setEstimate(null);
     setCustomTitle("");
     setErrorMsg("");
     setErrorCode("");
@@ -164,7 +233,12 @@ export function UploadPdfDialog({
   };
 
   const submitUpload = async (reuseExistingKey = false) => {
-    if (!selectedFile || !targetNotebookId) return;
+    if (
+      !selectedFile ||
+      !targetNotebookId ||
+      (autoTranslate && (!confirmed || !estimate?.available))
+    )
+      return;
     const opKey = reuseExistingKey ? idempotencyKey : idempotencyKey;
     const controller = new AbortController();
     uploadAbortRef.current = controller;
@@ -178,10 +252,18 @@ export function UploadPdfDialog({
     try {
       const result = await uploadNotebookPdf(targetNotebookId, selectedFile, {
         title: customTitle.trim() || undefined,
+        autoTranslate,
+        translationConfirmed: confirmed,
         idempotencyKey: opKey,
         csrfToken,
         signal: controller.signal,
       });
+      if (rememberChoice)
+        localStorage.setItem(
+          `lexora.upload.translation.${userId}`,
+          autoTranslate ? "auto" : "read",
+        );
+      else localStorage.removeItem(`lexora.upload.translation.${userId}`);
       resetForm();
       onUploaded(result);
       onClose();
@@ -214,7 +296,9 @@ export function UploadPdfDialog({
   };
 
   const quotaExhausted =
-    usage !== null && usage.upload_limit !== null && (usage.remaining_uploads ?? 0) <= 0;
+    usage !== null &&
+    usage.upload_limit !== null &&
+    (usage.remaining_uploads ?? 0) <= 0;
   const tokenExhausted =
     (usage !== null && !usage.token_allowance_available) ||
     (quota != null && quota.available_tokens <= 0);
@@ -231,7 +315,10 @@ export function UploadPdfDialog({
           <div className="space-y-2 rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-medium text-ink-secondary">
-                <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <ShieldCheck
+                  className="h-3.5 w-3.5 text-primary"
+                  aria-hidden="true"
+                />
                 {usage.upload_limit !== null ? (
                   <span>
                     {locale === "vi"
@@ -246,7 +333,9 @@ export function UploadPdfDialog({
                   </span>
                 )}
               </span>
-              <Badge tone={quotaExhausted || tokenExhausted ? "warning" : "default"}>
+              <Badge
+                tone={quotaExhausted || tokenExhausted ? "warning" : "default"}
+              >
                 {quotaExhausted
                   ? locale === "vi"
                     ? "Hết lượt PDF kỳ này"
@@ -261,12 +350,14 @@ export function UploadPdfDialog({
               </Badge>
             </div>
             {quota ? (
-              <p className="text-[11px] text-ink-muted">{quota.status_summary_vi}</p>
+              <p className="text-[11px] text-ink-muted">
+                {locale === "vi" ? quota.status_summary_vi : `${quota.available_tokens.toLocaleString("en-US")} tokens available · ${quota.held_tokens.toLocaleString("en-US")} reserved`}
+              </p>
             ) : null}
             <p className="text-[11px] text-ink-muted">
               {locale === "vi"
-                ? "Tải lên chỉ lưu PDF để đọc — không trừ token AI. (Dịch thử chỉ chạy khi bạn chủ động yêu cầu trong Reader.)"
-                : "Upload stores the PDF for reading only — no AI tokens deducted. Translation runs only on explicit request in the Reader."}
+                ? "Chỉ lưu để đọc không trừ token AI. Tự động dịch chỉ chạy sau khi bạn xem dự toán và xác nhận."
+                : "Reading-only uploads never use AI tokens. Auto-translation requires your estimate review and consent."}
             </p>
             {quotaExhausted || tokenExhausted ? (
               <p className="rounded-lg border border-warning/35 bg-warning-bg px-2.5 py-2 text-[11px] text-warning">
@@ -282,6 +373,111 @@ export function UploadPdfDialog({
           </div>
         ) : null}
 
+        <fieldset
+          className="space-y-3 rounded-xl border border-border bg-surface-muted p-3.5 text-sm"
+          disabled={uploading}
+        >
+          <legend className="px-1 font-semibold text-ink">
+            {t("Sau khi tải lên")}
+          </legend>
+          <label className="flex items-start gap-2">
+            <input
+              type="radio"
+              name="translation-mode"
+              checked={!autoTranslate}
+              onChange={() => {
+                setAutoTranslate(false);
+                setConfirmed(false);
+                setIdempotencyKey(generateOperationKey());
+              }}
+              className="mt-1 accent-primary"
+            />
+            <span>{t("Chỉ lưu để đọc")}</span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="radio"
+              name="translation-mode"
+              checked={autoTranslate}
+              onChange={() => {
+                setAutoTranslate(true);
+                setConfirmed(false);
+                setIdempotencyKey(generateOperationKey());
+              }}
+              className="mt-1 accent-primary"
+            />
+            <span>{t("Tự động dịch sau khi tải lên")}</span>
+          </label>
+          <label className="flex items-start gap-2 text-xs text-ink-muted">
+            <input
+              type="checkbox"
+              checked={rememberChoice}
+              onChange={(e) => setRememberChoice(e.target.checked)}
+              className="accent-primary"
+            />
+            <span>
+              {t("Ghi nhớ lựa chọn cho tài khoản này trên trình duyệt này")}
+            </span>
+          </label>
+          {autoTranslate ? (
+            <div className="space-y-2 border-t border-border pt-3 text-xs">
+              <p>
+                {t("Anh → Việt · Toàn bộ PDF · Ngữ cảnh tổng quát · Lexora AI")}
+              </p>
+              {estimating ? (
+                <p role="status">{t("Đang dự toán từ nội dung PDF…")}</p>
+              ) : estimateError ? (
+                <p role="alert" className="text-danger">
+                  {estimateError}
+                </p>
+              ) : !selectedFile ? (
+                <p className="text-ink-muted">
+                  {t("Chọn PDF để xem dự toán trước khi xác nhận.")}
+                </p>
+              ) : estimate ? (
+                <>
+                  <p>
+                    {t("Dự toán:")}{" "}
+                    <strong>
+                      {estimate.estimated_tokens.toLocaleString("vi-VN")} token
+                    </strong>{" "}
+                    · Provider: {estimate.provider_mode}
+                  </p>
+                  <p className="text-ink-muted">
+                    {estimate.external_processing
+                      ? t(
+                          "Các khối chữ cần dịch sẽ được gửi tới provider đã cấu hình phía máy chủ.",
+                        )
+                      : t(
+                          "Chế độ mô phỏng cục bộ; không phải bản dịch thật và không gọi API trả phí.",
+                        )}
+                  </p>
+                  {!estimate.available ? (
+                    <p role="alert" className="text-danger">
+                      {estimate.unavailable_reason ||
+                        t(
+                          "Provider chưa sẵn sàng. Bạn có thể chọn chỉ lưu để đọc.",
+                        )}
+                    </p>
+                  ) : (
+                    <label className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={confirmed}
+                        onChange={(e) => setConfirmed(e.target.checked)}
+                        className="mt-0.5 accent-primary"
+                      />
+                      <span>
+                        {t("Tôi xác nhận phạm vi, mô hình và ngân sách dự toán trên; bắt đầu dịch tự động sau khi lưu PDF.")}
+                      </span>
+                    </label>
+                  )}
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </fieldset>
+
         {/* Focusable Error Summary (UI UX Pro Max accessibility standard) */}
         {errorMsg ? (
           <div
@@ -290,11 +486,20 @@ export function UploadPdfDialog({
             tabIndex={-1}
             className="flex items-start gap-2.5 rounded-xl border border-danger/35 bg-danger-bg p-3.5 text-xs text-danger focus:outline-none focus:ring-2 focus:ring-danger"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0"
+              aria-hidden="true"
+            />
             <div className="min-w-0 space-y-1">
               <p className="font-semibold">
-                {locale === "vi" ? "Không thể tiếp nhận tệp PDF" : "Unable to accept PDF"}
-                {errorCode ? <span className="ml-1.5 font-mono text-[10.5px]">({errorCode})</span> : null}
+                {locale === "vi"
+                  ? "Không thể tiếp nhận tệp PDF"
+                  : "Unable to accept PDF"}
+                {errorCode ? (
+                  <span className="ml-1.5 font-mono text-[10.5px]">
+                    ({errorCode})
+                  </span>
+                ) : null}
               </p>
               <p className="leading-relaxed text-ink">{errorMsg}</p>
             </div>
@@ -316,7 +521,11 @@ export function UploadPdfDialog({
             {locale === "vi" ? "Notebook đích" : "Destination notebook"}
           </span>
           <select
-            aria-label={locale === "vi" ? "Chọn notebook đích" : "Select destination notebook"}
+            aria-label={
+              locale === "vi"
+                ? "Chọn notebook đích"
+                : "Select destination notebook"
+            }
             value={targetNotebookId}
             disabled={uploading}
             onChange={(e) => {
@@ -393,11 +602,15 @@ export function UploadPdfDialog({
                   <FileText className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-ink" title={selectedFile.name}>
+                  <p
+                    className="truncate text-xs font-semibold text-ink"
+                    title={selectedFile.name}
+                  >
                     {selectedFile.name}
                   </p>
                   <p className="font-mono text-[11px] text-ink-muted">
-                    {formatBytes(selectedFile.size)} · Key {idempotencyKey.slice(0, 12)}
+                    {formatBytes(selectedFile.size)} · Key{" "}
+                    {idempotencyKey.slice(0, 12)}
                   </p>
                 </div>
               </div>
@@ -411,7 +624,9 @@ export function UploadPdfDialog({
                   setCanRetry(false);
                   if (fileInputRef.current) fileInputRef.current.value = "";
                 }}
-                aria-label={locale === "vi" ? "Bỏ tệp đã chọn" : "Remove selected file"}
+                aria-label={
+                  locale === "vi" ? "Bỏ tệp đã chọn" : "Remove selected file"
+                }
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface hover:text-danger disabled:opacity-40"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -419,7 +634,11 @@ export function UploadPdfDialog({
             </div>
 
             <Input
-              label={locale === "vi" ? "Tiêu đề hiển thị (tùy chọn)" : "Document title (optional)"}
+              label={
+                locale === "vi"
+                  ? "Tiêu đề hiển thị (tùy chọn)"
+                  : "Document title (optional)"
+              }
               value={customTitle}
               disabled={uploading}
               onChange={(e) => setCustomTitle(e.target.value)}
@@ -429,7 +648,10 @@ export function UploadPdfDialog({
 
         {/* Uploading Indeterminate Bar */}
         {uploading ? (
-          <div role="status" className="space-y-2 rounded-xl border border-border bg-surface-muted p-3 text-xs">
+          <div
+            role="status"
+            className="space-y-2 rounded-xl border border-border bg-surface-muted p-3 text-xs"
+          >
             <div className="flex items-center justify-between gap-2 text-primary">
               <span className="inline-flex items-center gap-2 font-semibold">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -454,7 +676,10 @@ export function UploadPdfDialog({
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
-            <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            <CheckCircle2
+              className="h-3.5 w-3.5 text-primary"
+              aria-hidden="true"
+            />
             {locale === "vi"
               ? "Hỗ trợ gửi lại an toàn (Idempotent)"
               : "Idempotent retry safe"}
@@ -462,22 +687,36 @@ export function UploadPdfDialog({
 
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={handleClose}>
-              {locale === "vi" ? "Hủy" : "Cancel"}
+              {locale === "vi" ? t("Hủy") : "Cancel"}
             </Button>
             {canRetry && selectedFile ? (
-              <Button disabled={uploading} onClick={() => void submitUpload(true)}>
+              <Button
+                disabled={uploading}
+                onClick={() => void submitUpload(true)}
+              >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{locale === "vi" ? "Thử lại" : "Retry"}</span>
               </Button>
             ) : (
               <Button
-                disabled={!selectedFile || !targetNotebookId || uploading}
+                disabled={
+                  !selectedFile ||
+                  !targetNotebookId ||
+                  uploading ||
+                  (autoTranslate &&
+                    (!confirmed || !estimate?.available || estimating))
+                }
                 onClick={() => void submitUpload(false)}
               >
                 {uploading ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    <span>{locale === "vi" ? "Đang tải lên…" : "Uploading…"}</span>
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {locale === "vi" ? "Đang tải lên…" : "Uploading…"}
+                    </span>
                   </>
                 ) : (
                   <>

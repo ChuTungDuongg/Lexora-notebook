@@ -57,6 +57,7 @@ export function LandingNav() {
     { href: "#features", label: t.features },
     { href: "#how-it-works", label: t.howItWorks },
     { href: "#plans", label: t.plans },
+    { href: "#desktop", label: "Lexora Desktop" },
   ];
 
   useEffect(() => {
@@ -87,7 +88,7 @@ export function LandingNav() {
 
           <nav
             aria-label={t.ariaMain}
-            className="hidden items-center gap-1 lg:flex"
+            className="hidden items-center gap-1 xl:flex"
           >
             {navLinks.map((item) => (
               <a
@@ -127,7 +128,7 @@ export function LandingNav() {
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-expanded={mobileOpen}
             aria-label={mobileOpen ? t.closeMenu : t.openMenu}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface text-ink shadow-xs lg:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface text-ink shadow-xs xl:hidden"
           >
             {mobileOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -140,7 +141,7 @@ export function LandingNav() {
 
       {/* Mobile navigation drawer */}
       {mobileOpen ? (
-        <div className="mx-auto mt-2 max-w-7xl rounded-2xl border border-border bg-surface p-4 shadow-md lg:hidden">
+        <div className="mx-auto mt-2 max-w-7xl rounded-2xl border border-border bg-surface p-4 shadow-md xl:hidden">
           <nav aria-label={t.ariaMobile} className="flex flex-col gap-1">
             {navLinks.map((item) => (
               <a

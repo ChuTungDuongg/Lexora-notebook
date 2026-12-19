@@ -37,7 +37,9 @@ class IngestionService:
         return UploadResponse(operation_id=operation['id'],reused=reused,**dict(row)).model_dump()
 
     def upload(self, user, notebook_id, chunks, filename, operation_key, title=None, content_type=None,
-               *, auto_translate: bool = False, estimated_translate_tokens: int | None = None):
+               *, auto_translate: bool = False, estimated_translate_tokens: int | None = None,
+               translation_model='lexora', source_language='en', target_language='vi',
+               translation_context='general', translation_confirmed=False):
         if not operation_key or len(operation_key) > 240 or any(unicodedata.category(c).startswith('C') for c in operation_key):
             raise HTTPException(400,detail={'code':'INVALID_OPERATION_KEY','message':'Cần khóa thao tác tải lên hợp lệ.'})
         filename = normalize_filename(filename or 'document.pdf')
@@ -50,7 +52,17 @@ class IngestionService:
             staged = self.storage.stage_stream(chunks,self.settings.upload_max_bytes)
             valid = validate_staged_pdf(self.storage.staging_path(staged.staging_key), filename,
                                         self.settings.upload_max_bytes,self.settings.upload_max_pages,content_type)
-            fingerprint = hashlib.sha256(f'{notebook_id}|{valid.content_hash}|{title}|default'.encode('utf-8')).hexdigest()
+            from lexora_web.translation.service import configuration, estimate_pdf, fingerprint as config_fingerprint
+            config = configuration(model=translation_model,source_language=source_language,
+                                   target_language=target_language,context=translation_context)
+            legacy_fp = hashlib.sha256(f'{notebook_id}|{valid.content_hash}|{title}|default'.encode('utf-8')).hexdigest()
+            fingerprint = 'v2:' + config_fingerprint(dict(notebook_id=notebook_id,content_hash=valid.content_hash,
+                          title=title,auto_translate=auto_translate,translation=config if auto_translate else None))
+            estimate = (estimated_translate_tokens if estimated_translate_tokens is not None else
+                        estimate_pdf(self.storage.staging_path(staged.staging_key),valid.page_count)) if auto_translate else 0
+            # Explicit server-side reservation floor remains configurable for existing quota deployments.
+            if auto_translate:
+                estimate = max(estimate, self.settings.ai_default_translate_hold)
             now = int(time.time())
             with self.db.begin_immediate() as conn:
                 # Repeat ownership check inside the serialized admission transaction.
@@ -58,7 +70,7 @@ class IngestionService:
                     raise HTTPException(404,detail={'code':'RESOURCE_NOT_FOUND','message':'Không tìm thấy tài nguyên yêu cầu.'})
                 previous = self.repo.get_operation_in_tx(conn,user.id,operation_key)
                 if previous:
-                    if previous['request_fingerprint'] != fingerprint:
+                    if previous['request_fingerprint'] != fingerprint and not (not auto_translate and previous['request_fingerprint'] == legacy_fp):
                         raise HTTPException(409,detail={'code':'IDEMPOTENCY_CONFLICT','message':'Khóa thao tác đã được sử dụng cho yêu cầu khác.'})
                     result = self._response(conn,previous,True)
                 else:
@@ -70,24 +82,6 @@ class IngestionService:
                     else:
                         did,vid,jid = ('doc_'+uuid.uuid4().hex,'ver_'+uuid.uuid4().hex,'job_'+uuid.uuid4().hex)
                         op.update(document_id=did,document_version_id=vid,job_id=jid)
-                        if auto_translate:
-                            from lexora_web.ai.repository import LedgerError, TokenLedgerRepository
-                            from lexora_web.ingestion.accounting import current_billing_period
-                            est = (
-                                estimated_translate_tokens
-                                if estimated_translate_tokens is not None
-                                else max(
-                                    getattr(self.settings, 'ai_default_translate_hold', 6_000),
-                                    min(18_000, max(1, valid.page_count) * 600),
-                                )
-                            )
-                            try:
-                                TokenLedgerRepository(self.db, self.settings).check_free_upload_and_subsidy_admission_in_tx(
-                                    conn, user, current_billing_period(now), now,
-                                    with_translate=True, estimated_tokens=est,
-                                )
-                            except LedgerError as exc:
-                                raise UploadQuotaError(exc.status_code, exc.code, exc.message) from None
                         self.accounting.check_and_record_upload_in_tx(conn,user,op['id'],vid,now)
                         key = f'owners/{user.id}/docs/{did}/v1/source.pdf'
                         # Generated IDs make this object unique; no previous immutable object is removed on rollback.
@@ -100,6 +94,17 @@ class IngestionService:
                         conn.execute("INSERT INTO document_processing_progress(id,owner_id,document_version_id,stage,status,progress,pages_processed,total_pages,updated_at) VALUES(?,?,?,'queued','queued',0,0,?,?)",('prog_'+uuid.uuid4().hex,user.id,vid,valid.page_count,now))
                         conn.execute("INSERT INTO ingestion_jobs(id,owner_id,document_version_id,status,total_pages,max_attempts,created_at,updated_at) VALUES(?,?,?,'queued',?,?,?,?)",(jid,user.id,vid,valid.page_count,self.settings.job_max_attempts,now,now))
                         conn.execute('INSERT INTO notebook_content_dedup(owner_id,notebook_id,content_hash,document_id,document_version_id,job_id,created_at) VALUES(?,?,?,?,?,?,?)',(user.id,notebook_id,valid.content_hash,did,vid,jid,now))
+                    if auto_translate:
+                        from lexora_web.ai.repository import LedgerError
+                        from lexora_web.ai.service import AiGatewayService
+                        from lexora_web.translation.service import TranslationService
+                        translation = getattr(self,'translation',None) or TranslationService(
+                            self.db,self.settings,AiGatewayService(self.db,self.settings))
+                        try:
+                            translation.admit_in_tx(conn,user,op['document_version_id'],
+                                'upload:'+hashlib.sha256(operation_key.encode()).hexdigest(),config,estimate,translation_confirmed)
+                        except LedgerError as exc:
+                            raise UploadQuotaError(exc.status_code,exc.code,exc.message) from None
                     self.repo.record_operation_in_tx(conn,op)
                     result = self._response(conn,op,bool(duplicate))
             published_key = None  # Commit succeeded; this object now belongs to the version.

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, FileWarning, Loader2 } from "lucide-react";
-import { ApiError, fetchProtectedPdfBytes } from "@/lib/api";
+import { ApiError, TranslationBlock, fetchProtectedPdfBytes } from "@/lib/api";
+import { useLocale } from "@/lib/i18n";
 
 interface RenderedPage {
   pageNumber: number;
@@ -18,6 +19,7 @@ export function PdfCanvasViewer({
   onPageSelect,
   onAccessError,
   showThumbnails,
+  highlight,
 }: {
   versionId: string;
   zoom: number;
@@ -26,7 +28,9 @@ export function PdfCanvasViewer({
   onPageSelect: (page: number) => void;
   onAccessError: (err: ApiError) => void;
   showThumbnails: boolean;
+  highlight?: TranslationBlock | null;
 }) {
+  const { locale } = useLocale();
   const [loading, setLoading] = useState(true);
   const [renderError, setRenderError] = useState("");
   const [pages, setPages] = useState<RenderedPage[]>([]);
@@ -36,6 +40,10 @@ export function PdfCanvasViewer({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pdfDocRef = useRef<any>(null);
   const loadingTaskRef = useRef<{ destroy: () => Promise<void> } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const observedPageRef = useRef<number | null>(null);
+  const programmaticScrollRef = useRef(false);
+  const previousHighlightRef = useRef<TranslationBlock | null | undefined>(null);
 
   // Load real protected PDF binary via authenticated endpoint (never static URL or iframe).
   useEffect(() => {
@@ -57,7 +65,10 @@ export function PdfCanvasViewer({
       pdfDocRef.current = null;
 
       try {
-        const bytes = await fetchProtectedPdfBytes(versionId, controller.signal);
+        const bytes = await fetchProtectedPdfBytes(
+          versionId,
+          controller.signal,
+        );
         if (destroyed || controller.signal.aborted) return;
 
         const pdfjs = await import("pdfjs-dist");
@@ -178,19 +189,59 @@ export function PdfCanvasViewer({
     };
   }, [pages, zoom, showThumbnails]);
 
-  // Smooth scroll to requested page when page indicator or citation changes.
+  // Explicit navigation scrolls; observing a normal scroll must never snap the page.
   useEffect(() => {
-    const el = pageWrapMapRef.current.get(currentPage);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, [currentPage]);
+    const highlightChanged = previousHighlightRef.current !== highlight;
+    previousHighlightRef.current = highlight;
+    if (observedPageRef.current === currentPage && !highlightChanged) return;
+    const target = pageWrapMapRef.current.get(currentPage);
+    const scroller = scrollRef.current;
+    if (!target || !scroller) return;
+    programmaticScrollRef.current = true;
+    const pageRect = target.getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    const blockCenter = highlight?.page_number === currentPage && highlight.bbox.length === 4
+      ? pageRect.height * (highlight.bbox[1] + highlight.bbox[3]) / 2
+      : 0;
+    const offset = blockCenter ? blockCenter - scroller.clientHeight / 2 : -16;
+    scroller.scrollTo({top: scroller.scrollTop + pageRect.top - viewport.top + offset, behavior: "instant"});
+    observedPageRef.current = currentPage;
+    const frame = requestAnimationFrame(() => { programmaticScrollRef.current = false; });
+    return () => cancelAnimationFrame(frame);
+  }, [currentPage, highlight, pages]);
+
+  useEffect(() => {
+    if (loading || !pages.length) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    let frame = 0;
+    const observe = () => {
+      if (programmaticScrollRef.current) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const viewport = scroller.getBoundingClientRect();
+        const visible = [...pageWrapMapRef.current.entries()].map(([number,element]) => {
+          const r = element.getBoundingClientRect();
+          return {number, visible: Math.max(0,Math.min(r.bottom,viewport.bottom)-Math.max(r.top,viewport.top))};
+        }).sort((a,b) => b.visible-a.visible)[0];
+        if (visible?.visible && visible.number !== observedPageRef.current) {
+          observedPageRef.current = visible.number;
+          onPageSelect(visible.number);
+        }
+      });
+    };
+    scroller.addEventListener('scroll',observe,{passive:true});
+    return () => { scroller.removeEventListener('scroll',observe); cancelAnimationFrame(frame); };
+  }, [loading, pages, onPageSelect]);
 
   if (loading) {
     return (
       <div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 text-xs text-ink-muted">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
-        <p>Đang xác thực quyền và tải tài liệu PDF riêng tư…</p>
+        <Loader2
+          className="h-6 w-6 animate-spin text-primary"
+          aria-hidden="true"
+        />
+        <p>{locale === "vi" ? "Đang xác thực quyền và tải tài liệu PDF riêng tư…" : "Authorizing and loading your private PDF…"}</p>
       </div>
     );
   }
@@ -199,7 +250,7 @@ export function PdfCanvasViewer({
     return (
       <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 p-6 text-center">
         <FileWarning className="h-8 w-8 text-danger" aria-hidden="true" />
-        <p className="text-sm font-semibold text-ink">Không thể hiển thị PDF</p>
+        <p className="text-sm font-semibold text-ink">{locale === "vi" ? "Không thể hiển thị PDF" : "Could not display PDF"}</p>
         <p className="max-w-md text-xs text-ink-secondary">{renderError}</p>
       </div>
     );
@@ -209,7 +260,7 @@ export function PdfCanvasViewer({
     <div className="flex h-full min-h-0 overflow-hidden">
       {showThumbnails ? (
         <div
-          aria-label="Danh sách trang thu nhỏ"
+          aria-label={locale === "vi" ? "Danh sách trang thu nhỏ" : "Page thumbnails"}
           className="hidden w-36 shrink-0 overflow-y-auto border-r border-border bg-surface-muted p-2.5 sm:block"
         >
           <div className="space-y-2.5">
@@ -240,7 +291,7 @@ export function PdfCanvasViewer({
         </div>
       ) : null}
 
-      <div className="flex-1 overflow-auto bg-canvas-subtle/80 p-4 sm:p-6">
+      <div ref={scrollRef} className="flex-1 overflow-auto bg-canvas-subtle/80 p-4 sm:p-6">
         <div className="mx-auto flex flex-col items-center gap-6">
           {pages.map((p) => (
             <div
@@ -253,13 +304,27 @@ export function PdfCanvasViewer({
               className="relative max-w-full overflow-x-auto rounded-lg border border-border bg-white shadow-sm"
             >
               <canvas
-                aria-label={`Trang ${p.pageNumber}`}
+                aria-label={`${locale === "vi" ? "Trang" : "Page"} ${p.pageNumber}`}
                 ref={(el) => {
                   if (el) canvasMapRef.current.set(p.pageNumber, el);
                   else canvasMapRef.current.delete(p.pageNumber);
                 }}
                 className="block max-w-full"
               />
+              {highlight?.page_number === p.pageNumber &&
+              highlight.bbox.length === 4 ? (
+                <span
+                  data-testid="pdf-block-highlight"
+                  className="pointer-events-none absolute z-10 border-2 border-emerald-600 bg-emerald-300/30"
+                  style={{
+                    left: `${highlight.bbox[0] * 100}%`,
+                    top: `${highlight.bbox[1] * 100}%`,
+                    width: `${(highlight.bbox[2] - highlight.bbox[0]) * 100}%`,
+                    height: `${(highlight.bbox[3] - highlight.bbox[1]) * 100}%`,
+                  }}
+                  aria-label={`${locale === "vi" ? "Vùng gốc" : "Source region"}: ${highlight.block_id}`}
+                />
+              ) : null}
               <span className="pointer-events-none absolute bottom-2 right-2.5 rounded-md bg-surface-dark/75 px-2 py-0.5 font-mono text-[10px] text-white">
                 {p.pageNumber} / {pages.length}
               </span>
@@ -268,7 +333,7 @@ export function PdfCanvasViewer({
           {!pages.length ? (
             <div className="flex items-center gap-2 text-xs text-ink-muted">
               <AlertCircle className="h-4 w-4" aria-hidden="true" />
-              <span>Không có trang PDF để hiển thị.</span>
+              <span>{locale === "vi" ? "Không có trang PDF để hiển thị." : "No PDF pages to display."}</span>
             </div>
           ) : null}
         </div>

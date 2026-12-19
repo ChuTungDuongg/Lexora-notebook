@@ -6,6 +6,7 @@ from installer.distribution import runtime_manifest
 
 
 APPROVED = {
+    "songngu/build_metadata.py", "songngu/desktop_updates.py",
     "songngu/__init__.py",
     "songngu/books/__init__.py",
     "songngu/pdf/__init__.py",

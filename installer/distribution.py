@@ -25,6 +25,8 @@ _FILES = (
     "songngu/pdf/pages.py",
     "songngu/desktop.py",
     "songngu/desktop_session.py",
+    "songngu/build_metadata.py",
+    "songngu/desktop_updates.py",
     "songngu/pdf/layout.py",
     "songngu/pdf/source_fonts.py",
     "songngu/pdf/comparison_marks.py",

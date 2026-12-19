@@ -122,6 +122,7 @@ def settled(page: Page, operation_id: str, actual: int) -> dict[str, Any]:
 
 
 def submit(page: Page, kind: str, actual: int) -> dict[str, Any]:
+    open_assistant(page)
     page.get_by_role("tab", name=re.compile(r"^AI Gateway")).click()
     if kind == "qa":
         page.get_by_label("Đặt câu hỏi về tài liệu", exact=True).fill("Tóm tắt tài liệu kiểm thử Day 05.")
@@ -179,6 +180,8 @@ def test_same_account_qa_translate_sync_reload_isolation_and_logout(
         posts1, posts2 = observe_posts(dual.pa), observe_posts(dual.pa2)
         reader(dual.pa)
         reader(dual.pa2)
+        open_assistant(dual.pa)
+        open_assistant(dual.pa2)
         assert len(posts1) == len(posts2) == 0, "Reader mount must never initiate AI work"
         qa = submit(dual.pa, "qa", 18)
         after_qa = initial | {"available": 199982, "used": 18}
@@ -198,7 +201,9 @@ def test_same_account_qa_translate_sync_reload_isolation_and_logout(
         for page in (dual.pa, dual.pa2):
             page.reload()
             expect(page.get_by_role("main").locator("canvas").first).to_be_visible()
+            open_assistant(page)
             expect(page.get_by_test_id("reader-quota-summary")).to_contain_text("199.862")
+            open_assistant(page)
             page.get_by_role("tab", name=re.compile(r"^AI Gateway")).click()
             expect(page.get_by_text(translation["result_text"], exact=True)).to_be_visible()
             page.wait_for_timeout(2000)  # Catch effect-triggered POSTs after hydration.
@@ -219,7 +224,9 @@ def test_same_account_qa_translate_sync_reload_isolation_and_logout(
         expect(pb.locator("canvas")).to_have_count(0)
         for operation in (qa, translation):
             expect(pb.get_by_text(operation["result_text"], exact=True)).to_have_count(0)
-        dual.pa.get_by_role("button", name=re.compile(r"Đăng xuất|Log out|Sign out", re.I)).click()
+        dual.pa.keyboard.press("Escape")
+        dual.pa.get_by_role("button",name="Menu tài khoản",exact=True).click()
+        dual.pa.get_by_role("menuitem",name="Đăng xuất",exact=True).click()
         expect(dual.pa).to_have_url(re.compile(r"/login(?:\?.*)?$"))
         for endpoint in ("/api/user/quota", "/api/user/usage", "/api/ai/operations", CONTENT):
             assert dual.a.request.get(endpoint).status == 401
@@ -265,6 +272,8 @@ def test_exhausted_subsidy_exact_banner_theme_mobile_and_persistence(
                 open_account(page, width)
             expect(page.locator("html")).to_have_attribute("data-theme", theme)
             summary_id = "reader-quota-summary" if target == READER else "account-quota-summary"
+            if target == READER:
+                open_assistant(page)
             banner = page.get_by_test_id(summary_id)
             expect(banner).to_have_text(BANNER)
             expect(banner).to_be_visible()
@@ -273,6 +282,7 @@ def test_exhausted_subsidy_exact_banner_theme_mobile_and_persistence(
             if target == READER:
                 expect(page.get_by_role("main").locator("canvas").first).to_be_visible()
                 assert context.request.get(CONTENT).status == 200
+                open_assistant(page)
                 page.get_by_role("tab", name=re.compile(r"^AI Gateway")).click()
                 # Integrated UI permits submitting to receive a real server denial.
                 # Empty-question submit remains disabled; Translate availability
@@ -286,6 +296,8 @@ def test_exhausted_subsidy_exact_banner_theme_mobile_and_persistence(
             page.reload()
             if target == "/app":
                 open_account(page, width)
+            if target == READER:
+                open_assistant(page)
             expect(page.get_by_test_id(summary_id)).to_have_text(BANNER)
             page.wait_for_timeout(2000)
         assert not posts, "Exhausted account mount/reload must not dispatch AI work"
@@ -295,7 +307,12 @@ def test_exhausted_subsidy_exact_banner_theme_mobile_and_persistence(
         assert not errors, errors
 
 
+def open_assistant(page: Page) -> None:
+    if not page.get_by_role("tab", name=re.compile(r"^AI Gateway")).is_visible():
+        page.get_by_role("button", name="Công cụ PDF và trợ lý", exact=True).click()
+        page.get_by_role("menuitem", name="Mở trợ lý AI", exact=True).click()
+
+
 def open_account(page: Page, width: int) -> None:
-    if width < 768:
-        page.get_by_role("button", name="Mở thanh điều hướng", exact=True).click()
-    page.get_by_role("button", name="Tài khoản", exact=True).filter(visible=True).click()
+    page.get_by_role("button", name="Menu tài khoản", exact=True).click()
+    page.get_by_role("menuitem", name="Tài khoản & hạn mức", exact=True).click()

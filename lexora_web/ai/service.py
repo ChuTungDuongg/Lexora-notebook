@@ -94,6 +94,10 @@ class AiGatewayService:
     def now(self) -> int:
         return int(self._clock())
 
+    def translate_batch(self, provider, job, batch, blocks):
+        """Single server Gateway boundary; worker journals dispatch before invoking this."""
+        return provider.translate(job, batch, blocks)
+
     def estimate_hold_tokens(
         self,
         *,
@@ -471,6 +475,12 @@ class AiGatewayService:
         now: int | None = None,
     ) -> dict[str, Any]:
         """Server-side reconciliation hook for late / duplicate / out-of-order usage callbacks."""
+        with self.db.connect() as conn:
+            durable = conn.execute('SELECT 1 FROM translation_jobs WHERE owner_id=? AND operation_id=?',
+                                   (owner_id,operation_id)).fetchone()
+        if durable:
+            raise LedgerError(409,'BATCH_RECONCILIATION_REQUIRED',
+                              'Đối soát yêu cầu dịch qua checkpoint batch để tránh chốt sớm toàn tệp.')
         return self.repo.record_usage_event_and_settle(
             owner_id,
             operation_id,
@@ -485,6 +495,15 @@ class AiGatewayService:
         )
 
     def cancel_operation(self, user: Any, operation_id: str) -> dict[str, Any]:
+        # Whole-document jobs own multi-batch settlement. Legacy UI/history cancel
+        # must use the same durable control boundary rather than release the parent early.
+        with self.db.connect() as conn:
+            durable = conn.execute('SELECT id FROM translation_jobs WHERE owner_id=? AND operation_id=?',
+                                   (user.id,operation_id)).fetchone()
+        if durable:
+            from lexora_web.translation.service import TranslationService
+            TranslationService(self.db,self.settings,self).control(user,durable['id'],'cancel')
+            return self.repo.get_operation(user.id,operation_id)
         try:
             updated = self.repo.cancel_operation(user.id, operation_id, now=self.now())
         except LedgerError as exc:

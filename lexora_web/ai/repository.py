@@ -166,9 +166,10 @@ class TokenLedgerRepository:
                           request_fingerprint: str, model_id: str, document_id: str,
                           document_version_id: str, scope: str, estimated_tokens: int,
                           client_source: str = 'web', now: int | None = None,
-                          allow_free_subsidy_override: bool | None = None) -> tuple[Row, bool]:
+                          allow_free_subsidy_override: bool | None = None,
+                          conn: sqlite3.Connection | None = None) -> tuple[Row, bool]:
         now = timestamp(now)
-        with self.db.begin_immediate() as conn:
+        with nullcontext(conn) if conn is not None else self.db.begin_immediate() as conn:
             old = conn.execute("""SELECT * FROM ai_operations WHERE owner_id=?
                 AND idempotency_key=?""", (user.id, idempotency_key)).fetchone()
             if old:
@@ -268,6 +269,9 @@ class TokenLedgerRepository:
                                       now: int | None = None) -> Row:
         with self.db.begin_immediate() as conn:
             op = self._operation(conn, owner_id, operation_id)
+            if conn.execute('SELECT 1 FROM translation_jobs WHERE operation_id=?',(operation_id,)).fetchone():
+                raise LedgerError(409,'BATCH_RECONCILIATION_REQUIRED',
+                                  'Đối soát yêu cầu dịch qua checkpoint batch.')
             return self._record(conn, op, attempt_id, event_id, reported_tokens, is_cumulative,
                                 sequence_no, is_final, result_text, termination_reason, timestamp(now))
 
@@ -292,14 +296,29 @@ class TokenLedgerRepository:
         conn.execute('UPDATE ai_attempts SET verified_tokens=verified_tokens+?,max_cumulative_tokens=? WHERE id=?',
                      (delta, max(attempt['max_cumulative_tokens'], reported) if cumulative
                       else attempt['max_cumulative_tokens'], attempt_id))
+        measured = conn.execute('SELECT COALESCE(SUM(verified_tokens),0) FROM ai_attempts WHERE operation_id=?',
+                                (op['id'],)).fetchone()[0]
+        conn.execute('UPDATE ai_operations SET provider_reported_tokens=? WHERE id=?',(measured,op['id']))
         if not final:
             return self._operation(conn, op['owner_id'], op['id'])
-        actual = attempt['verified_tokens'] + delta
+        actual = measured
         buckets = self._buckets(conn, op['owner_id'], op['billing_period'])
         hold = op['held_total_tokens']
         charge = min(actual, hold + available(buckets['total']))
         subsidy = max(0, actual-charge) if op['subsidy_eligible'] else 0
-        if not op['subsidy_eligible']:
+        durable_translation = conn.execute('SELECT 1 FROM translation_jobs WHERE operation_id=?',(op['id'],)).fetchone()
+        if durable_translation:
+            # Day 06 consent reserves a whole-file ceiling once. Provider overrun remains
+            # measurable without silently expanding the user's accepted reservation.
+            charge = min(actual,hold)
+            cap = conn.execute('SELECT reserved_cap_tokens FROM free_translation_subsidies WHERE operation_id=?',
+                               (op['id'],)).fetchone()
+            subsidy = min(max(0,actual-charge),cap[0]) if op['subsidy_eligible'] and cap else 0
+        # Preserve the independent provider measurement even when the plan cannot pay it all.
+        overrun = max(0, measured-charge-subsidy)
+        if not durable_translation and not op['subsidy_eligible']:
+            # Preserve Day 05's package usage contract. The independent provider
+            # measurement is retained losslessly in provider_reported_tokens/events.
             actual = charge
         released = max(0, hold-charge)
         for bucket, held, paid in [('total', hold, charge)] + ([
@@ -318,10 +337,10 @@ class TokenLedgerRepository:
         conn.execute("""UPDATE free_translation_subsidies SET status=?,reserved_cap_tokens=0,
             subsidized_tokens=?,updated_at=? WHERE operation_id=?""",
                      ('settled' if subsidy else 'closed', subsidy, now, op['id']))
-        conn.execute("UPDATE ai_attempts SET status='settled',finished_at=? WHERE id=?", (now, attempt_id))
+        conn.execute("UPDATE ai_attempts SET status='settled',finished_at=? WHERE operation_id=?", (now, op['id']))
         conn.execute("""UPDATE ai_operations SET status='settled',actual_tokens=?,plan_charged_tokens=?,
-            subsidized_tokens=?,released_tokens=?,result_text=?,termination_reason=?,updated_at=? WHERE id=?""",
-                     (actual, charge, subsidy, released, result, reason, now, op['id']))
+            subsidized_tokens=?,released_tokens=?,result_text=?,termination_reason=?,usage_overrun_tokens=?,updated_at=? WHERE id=?""",
+                     (actual, charge, subsidy, released, result, reason, overrun, now, op['id']))
         return self._operation(conn, op['owner_id'], op['id'])
 
     def _release(self, conn: sqlite3.Connection, op: Row, reason: str, allow: bool, now: int, *,
@@ -359,6 +378,13 @@ class TokenLedgerRepository:
         now = timestamp(now)
         with self.db.begin_immediate() as conn:
             op = self._operation(conn, owner_id, operation_id)
+            durable = conn.execute('SELECT id,status FROM translation_jobs WHERE owner_id=? AND operation_id=?',
+                                   (owner_id,operation_id)).fetchone()
+            if durable:
+                if durable['status'] not in ('completed','partial','failed','cancelled','unknown'):
+                    conn.execute("UPDATE translation_jobs SET status='cancel_requested',updated_at=? WHERE id=?",
+                                 (now,durable['id']))
+                return op
             if op['status'] == 'held':
                 return self._release(conn, op, 'cancelled_before_dispatch', False, now)
             if op['status'] in ('settled', 'released'):

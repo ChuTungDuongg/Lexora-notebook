@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowUpRight, CheckCircle2, FileUp, Languages, ShieldCheck } from "lucide-react";
 import { useLocale } from "@/lib/i18n";
+import { ReleaseCheck } from "@/components/workspaces/user/ReleaseCheck";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroInkCanvas } from "@/components/landing/HeroInkCanvas";
 import { ProductPreviewSection } from "@/components/landing/ProductPreviewSection";
@@ -437,6 +438,7 @@ export default function LandingPage() {
       </main>
 
       {/* Footer */}
+      <section id="desktop" className="border-t border-border bg-surface py-16 px-5"><div className="mx-auto max-w-3xl"><p className="text-xs font-semibold uppercase tracking-widest text-primary">Lexora Desktop</p><h2 className="mt-3 text-2xl font-semibold text-ink">{locale === "vi" ? "Đọc và dịch trên máy tính" : "Read and translate on your computer"}</h2><p className="mt-3 mb-6 text-sm text-ink-secondary">{locale === "vi" ? "Kiểm tra bản Windows mới nhất và mở nguồn tải chính thức. Kênh Stable tách biệt Beta." : "Check the latest Windows release and open the official download source. Stable stays separate from Beta."}</p><ReleaseCheck/></div></section>
       <footer className="border-t border-border bg-surface/80">
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div>

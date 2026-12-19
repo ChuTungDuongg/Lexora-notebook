@@ -1234,3 +1234,52 @@ async function startup() {
 }
 setInterval(()=>getConnection().catch(()=>{}),15000)
 startup()
+
+// U03: checks run only from this dialog after an explicit click.
+function approvedDesktopDownload(value, hosts) {
+  try {
+    if (typeof value !== 'string' || /[\\\s]/.test(value) || !value.startsWith('https://')) return false
+    const u = new URL(value)
+    return u.protocol === 'https:' && !u.username && !u.password && (!u.port || u.port === '443') && hosts.includes(u.hostname)
+  } catch { return false }
+}
+async function desktopAbout() {
+  const body = modal('Giới thiệu Lexora Desktop')
+  const info = await api('desktop/about')
+  if (!el('popup').open) return
+  body.append(node('p', '', `Phiên bản đang chạy: ${info.current_version} · Kênh ${info.channel} · ${info.os} ${info.arch}`))
+  const status = node('p', '', 'Kiểm tra bản mới khi bạn sẵn sàng. Sách cục bộ luôn đọc được khi mất mạng.')
+  status.setAttribute('role', 'status')
+  const notes = node('pre', 'releaseNotes', '')
+  notes.style.whiteSpace = 'pre-wrap'
+  const actions = node('div', 'desktopUpdateActions')
+  const download = node('a', 'primary', 'Mở trang tải chính thức')
+  download.hidden = true
+  download.target = '_blank'
+  download.rel = 'noopener noreferrer'
+  const check = button('Kiểm tra cập nhật', async () => {
+    check.disabled = true
+    status.textContent = 'Đang kiểm tra…'
+    download.hidden = true
+    try {
+      const result = await api('desktop/check-update', {})
+      if (!el('popup').open) return
+      status.textContent = result.message + (result.latest_version ? ` Phiên bản trên kênh: ${result.latest_version}.` : '')
+      notes.textContent = result.release_notes || ''
+      if (result.status === 'update_available' && result.channel === info.channel &&
+          approvedDesktopDownload(result.download_url, info.allowed_download_hosts) &&
+          !(info.channel === 'stable' && result.latest_version.includes('-'))) {
+        download.href = result.download_url
+        download.hidden = false
+      }
+    } catch {
+      status.textContent = 'Mất mạng hoặc dịch vụ chưa sẵn sàng. Bạn vẫn đọc được sách cục bộ.'
+    } finally { check.disabled = false }
+  }, 'primary')
+  download.onclick = event => {
+    if (!approvedDesktopDownload(download.href, info.allowed_download_hosts)) event.preventDefault()
+  }
+  actions.append(check, download, button('Để sau', close))
+  body.append(status, notes, actions)
+}
+el('homeAbout').onclick = el('readerAbout').onclick = desktopAbout

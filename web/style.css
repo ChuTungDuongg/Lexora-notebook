@@ -399,3 +399,7 @@ body[data-screen=home] :is(#reader,#sidebar,#shade),body[data-screen=reader] #ho
  .backupTabs button{padding:0 6px;gap:5px}
  .backupSelection{padding-right:2px}
 }
+.desktopUpdateActions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px}
+.desktopUpdateActions a{display:inline-flex;align-items:center;text-decoration:none;border:1px solid var(--line,#c4d8d0);border-radius:7px;padding:9px 13px;color:inherit;font:inherit}
+.desktopUpdateActions a[hidden]{display:none}
+.releaseNotes{font:inherit;line-height:1.65;margin:16px 0;overflow-wrap:anywhere}

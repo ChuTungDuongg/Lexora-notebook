@@ -1,5 +1,12 @@
 /* Shared Workspace UI & Sculpted Lexora Folder Styles (Light + Dark WCAG AA) */
 
+/* Quiet, compact product typography; the landing and Lexora wordmark keep Lexend. */
+.lexora-user-shell {font-family:"Segoe UI",system-ui,sans-serif;letter-spacing:normal;line-height:1.5}
+.lexora-user-shell [data-brand="lexora"] {font-family:var(--font-sans)}
+.lexora-user-shell .lx-button {border-radius:7px;font-weight:600}
+.lexora-user-shell input,.lexora-user-shell select {border-radius:7px}
+.lexora-user-shell [data-testid="user-top-navigation"] button[aria-label*="giao diện"] {border:0;box-shadow:none;border-radius:6px}
+
 .lx-shell{display:flex;min-height:100vh;color:var(--color-ink);background:var(--color-canvas);font-size:14px}
 .lx-sidebar{width:240px;flex-shrink:0;padding:32px 20px;background:var(--color-surface);border-right:1px solid var(--color-border)}
 .lx-mark{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;color:var(--color-primary);flex-wrap:wrap}

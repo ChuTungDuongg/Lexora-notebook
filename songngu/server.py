@@ -79,6 +79,20 @@ async def books(runtime: Session):
     return [book.summary(runtime.active_page(book)) for book in ordered]
 
 
+@router.get("/api/desktop/about")
+async def desktop_about():
+    from songngu.desktop_updates import metadata
+
+    return metadata()
+
+
+@router.post("/api/desktop/check-update")
+async def desktop_check_update():
+    from songngu.desktop_updates import check_update
+
+    return await asyncio.to_thread(check_update)
+
+
 class BackupSelection(BaseModel, extra="forbid"):
     ids: list[str] = Field(min_length=1, max_length=2000)
 

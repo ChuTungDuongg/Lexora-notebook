@@ -1,16 +1,8 @@
 "use client";
+import { workspaceText } from "@/lib/workspace-copy";
+import { useLocale } from "@/lib/i18n";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Activity,
-  ChevronLeft,
-  ChevronRight,
-  KeyRound,
-  Search,
-  ShieldAlert,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Badge,
   Button,
@@ -19,97 +11,69 @@ import {
   LoadingState,
   Toast,
 } from "@/components/ui";
-import {
-  AuthMeResponse,
-  ResourceGrantItem,
-  apiFetch,
-} from "@/lib/api";
-import { useLocale } from "@/lib/i18n";
-import { cn, formatTimestamp } from "@/lib/utils";
-import { OpsShell } from "../shared/OpsShell";
+import { AuthMeResponse, apiFetch } from "@/lib/api";
+import { formatTimestamp } from "@/lib/utils";
+import { AdminShell, ADMIN_VIEWS } from "./AdminShell";
+import { AdminOpsPanel, OpsTable } from "./AdminOpsPanel";
 
-type Row = Record<string, string | number | null | undefined>;
-
-interface AdminTelemetry {
-  total_users: number;
-  active_users: number;
-  total_notebooks: number;
-  total_documents: number;
-  total_versions: number;
-  active_staff_grants: number;
-  total_releases: number;
-  audit_total: number;
-  audit_denials: number;
-}
-
-interface AdminData {
-  overview: {
-    status: string;
-    service_mode: string;
-    plans: Row[];
-    telemetry?: AdminTelemetry;
-  };
-  users: Row[];
-  grants: Row[];
-  resourceGrants: ResourceGrantItem[];
-  models: Row[];
-  releases: Row[];
-  logs: Row[];
-}
-
-const VIEWS = [
-  "Tổng quan",
-  "Người dùng",
-  "Nhân viên và quyền",
-  "Mô hình AI",
-  "Gói và hạn mức",
-  "Phiên bản Desktop",
-  "Nhật ký kiểm toán",
-] as const;
-
-const LABELS: Record<string, string> = {
-  active: "Đang hiệu lực",
-  expired: "Đã hết hạn",
-  revoked: "Đã thu hồi",
-  published: "Đã công bố",
-  draft: "Bản nháp",
-  staff: "Nhân viên",
-  admin: "Quản trị viên",
-  user: "Người dùng",
-  allow: "Cho phép",
-  deny: "Từ chối",
-  suspended: "Tạm đình chỉ",
-  disabled: "Vô hiệu hóa",
-  stable: "Ổn định",
-  beta: "Thử nghiệm",
-  internal: "Nội bộ",
-  free: "Free",
-  plus: "Plus",
-  pro: "Pro",
-  ultra: "Ultra",
+type Row = Record<string, unknown>;
+type AdminData = {
+  telemetry?: Record<string, number | Row[]>;
+  status?: string;
+  service_mode?: string;
+  plans?: Row[];
+  users?: Row[];
+  grants?: Row[];
+  models?: Row[];
+  releases?: Row[];
+  logs?: Row[];
 };
-
+const OPS = ["finops", "mlops", "monitoring", "provider-keys"];
+const TELEMETRY: Record<string, string> = {
+  total_users: "Tổng tài khoản",
+  active_users: "Tài khoản hoạt động",
+  total_notebooks: "Notebook",
+  total_documents: "Tài liệu PDF",
+  total_versions: "Phiên bản tài liệu",
+  active_staff_grants: "Quyền nhân viên hiệu lực",
+  total_releases: "Phiên bản Desktop",
+  audit_total: "Sự kiện kiểm toán",
+  audit_denials: "Sự kiện từ chối",
+  recent_denials: "Từ chối truy cập gần đây",
+};
+const COLUMNS: Record<string, string[]> = {
+  users: ["display_name", "email", "role", "status", "plan_code"],
+  "staff-grants": ["user_id", "scope", "expires_at", "status"],
+  "resource-grants": [
+    "grantee_user_id",
+    "resource_type",
+    "resource_id",
+    "expires_at",
+    "revoked_at",
+  ],
+  models: ["name", "provider", "model_id", "enabled", "minimum_plan"],
+  releases: ["version", "os", "arch", "channel", "status", "download_url"],
+  "audit-logs": [
+    "created_at",
+    "actor_user_id",
+    "action",
+    "resource",
+    "decision",
+    "reason",
+  ],
+};
+const COLUMN_TITLES: Record<string,string>={display_name:"Họ tên",email:"Email",role:"Vai trò",status:"Trạng thái",plan_code:"Gói",user_id:"Tài khoản",scope:"Phạm vi",expires_at:"Hết hạn",grantee_user_id:"Tài khoản nhận quyền",resource_type:"Loại tài nguyên",resource_id:"Tài nguyên",revoked_at:"Thu hồi lúc"};
 export function displayScope(scope: string): string {
   return (
-    ({
-      support_tickets: "Yêu cầu hỗ trợ",
-      ops_queue: "Hàng đợi tác vụ",
-      ops_alerts: "Cảnh báo vận hành",
-      eval_samples: "Đánh giá mẫu",
-    } as Record<string, string>)[scope] || scope
+    (
+      {
+        support_tickets: "Yêu cầu hỗ trợ",
+        ops_queue: "Hàng đợi tác vụ",
+        ops_alerts: "Cảnh báo vận hành",
+        eval_samples: "Đánh giá mẫu",
+      } as Record<string, string>
+    )[scope] || scope
   );
-}
-
-function toneForStatus(value: unknown) {
-  const s = String(value ?? "");
-  if (s === "expired" || s === "suspended") return "warning" as const;
-  if (s === "revoked" || s === "deny" || s === "disabled") return "danger" as const;
-  if (s === "draft") return "muted" as const;
-  return "default" as const;
-}
-
-function displayLabel(value: unknown): string {
-  return LABELS[String(value)] || String(value ?? "—");
 }
 
 export function AdminWorkspace({
@@ -120,1081 +84,352 @@ export function AdminWorkspace({
   logout: () => Promise<void>;
 }) {
   const { locale } = useLocale();
-  const [view, setView] = useState<string>(VIEWS[0]);
+  const t = (text: string) => workspaceText(locale, text);
+  const [view, setView] = useState("");
   const [data, setData] = useState<AdminData | null>(null);
   const [error, setError] = useState("");
-  const [refreshing, setRefreshing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState(0);
+  const [search, setSearch] = useState("");
+  const [decision, setDecision] = useState("");
+  const [page, setPage] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<number>(0);
-
-  // Table filter & pagination states
-  const [searchQuery, setSearchQuery] = useState("");
-  const [decisionFilter, setDecisionFilter] = useState<"all" | "deny" | "allow">("all");
-  const [pageIndex, setPageIndex] = useState(1);
-  const pageSize = 8;
-
-  // Confirmation modal target
-  const [confirmAction, setConfirmAction] = useState<{
-    kind: "staff_grant" | "resource_grant" | "user_sessions";
+  const [confirm, setConfirm] = useState<{
     id: string;
+    kind: string;
     label: string;
   } | null>(null);
-
-  const load = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const [overview, users, grants, resourceGrants, models, releases, logs] =
-        await Promise.all([
-          apiFetch<AdminData["overview"]>("/api/admin/overview"),
-          apiFetch<{ users: Row[] }>("/api/admin/users"),
-          apiFetch<{ grants: Row[] }>("/api/admin/staff-grants"),
-          apiFetch<{ grants: ResourceGrantItem[] }>("/api/admin/resource-grants").catch(() => ({
-            grants: [],
-          })),
-          apiFetch<{ models: Row[] }>("/api/admin/models"),
-          apiFetch<{ releases: Row[] }>("/api/admin/releases"),
-          apiFetch<{ logs: Row[] }>("/api/admin/audit-logs"),
-        ]);
-      setError("");
-      setData({
-        overview,
-        users: users.users,
-        grants: grants.grants,
-        resourceGrants: resourceGrants.grants,
-        models: models.models,
-        releases: releases.releases,
-        logs: logs.logs,
-      });
-      setLastUpdated(Math.floor(Date.now() / 1000));
-    } catch (err: unknown) {
-      setData(null);
-      setError(err instanceof Error ? err.message : "Không thể tải bảng quản trị.");
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
-
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void load();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [load]);
-
-  const executeConfirmedAction = async () => {
-    if (!confirmAction) return;
-    setBusyId(confirmAction.id);
-    try {
-      if (confirmAction.kind === "staff_grant") {
-        await apiFetch(`/api/admin/staff-grants/${encodeURIComponent(confirmAction.id)}/revoke`, {
-          method: "POST",
-          csrfToken: session.csrf_token,
-        });
-        setToast("Đã thu hồi quyền nhân viên. Yêu cầu tiếp theo sẽ áp dụng ngay.");
-      } else if (confirmAction.kind === "resource_grant") {
-        await apiFetch(
-          `/api/admin/resource-grants/${encodeURIComponent(confirmAction.id)}/revoke`,
-          { method: "POST", csrfToken: session.csrf_token },
-        );
-        setToast("Đã thu hồi quyền đọc tài nguyên. Phiên hiện tại của người được cấp sẽ bị chặn.");
-      } else {
-        await apiFetch(
-          `/api/admin/users/${encodeURIComponent(confirmAction.id)}/revoke-sessions`,
-          { method: "POST", csrfToken: session.csrf_token },
-        );
-        setToast("Đã nâng permission_version và thu hồi toàn bộ phiên đang hoạt động của tài khoản.");
+    const read = () => {
+      const next = new URLSearchParams(window.location.search).get("view");
+      setView(ADMIN_VIEWS.some((v) => v.id === next) ? next! : "overview");
+      setSearch("");
+      setPage(0);
+    };
+    const timer = setTimeout(read, 0);
+    window.addEventListener("popstate", read);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("popstate", read);
+    };
+  }, []);
+  const select = (next: string) => {
+    window.history.pushState(null, "", `/admin?view=${next}`);
+    setView(next);
+    setSearch("");
+    setPage(0);
+  };
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!view) return;
+      if (OPS.includes(view)) {
+        setLoading(false);
+        return;
       }
-      setConfirmAction(null);
+      setLoading(true);
+      setError("");
+      setData(null);
+      try {
+        const res = await apiFetch<AdminData>(
+          `/api/admin/${view === "plans" ? "overview" : view}`,
+          { signal },
+        );
+        if (!signal?.aborted) {
+          setData(res);
+          setLastUpdated(Math.floor(Date.now() / 1000));
+        }
+      } catch (e) {
+        if (!signal?.aborted)
+          setError(
+            e instanceof Error ? e.message : "Không thể tải bảng quản trị.",
+          );
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [view],
+  );
+  useEffect(() => {
+    const c = new AbortController();
+    const timer = setTimeout(() => void load(c.signal), 0);
+    return () => {
+      clearTimeout(timer);
+      c.abort();
+    };
+  }, [load, revision]);
+  const execute = async () => {
+    if (!confirm) return;
+    setBusy(true);
+    try {
+      const path =
+        confirm.kind === "users"
+          ? `/api/admin/users/${encodeURIComponent(confirm.id)}/revoke-sessions`
+          : `/api/admin/${confirm.kind}/${encodeURIComponent(confirm.id)}/revoke`;
+      await apiFetch(path, { method: "POST", csrfToken: session.csrf_token });
+      setToast(
+        "Đã thu hồi. Quyền được áp dụng ngay và thao tác đã ghi kiểm toán.",
+      );
+      setConfirm(null);
       await load();
-    } catch (err: unknown) {
-      setToast(err instanceof Error ? err.message : "Không thể thực hiện thao tác.");
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Không thể thu hồi quyền.");
     } finally {
-      setBusyId(null);
+      setBusy(false);
     }
   };
-
-  // Computed real operational telemetry
-  const stats = useMemo(() => {
-    if (!data) return null;
-    const totalUsers = data.overview.telemetry?.total_users ?? data.users.length;
-    const activeUsers =
-      data.overview.telemetry?.active_users ??
-      data.users.filter((u) => u.status === "active").length;
-    const activeGrants = data.grants.filter((g) => g.status === "active").length;
-    const expiredGrants = data.grants.filter((g) => g.status === "expired").length;
-    const revokedGrants = data.grants.filter((g) => g.status === "revoked").length;
-    const denyLogs = data.logs.filter((l) => l.decision === "deny");
-    const allowLogs = data.logs.filter((l) => l.decision === "allow");
-
-    // Reason breakdown from real audit logs
-    const reasonCounts = new Map<string, number>();
-    for (const entry of denyLogs) {
-      const r = String(entry.reason || "unknown");
-      reasonCounts.set(r, (reasonCounts.get(r) ?? 0) + 1);
-    }
-    const topDenialReasons = [...reasonCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5);
-
-    const stableCount = data.releases.filter((r) => r.channel === "stable").length;
-    const betaCount = data.releases.filter((r) => r.channel === "beta").length;
-    const internalCount = data.releases.filter((r) => r.channel === "internal").length;
-
-    return {
-      totalUsers,
-      activeUsers,
-      totalNotebooks: data.overview.telemetry?.total_notebooks ?? 0,
-      totalDocuments: data.overview.telemetry?.total_documents ?? 0,
-      totalVersions: data.overview.telemetry?.total_versions ?? 0,
-      activeGrants,
-      expiredGrants,
-      revokedGrants,
-      totalGrants: Math.max(1, data.grants.length),
-      denyCount: denyLogs.length,
-      allowCount: allowLogs.length,
-      totalAudit: Math.max(1, data.logs.length),
-      topDenialReasons,
-      stableCount,
-      betaCount,
-      internalCount,
-    };
-  }, [data]);
-
-  const filteredLogs = useMemo(() => {
-    if (!data) return [];
-    const q = searchQuery.trim().toLowerCase();
-    return data.logs.filter((log) => {
-      if (decisionFilter !== "all" && log.decision !== decisionFilter) return false;
-      if (!q) return true;
-      return (
-        String(log.action ?? "").toLowerCase().includes(q) ||
-        String(log.resource ?? "").toLowerCase().includes(q) ||
-        String(log.reason ?? "").toLowerCase().includes(q) ||
-        String(log.actor_user_id ?? "").toLowerCase().includes(q)
-      );
-    });
-  }, [data, decisionFilter, searchQuery]);
-
-  const totalLogPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
-  const safePage = Math.min(pageIndex, totalLogPages);
-  const pagedLogs = filteredLogs.slice((safePage - 1) * pageSize, safePage * pageSize);
-
-  const filteredUsers = useMemo(() => {
-    if (!data) return [];
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return data.users;
-    return data.users.filter(
-      (u) =>
-        String(u.display_name ?? "").toLowerCase().includes(q) ||
-        String(u.email ?? "").toLowerCase().includes(q) ||
-        String(u.role ?? "").toLowerCase().includes(q),
-    );
-  }, [data, searchQuery]);
-
-  if (error) {
-    return (
-      <div className="min-h-dvh bg-canvas p-6">
-        <ErrorState message={error} onRetry={() => void load()} />
-      </div>
-    );
-  }
-
-  if (!data || !stats) {
-    return (
-      <div className="min-h-dvh bg-canvas p-6">
-        <LoadingState />
-      </div>
-    );
-  }
-
-  const tabs = VIEWS.map((label) => ({
-    id: label,
-    label,
-    badge:
-      label === "Nhật ký kiểm toán"
-        ? stats.denyCount
-        : label === "Nhân viên và quyền"
-          ? stats.activeGrants
-          : undefined,
-  }));
-
+  const key =
+    view === "resource-grants" || view === "staff-grants"
+      ? "grants"
+      : view === "audit-logs"
+        ? "logs"
+        : view;
+  const rows = (data?.[key as keyof AdminData] as Row[] | undefined) ?? [];
+  const filtered = Array.isArray(rows)
+    ? rows.filter(
+        (row) =>
+          (!decision || row.decision === decision) &&
+          (!search ||
+            Object.values(row).some((v) =>
+              String(v ?? "")
+                .toLocaleLowerCase()
+                .includes(search.toLocaleLowerCase()),
+            )),
+      )
+    : [];
+  const paged = filtered.slice(page * 20, (page + 1) * 20);
   return (
-    <OpsShell
-      workspaceLabel={locale === "vi" ? "Quản trị" : "Admin"}
+    <AdminShell
       session={session}
-      tabs={tabs}
-      activeTab={view}
-      onSelectTab={(next) => {
-        setView(next);
-        setSearchQuery("");
-        setPageIndex(1);
-      }}
-      onRefresh={() => void load()}
-      refreshing={refreshing}
+      view={view}
+      onSelect={select}
+      onRefresh={() => setRevision((v) => v + 1)}
+      refreshing={loading}
       logout={logout}
-      subtoolbarLeft={
-        <>
-          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-            <Activity className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            <span>
-              {data.overview.status === "ok"
-                ? "Hệ thống hoạt động bình thường"
-                : "Cần kiểm tra dịch vụ"}
-            </span>
-          </span>
-          <span className="text-border-strong">|</span>
-          <span>
-            Chế độ:{" "}
-            <strong className="text-ink">
-              {data.overview.service_mode === "demo" ? "Demo (P0)" : "Production"}
-            </strong>
-          </span>
-          <span className="hidden text-border-strong sm:inline">|</span>
-          <span className="hidden sm:inline">
-            Cập nhật: {formatTimestamp(lastUpdated, locale)}
-          </span>
-        </>
-      }
     >
-      {/* OVERVIEW — Sypher-inspired hairline operational quadrant dashboard */}
-      {view === "Tổng quan" ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4">
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-ink">Toàn cảnh Lexora</h1>
-              <p className="text-xs text-ink-muted">
-                Số liệu vận hành thực tế từ cơ sở dữ liệu · Không hiển thị nội dung PDF riêng tư của người dùng
-              </p>
-            </div>
-            <Badge>
-              <ShieldCheck className="mr-1 h-3 w-3" aria-hidden="true" />
-              Resource Isolation Active
-            </Badge>
-          </div>
-
-          <div className="grid grid-cols-1 divide-y divide-border xl:grid-cols-12 xl:divide-x xl:divide-y-0">
-            {/* LEFT 6 COLUMNS: KPI Strip + Audit Breakdown + Releases */}
-            <div className="divide-y divide-border xl:col-span-6">
-              {/* Top 3-metric KPI row */}
-              <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-                <div className="p-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Tài khoản hoạt động
-                  </p>
-                  <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="font-mono text-2xl font-semibold text-ink">
-                      {stats.activeUsers}/{stats.totalUsers}
-                    </span>
-                    <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-                  </div>
-                  <div className="mt-3 flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-canvas-subtle">
-                    <div
-                      className="h-full bg-primary"
-                      style={{
-                        width: `${Math.round((stats.activeUsers / Math.max(1, stats.totalUsers)) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-ink-muted">
-                    User / Staff / Admin thực tế
-                  </p>
-                </div>
-
-                <div className="p-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Tài nguyên cô lập
-                  </p>
-                  <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="font-mono text-2xl font-semibold text-ink">
-                      {stats.totalNotebooks}
-                    </span>
-                    <span className="text-xs text-ink-secondary">notebooks</span>
-                  </div>
-                  <p className="mt-2 font-mono text-xs text-primary">
-                    {stats.totalDocuments} PDF · {stats.totalVersions} phiên bản
-                  </p>
-                  <p className="mt-1 text-[11px] text-ink-muted">Chỉ thống kê siêu dữ liệu</p>
-                </div>
-
-                <div className="p-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Từ chối truy cập
-                  </p>
-                  <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="font-mono text-2xl font-semibold text-danger">
-                      {stats.denyCount}
-                    </span>
-                    <ShieldAlert className="h-4 w-4 text-danger" aria-hidden="true" />
-                  </div>
-                  <p className="mt-2 font-mono text-xs text-ink-secondary">
-                    / {data.logs.length} sự kiện kiểm toán
-                  </p>
-                  <p className="mt-1 text-[11px] text-ink-muted">Ghi nhận ở máy chủ</p>
-                </div>
+      {OPS.includes(view) ? (
+        <AdminOpsPanel
+          key={`${view}-${revision}`}
+          view={view}
+          csrfToken={session.csrf_token}
+        />
+      ) : error ? (
+        <ErrorState message={error} onRetry={() => void load()} />
+      ) : loading || !data ? (
+        <LoadingState />
+      ) : (
+        <>
+          {view === "overview" ? (
+            <>
+              <div className="flex flex-wrap gap-3 text-xs text-ink-muted">
+                <Badge>
+                  {data.status === "ok"
+                    ? t("API hoạt động")
+                    : (data.status ?? t("Chưa biết"))}
+                </Badge>
+                <span>{locale === "vi" ? "Chế độ" : "Mode"}: {data.service_mode}</span>
+                <span>{locale === "vi" ? "Cập nhật" : "Updated"}: {formatTimestamp(lastUpdated, locale)}</span>
               </div>
-
-              {/* Middle: Real Audit Decision Ratio & Denial Reason Breakdown */}
-              <div className="p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-ink">
-                    Phân bổ sự kiện kiểm toán (Dữ liệu thật)
+              <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+                {Object.entries(data.telemetry ?? {})
+                  .filter(([, value]) => typeof value === "number")
+                  .map(([k, v]) => (
+                    <section
+                      key={k}
+                      className="rounded-2xl border border-border bg-surface p-5"
+                    >
+                      <p className="text-xs text-ink-muted">
+                        {t(TELEMETRY[k] ?? k)}
+                      </p>
+                      <p className="mt-3 font-mono text-3xl font-semibold text-primary">
+                        {(v as number).toLocaleString("vi-VN")}
+                      </p>
+                    </section>
+                  ))}
+              </div>
+              {Array.isArray(data.telemetry?.recent_denials) ? (
+                <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+                  <h2 className="border-b border-border p-4 text-sm font-semibold">
+                    {t("Từ chối truy cập gần đây")}
                   </h2>
-                  <span className="font-mono text-xs text-ink-muted">
-                    {stats.allowCount} cho phép · {stats.denyCount} từ chối
-                  </span>
-                </div>
-                <div className="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-canvas-subtle">
-                  <div
-                    className="h-full bg-primary transition-all"
-                    style={{
-                      width: `${Math.round((stats.allowCount / stats.totalAudit) * 100)}%`,
+                  <OpsTable rows={data.telemetry.recent_denials} />
+                </section>
+              ) : null}
+              <p className="text-sm text-ink-muted">
+                Số liệu đếm từ cơ sở dữ liệu. Mở FinOps và Monitoring để xem
+                khoảng đo và chi tiết vận hành.
+              </p>
+            </>
+          ) : null}
+          {view === "plans" ? (
+            <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+              <p className="border-b border-border p-4 text-sm text-ink-muted">
+                {t("Cấu hình gói hiện có; thanh toán chưa được kích hoạt.")}
+              </p>
+              <OpsTable rows={data.plans ?? []} />
+            </section>
+          ) : null}
+          {view !== "overview" && view !== "plans" ? (
+            <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+              <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
+                <input
+                  aria-label={
+                    view === "users"
+                      ? t("Tìm người dùng")
+                      : view === "audit-logs"
+                        ? t("Tìm trong nhật ký kiểm toán")
+                        : t("Tìm trong bảng")
+                  }
+                  placeholder={t("Tìm tài khoản, trạng thái, hành động…")}
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(0);
+                  }}
+                  className="min-w-0 flex-1 rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm"
+                />
+                {view === "audit-logs" ? (
+                  <select
+                    aria-label={t("Kết quả kiểm toán")}
+                    value={decision}
+                    onChange={(e) => {
+                      setDecision(e.target.value);
+                      setPage(0);
                     }}
-                  />
-                  <div
-                    className="h-full bg-danger transition-all"
-                    style={{
-                      width: `${Math.round((stats.denyCount / stats.totalAudit) * 100)}%`,
-                    }}
-                  />
-                </div>
-                <div className="mt-4 space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Lý do từ chối ghi nhận gần nhất
-                  </p>
-                  {stats.topDenialReasons.length > 0 ? (
-                    <div className="space-y-2">
-                      {stats.topDenialReasons.map(([reason, count]) => (
-                        <div key={reason} className="flex items-center justify-between gap-3 text-xs">
-                          <span className="truncate font-mono text-ink-secondary">{reason}</span>
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-canvas-subtle">
-                              <div
-                                className="h-full rounded-full bg-danger"
-                                style={{
-                                  width: `${Math.round((count / Math.max(1, stats.denyCount)) * 100)}%`,
-                                }}
-                              />
-                            </div>
-                            <span className="w-6 text-right font-mono font-semibold text-ink">
-                              {count}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-ink-muted">
-                      Chưa ghi nhận sự kiện từ chối truy cập nào trong phiên kiểm toán gần đây.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Bottom 2-column split: Releases by Channel + P0 Plans Summary */}
-              <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-                <div className="p-5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                    Kênh phát hành Desktop (U02)
-                  </h3>
-                  <dl className="mt-3 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <dt className="flex items-center gap-2 text-ink-secondary">
-                        <span className="h-2 w-2 rounded-full bg-primary" />
-                        Stable
-                      </dt>
-                      <dd className="font-mono font-semibold text-ink">{stats.stableCount}</dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="flex items-center gap-2 text-ink-secondary">
-                        <span className="h-2 w-2 rounded-full bg-secondary" />
-                        Beta
-                      </dt>
-                      <dd className="font-mono font-semibold text-ink">{stats.betaCount}</dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="flex items-center gap-2 text-ink-secondary">
-                        <span className="h-2 w-2 rounded-full bg-border-strong" />
-                        Internal
-                      </dt>
-                      <dd className="font-mono font-semibold text-ink">{stats.internalCount}</dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="p-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                      Gói hạn mức đề xuất
-                    </h3>
-                    <Badge tone="muted">Dữ liệu mẫu P0</Badge>
-                  </div>
-                  <dl className="mt-3 space-y-1.5 text-xs">
-                    {data.overview.plans.map((p) => (
-                      <div key={String(p.code)} className="flex items-center justify-between">
-                        <dt className="font-medium text-ink-secondary">{String(p.name)}</dt>
-                        <dd className="font-mono text-ink">
-                          {Number(p.tokens).toLocaleString("vi-VN")} tok
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              </div>
-            </div>
-
-            {/* RIGHT 6 COLUMNS: Staff Grant Health + Live Inline-Filtered Audit Table */}
-            <div className="flex flex-col divide-y divide-border xl:col-span-6">
-              {/* Segmented Staff Grants Bar (Sypher Invoices-inspired strip) */}
-              <div className="p-5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-ink">Quyền nhân viên & Ủy quyền</h2>
-                  <button
-                    type="button"
-                    onClick={() => setView("Nhân viên và quyền")}
-                    className="text-xs font-medium text-primary hover:underline"
+                    className="rounded-lg border border-border bg-surface p-2 text-sm"
                   >
-                    Quản lý quyền →
-                  </button>
-                </div>
-                <div className="mt-3 grid grid-cols-3 divide-x divide-border">
-                  <div className="pr-3">
-                    <p className="text-[10.5px] font-semibold uppercase text-ink-muted">
-                      Hiệu lực
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-semibold text-primary">
-                      {stats.activeGrants}
-                    </p>
-                  </div>
-                  <div className="px-3">
-                    <p className="text-[10.5px] font-semibold uppercase text-ink-muted">Hết hạn</p>
-                    <p className="mt-1 font-mono text-xl font-semibold text-warning">
-                      {stats.expiredGrants}
-                    </p>
-                  </div>
-                  <div className="pl-3">
-                    <p className="text-[10.5px] font-semibold uppercase text-ink-muted">
-                      Thu hồi
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-semibold text-danger">
-                      {stats.revokedGrants}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-3 flex h-2 w-full gap-1 overflow-hidden rounded-full bg-canvas-subtle">
-                  <div
-                    className="h-full bg-primary"
-                    style={{ width: `${(stats.activeGrants / stats.totalGrants) * 100}%` }}
-                  />
-                  <div
-                    className="h-full bg-warning"
-                    style={{ width: `${(stats.expiredGrants / stats.totalGrants) * 100}%` }}
-                  />
-                  <div
-                    className="h-full bg-danger"
-                    style={{ width: `${(stats.revokedGrants / stats.totalGrants) * 100}%` }}
-                  />
-                </div>
+                    <option value="">{t("Tất cả kết quả")}</option>
+                    <option value="allow">{t("Cho phép")}</option>
+                    <option value="deny">{t("Từ chối")}</option>
+                  </select>
+                ) : null}
+                <span className="text-xs text-ink-muted">
+                  {filtered.length} {locale === "vi" ? "bản ghi" : "records"}
+                </span>
               </div>
-
-              {/* Recent Audit Log Table with Inline Filter & Pagination */}
-              <div className="flex flex-1 flex-col p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-1 rounded-lg border border-border bg-surface-muted p-0.5 text-xs">
-                    {(
-                      [
-                        ["all", "Tất cả"],
-                        ["deny", "Từ chối"],
-                        ["allow", "Cho phép"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => {
-                          setDecisionFilter(key);
-                          setPageIndex(1);
-                        }}
-                        className={cn(
-                          "rounded-md px-2.5 py-1 font-medium transition-colors",
-                          decisionFilter === key
-                            ? "bg-surface text-primary shadow-xs"
-                            : "text-ink-muted hover:text-ink",
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="relative min-w-[180px] flex-1 max-w-xs">
-                    <Search
-                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      aria-label="Lọc nhật ký kiểm toán"
-                      placeholder="Tìm action, resource, reason…"
-                      value={searchQuery}
-                      onChange={(e) => {
-                        setSearchQuery(e.target.value);
-                        setPageIndex(1);
-                      }}
-                      className="h-8 w-full rounded-lg border border-border bg-surface-muted pl-8 pr-2.5 text-xs text-ink focus:border-primary focus:bg-surface focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-3 flex-1 overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <caption className="sr-only">Sự kiện kiểm toán gần đây</caption>
+              {view === "users" ||
+              view === "staff-grants" ||
+              view === "resource-grants" ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <caption className="sr-only">
+                      {t(ADMIN_VIEWS.find((v) => v.id === view)?.label ?? "")}
+                    </caption>
                     <thead>
-                      <tr className="border-b border-border text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                        <th scope="col" className="py-2 pr-3">Thời điểm</th>
-                        <th scope="col" className="py-2 pr-3">Actor</th>
-                        <th scope="col" className="py-2 pr-3">Tài nguyên</th>
-                        <th scope="col" className="py-2 pr-3">Kết quả</th>
-                        <th scope="col" className="py-2">Lý do</th>
+                      <tr className="border-b border-border bg-surface-muted">
+                        {(COLUMNS[view] ?? []).map((k) => (
+                          <th key={k} className="whitespace-nowrap px-4 py-3">
+                            {t(COLUMN_TITLES[k] ?? k)}
+                          </th>
+                        ))}
+                        <th className="px-4 py-3">{t("Thao tác")}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/80">
-                      {pagedLogs.map((log) => (
-                        <tr key={String(log.id)} className="hover:bg-canvas/60">
-                          <td className="whitespace-nowrap py-2.5 pr-3 text-ink-muted">
-                            {formatTimestamp(log.created_at, locale)}
-                          </td>
-                          <td className="py-2.5 pr-3 font-mono text-[11px] text-ink-secondary">
-                            {String(log.actor_user_id || "guest")}
-                          </td>
-                          <td className="max-w-[180px] truncate py-2.5 pr-3 font-mono text-[11px] text-ink">
-                            {String(log.resource)}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <Badge tone={toneForStatus(log.decision)}>
-                              {displayLabel(log.decision)}
-                            </Badge>
-                          </td>
-                          <td className="max-w-[160px] truncate py-2.5 font-mono text-[11px] text-ink-secondary">
-                            {String(log.reason)}
+                    <tbody>
+                      {paged.map((row, index) => (
+                        <tr
+                          key={String(row.id ?? index)}
+                          className="border-b border-border last:border-0"
+                        >
+                          {(COLUMNS[view] ?? []).map((k) => (
+                            <td
+                              key={k}
+                              className="max-w-64 break-words px-4 py-3 text-ink-secondary"
+                            >
+                              {k.endsWith("_at")
+                                ? formatTimestamp(row[k] as number, "vi")
+                                : k === "scope"
+                                  ? t(displayScope(String(row[k])))
+                                  : String(row[k] ?? "—")}
+                            </td>
+                          ))}
+                          <td className="px-4 py-3">
+                            <Button
+                              variant="secondary"
+                              disabled={
+                                busy ||
+                                row.id === session.user.id ||
+                                (view !== "users" &&
+                                  (row.status === "revoked" ||
+                                    row.status === "expired" ||
+                                    !!row.revoked_at))
+                              }
+                              onClick={() =>
+                                setConfirm({
+                                  id: String(row.id),
+                                  kind: view,
+                                  label: String(
+                                    row.display_name ??
+                                      row.user_id ??
+                                      row.grantee_user_id ??
+                                      row.id,
+                                  ),
+                                })
+                              }
+                            >
+                              {view === "users"
+                                ? t("Thu hồi phiên")
+                                : t("Thu hồi quyền")}
+                            </Button>
                           </td>
                         </tr>
                       ))}
-                      {!pagedLogs.length ? (
-                        <tr>
-                          <td colSpan={5} className="py-8 text-center text-ink-muted">
-                            Không có bản ghi phù hợp.
-                          </td>
-                        </tr>
-                      ) : null}
                     </tbody>
                   </table>
-                </div>
-
-                {/* Pagination Footer */}
-                <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs text-ink-muted">
-                  <span>{filteredLogs.length} sự kiện</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={safePage <= 1}
-                      onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                      aria-label="Trang trước"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-canvas disabled:opacity-40"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <span className="px-1.5 font-mono text-ink">
-                      {safePage} / {totalLogPages}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={safePage >= totalLogPages}
-                      onClick={() => setPageIndex((p) => Math.min(totalLogPages, p + 1))}
-                      aria-label="Trang sau"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-canvas disabled:opacity-40"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* USERS TABLE */}
-      {view === "Người dùng" ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-            <div>
-              <h1 className="text-base font-semibold text-ink">Người dùng hệ thống</h1>
-              <p className="text-xs text-ink-muted">
-                Quản lý danh tính và thu hồi phiên đang hoạt động khi cần thiết
-              </p>
-            </div>
-            <div className="relative min-w-[220px]">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                aria-label="Tìm người dùng"
-                placeholder="Tìm theo tên, email, vai trò…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-9 w-full rounded-xl border border-border bg-surface-muted pl-8 pr-3 text-xs text-ink focus:border-primary focus:bg-surface focus:outline-none"
-              />
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <caption className="sr-only">Người dùng</caption>
-              <thead>
-                <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th scope="col" className="px-5 py-3">Họ tên</th>
-                  <th scope="col" className="px-5 py-3">Email</th>
-                  <th scope="col" className="px-5 py-3">Vai trò</th>
-                  <th scope="col" className="px-5 py-3">Trạng thái</th>
-                  <th scope="col" className="px-5 py-3">Gói</th>
-                  <th scope="col" className="px-5 py-3 text-right">Thao tác phiên</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filteredUsers.map((u) => (
-                  <tr key={String(u.id)} className="hover:bg-canvas/60">
-                    <td className="px-5 py-3 font-semibold text-ink">
-                      {String(u.display_name)}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-ink-secondary">{String(u.email)}</td>
-                    <td className="px-5 py-3">{displayLabel(u.role)}</td>
-                    <td className="px-5 py-3">
-                      <Badge tone={toneForStatus(u.status)}>{displayLabel(u.status)}</Badge>
-                    </td>
-                    <td className="px-5 py-3">{displayLabel(u.plan_code)}</td>
-                    <td className="px-5 py-3 text-right">
-                      <Button
-                        variant="secondary"
-                        disabled={String(u.id) === session.user.id || busyId !== null}
-                        onClick={() =>
-                          setConfirmAction({
-                            kind: "user_sessions",
-                            id: String(u.id),
-                            label: String(u.display_name),
-                          })
-                        }
-                        className="!min-h-8 !px-3 !py-1 !text-xs"
-                      >
-                        Thu hồi phiên
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : null}
-
-      {/* STAFF & RESOURCE GRANTS */}
-      {view === "Nhân viên và quyền" ? (
-        <div className="space-y-5">
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
-              <div>
-                <h1 className="text-base font-semibold text-ink">Nhân viên và quyền truy cập</h1>
-                <p className="text-xs text-ink-muted">
-                  Mọi quyền nhân viên đều giới hạn phạm vi và thời hạn; thu hồi có hiệu lực ngay lập tức
-                </p>
-              </div>
-              <Badge>
-                <KeyRound className="mr-1 h-3 w-3" aria-hidden="true" />
-                {stats.activeGrants} đang hiệu lực
-              </Badge>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <caption className="sr-only">Nhân viên và quyền truy cập</caption>
-                <thead>
-                  <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    <th scope="col" className="px-5 py-3">Nhân viên</th>
-                    <th scope="col" className="px-5 py-3">Phạm vi</th>
-                    <th scope="col" className="px-5 py-3">Hết hạn</th>
-                    <th scope="col" className="px-5 py-3">Trạng thái</th>
-                    <th scope="col" className="px-5 py-3 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {data.grants.map((g) => {
-                    const userName = String(
-                      data.users.find((u) => u.id === g.user_id)?.display_name || g.user_id,
-                    );
-                    return (
-                      <tr key={String(g.id)} className="hover:bg-canvas/60">
-                        <td className="px-5 py-3 font-semibold text-ink">{userName}</td>
-                        <td className="px-5 py-3">{displayScope(String(g.scope))}</td>
-                        <td className="px-5 py-3 font-mono text-ink-secondary">
-                          {formatTimestamp(g.expires_at, locale)}
-                        </td>
-                        <td className="px-5 py-3">
-                          <Badge tone={toneForStatus(g.status)}>{displayLabel(g.status)}</Badge>
-                        </td>
-                        <td className="px-5 py-3 text-right">
-                          <Button
-                            variant="secondary"
-                            disabled={g.status !== "active" || busyId !== null}
-                            onClick={() =>
-                              setConfirmAction({
-                                kind: "staff_grant",
-                                id: String(g.id),
-                                label: `${userName} (${displayScope(String(g.scope))})`,
-                              })
-                            }
-                            className="!min-h-8 !px-3 !py-1 !text-xs"
-                          >
-                            {busyId === g.id ? "Đang thu hồi…" : "Thu hồi quyền"}
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Resource-level Access Grants (if any exist) */}
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-            <div className="border-b border-border px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-ink">
-                Quyền đọc tài nguyên tạm thời (Resource Grants)
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Theo dõi và thu hồi tức thời các quyền đọc tài nguyên giữa các tài khoản (không hiển thị nội dung PDF)
-              </p>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <caption className="sr-only">Quyền đọc tài nguyên</caption>
-                <thead>
-                  <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    <th scope="col" className="px-5 py-3">Mã quyền</th>
-                    <th scope="col" className="px-5 py-3">Loại</th>
-                    <th scope="col" className="px-5 py-3">Tài nguyên</th>
-                    <th scope="col" className="px-5 py-3">Người được cấp</th>
-                    <th scope="col" className="px-5 py-3">Trạng thái</th>
-                    <th scope="col" className="px-5 py-3 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {data.resourceGrants.map((rg) => (
-                    <tr key={rg.id} className="hover:bg-canvas/60">
-                      <td className="px-5 py-3 font-mono text-ink-secondary">{rg.id}</td>
-                      <td className="px-5 py-3">{rg.resource_type}</td>
-                      <td className="px-5 py-3 font-mono text-ink">{rg.resource_id}</td>
-                      <td className="px-5 py-3 font-mono text-ink-secondary">{rg.grantee_user_id}</td>
-                      <td className="px-5 py-3">
-                        <Badge tone={toneForStatus(rg.status)}>{displayLabel(rg.status)}</Badge>
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <Button
-                          variant="secondary"
-                          disabled={rg.status !== "active" || busyId !== null}
-                          onClick={() =>
-                            setConfirmAction({
-                              kind: "resource_grant",
-                              id: rg.id,
-                              label: `${rg.grantee_user_id} → ${rg.resource_id}`,
-                            })
-                          }
-                          className="!min-h-8 !px-3 !py-1 !text-xs"
-                        >
-                          Thu hồi quyền đọc
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!data.resourceGrants.length ? (
-                    <tr>
-                      <td colSpan={6} className="px-5 py-6 text-center text-ink-muted">
-                        Không có quyền chia sẻ tài nguyên nào đang mở — thư viện các người dùng được cô lập hoàn toàn.
-                      </td>
-                    </tr>
+                  {!paged.length ? (
+                    <p className="p-6 text-center text-sm text-ink-muted">
+                      {t("Chưa có bản ghi phù hợp.")}
+                    </p>
                   ) : null}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* AI MODELS */}
-      {view === "Mô hình AI" ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-          <div className="border-b border-border px-5 py-4">
-            <h1 className="text-base font-semibold text-ink">Ánh xạ mô hình AI</h1>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <caption className="sr-only">Ánh xạ mô hình AI</caption>
-              <thead>
-                <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th scope="col" className="px-5 py-3">Tên hiển thị</th>
-                  <th scope="col" className="px-5 py-3">Mã mô hình</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {data.models.map((m) => (
-                  <tr key={String(m.name)}>
-                    <td className="px-5 py-3 font-semibold text-ink">{String(m.name)}</td>
-                    <td className="px-5 py-3 font-mono text-primary">{String(m.model)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : null}
-
-      {/* PLANS & QUOTAS */}
-      {view === "Gói và hạn mức" ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-          <div className="flex items-center justify-between border-b border-border px-5 py-4">
-            <h1 className="text-base font-semibold text-ink">Gói và hạn mức mỗi tháng</h1>
-            <Badge tone="muted">Hạn mức đề xuất P0 · Theo tầm nhìn sản phẩm</Badge>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <caption className="sr-only">Gói và hạn mức mỗi tháng</caption>
-              <thead>
-                <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th scope="col" className="px-5 py-3">Gói</th>
-                  <th scope="col" className="px-5 py-3">Tổng token</th>
-                  <th scope="col" className="px-5 py-3">Lexora AI Pro</th>
-                  <th scope="col" className="px-5 py-3">Lexora AI Ultra</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {data.overview.plans.map((p) => (
-                  <tr key={String(p.code)}>
-                    <td className="px-5 py-3 font-semibold text-ink">{String(p.name)}</td>
-                    <td className="px-5 py-3 font-mono text-ink-secondary">
-                      {Number(p.tokens).toLocaleString("vi-VN")}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-ink-secondary">
-                      {Number(p.pro_tokens).toLocaleString("vi-VN")}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-ink-secondary">
-                      {Number(p.ultra_tokens).toLocaleString("vi-VN")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : null}
-
-      {/* DESKTOP RELEASES */}
-      {view === "Phiên bản Desktop" ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-          <div className="border-b border-border px-5 py-4">
-            <h1 className="text-base font-semibold text-ink">Toàn bộ bản phát hành Desktop</h1>
-            <p className="text-xs text-ink-muted">
-              Nguồn dữ liệu của API chỉ đọc U02 (/v1/releases/latest)
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <caption className="sr-only">Toàn bộ bản phát hành Desktop</caption>
-              <thead>
-                <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th scope="col" className="px-5 py-3">Phiên bản</th>
-                  <th scope="col" className="px-5 py-3">Hệ điều hành</th>
-                  <th scope="col" className="px-5 py-3">Kiến trúc</th>
-                  <th scope="col" className="px-5 py-3">Kênh</th>
-                  <th scope="col" className="px-5 py-3">Trạng thái</th>
-                  <th scope="col" className="px-5 py-3">Công bố</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {data.releases.map((r) => (
-                  <tr key={String(r.id)} className="hover:bg-canvas/60">
-                    <td className="px-5 py-3 font-mono font-semibold text-ink">
-                      {String(r.version)}
-                    </td>
-                    <td className="px-5 py-3">{String(r.os)}</td>
-                    <td className="px-5 py-3 font-mono">{String(r.arch)}</td>
-                    <td className="px-5 py-3">{displayLabel(r.channel)}</td>
-                    <td className="px-5 py-3">
-                      <Badge tone={toneForStatus(r.status)}>{displayLabel(r.status)}</Badge>
-                    </td>
-                    <td className="px-5 py-3 font-mono text-ink-muted">
-                      {formatTimestamp(r.published_at, locale)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : null}
-
-      {/* AUDIT LOGS FULL VIEW */}
-      {view === "Nhật ký kiểm toán" ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-            <div>
-              <h1 className="text-base font-semibold text-ink">Nhật ký kiểm toán gần đây</h1>
-              <p className="text-xs text-ink-muted">
-                Ghi nhận đầy đủ mọi lần từ chối quyền tài nguyên, thu hồi phiên và thay đổi phân quyền
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-lg border border-border bg-surface-muted p-0.5 text-xs">
-                {(
-                  [
-                    ["all", "Tất cả"],
-                    ["deny", "Từ chối"],
-                    ["allow", "Cho phép"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setDecisionFilter(key);
-                      setPageIndex(1);
-                    }}
-                    className={cn(
-                      "rounded-md px-2.5 py-1 font-medium transition-colors",
-                      decisionFilter === key
-                        ? "bg-surface text-primary shadow-xs"
-                        : "text-ink-muted hover:text-ink",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="relative min-w-[200px]">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-                  aria-hidden="true"
+                </div>
+              ) : (
+                <OpsTable
+                  rows={paged}
+                  caption={t(ADMIN_VIEWS.find((v) => v.id === view)?.label ?? "")}
+                  columns={view === "models" ? undefined : COLUMNS[view]}
                 />
-                <input
-                  type="search"
-                  aria-label="Tìm trong nhật ký kiểm toán"
-                  placeholder="Tìm lý do, hành động, actor…"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setPageIndex(1);
-                  }}
-                  className="h-8 w-full rounded-lg border border-border bg-surface-muted pl-8 pr-3 text-xs text-ink focus:border-primary focus:bg-surface focus:outline-none"
-                />
+              )}
+              <div className="flex items-center justify-end gap-3 p-3 text-xs">
+                <span>
+                  {t("Trang")} {page + 1} /{" "}
+                  {Math.max(1, Math.ceil(filtered.length / 20))}
+                </span>
+                <Button
+                  variant="secondary"
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                >
+                  {t("Trước")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={(page + 1) * 20 >= filtered.length}
+                  onClick={() => setPage(page + 1)}
+                >
+                  {t("Sau")}
+                </Button>
               </div>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <caption className="sr-only">Nhật ký kiểm toán gần đây</caption>
-              <thead>
-                <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th scope="col" className="px-5 py-3">Thời điểm</th>
-                  <th scope="col" className="px-5 py-3">Người thực hiện</th>
-                  <th scope="col" className="px-5 py-3">Hành động</th>
-                  <th scope="col" className="px-5 py-3">Tài nguyên</th>
-                  <th scope="col" className="px-5 py-3">Quyết định</th>
-                  <th scope="col" className="px-5 py-3">Lý do</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {pagedLogs.map((log) => (
-                  <tr key={String(log.id)} className="hover:bg-canvas/60">
-                    <td className="whitespace-nowrap px-5 py-3 font-mono text-ink-muted">
-                      {formatTimestamp(log.created_at, locale)}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-ink-secondary">
-                      {String(log.actor_user_id || "guest")}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-ink">{String(log.action)}</td>
-                    <td className="max-w-[260px] truncate px-5 py-3 font-mono text-ink-secondary">
-                      {String(log.resource)}
-                    </td>
-                    <td className="px-5 py-3">
-                      <Badge tone={toneForStatus(log.decision)}>
-                        {displayLabel(log.decision)}
-                      </Badge>
-                    </td>
-                    <td className="px-5 py-3 font-mono text-ink-secondary">{String(log.reason)}</td>
-                  </tr>
-                ))}
-                {!pagedLogs.length ? (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-8 text-center text-ink-muted">
-                      Chưa có sự kiện kiểm toán phù hợp.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-ink-muted">
-            <span>{filteredLogs.length} bản ghi</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={safePage <= 1}
-                onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                aria-label="Trang trước"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-canvas disabled:opacity-40"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <span className="px-2 font-mono text-ink">
-                {safePage} / {totalLogPages}
-              </span>
-              <button
-                type="button"
-                disabled={safePage >= totalLogPages}
-                onClick={() => setPageIndex((p) => Math.min(totalLogPages, p + 1))}
-                aria-label="Trang sau"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-canvas disabled:opacity-40"
-              >
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Confirmation Dialog for Permission-Impacting Operations */}
+            </section>
+          ) : null}
+        </>
+      )}
       <ConfirmDialog
-        open={!!confirmAction}
+        open={!!confirm}
         title={
-          confirmAction?.kind === "user_sessions"
-            ? "Xác nhận thu hồi toàn bộ phiên"
-            : "Xác nhận thu hồi quyền truy cập"
+          confirm?.kind === "users"
+            ? t("Xác nhận thu hồi toàn bộ phiên")
+            : t("Xác nhận thu hồi quyền truy cập")
         }
-        description={
-          confirmAction?.kind === "user_sessions"
-            ? `Tài khoản "${confirmAction.label}" sẽ bị tăng permission_version và vô hiệu hóa mọi phiên đăng nhập hiện tại ngay lập tức.`
-            : `Bạn sắp thu hồi quyền "${confirmAction?.label}". Người dùng sẽ bị chặn trên các yêu cầu tiếp theo và thao tác sẽ được ghi vào nhật ký kiểm toán.`
-        }
-        confirmLabel={busyId ? "Đang xử lý…" : "Xác nhận thu hồi"}
-        cancelLabel="Hủy"
+        description={`Thu hồi quyền hoặc phiên của “${confirm?.label}”. Thao tác có hiệu lực ngay trên yêu cầu tiếp theo và được ghi vào nhật ký kiểm toán.`}
+        confirmLabel={busy ? t("Đang xử lý…") : t("Xác nhận thu hồi")}
+        cancelLabel={t("Hủy")}
         destructive
-        busy={busyId !== null}
-        onConfirm={() => void executeConfirmedAction()}
-        onClose={() => setConfirmAction(null)}
+        busy={busy}
+        onConfirm={() => void execute()}
+        onClose={() => setConfirm(null)}
       />
-
       <Toast message={toast} onClose={() => setToast("")} />
-    </OpsShell>
+    </AdminShell>
   );
 }

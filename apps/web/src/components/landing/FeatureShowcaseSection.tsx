@@ -102,7 +102,7 @@ const FEATURES: FeatureCardItem[] = [
       en: ["Offline CPU reading & translation", "ZIP backup & restore", "Stable isolated from Beta"],
     },
     variant: "tint",
-    href: "/login",
+    href: "#desktop",
     cta: { vi: "Kiểm tra bản Desktop", en: "Check Desktop releases" },
     icon: Laptop,
   },

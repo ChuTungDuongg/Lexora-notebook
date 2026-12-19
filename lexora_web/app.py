@@ -64,6 +64,9 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     token_adapter = TokenLedgerAllowanceAdapter(db, resolved)
     app.state.ingestion = IngestionService(db, storage, resolved, token_adapter=token_adapter)
     app.state.ai_gateway = AiGatewayService(db, resolved)
+    from lexora_web.translation.service import TranslationService
+    app.state.translation = TranslationService(db, resolved, app.state.ai_gateway)
+    app.state.ingestion.translation = app.state.translation
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next: Any) -> Response:
@@ -114,6 +117,10 @@ def create_web_app(settings: WebSettings | None = None, *, seed_dev_data: bool =
     app.include_router(ingestion_router)
     from lexora_web.ai.router import ai_router
     app.include_router(ai_router)
+    from lexora_web.translation.router import translation_router
+    app.include_router(translation_router)
+    from lexora_web.admin_ops.router import admin_ops_router
+    app.include_router(admin_ops_router)
     app.include_router(auth_router)
     _try_include_optional_routers(app)
     return app
