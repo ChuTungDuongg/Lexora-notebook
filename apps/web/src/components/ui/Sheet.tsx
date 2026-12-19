@@ -75,7 +75,7 @@ export function Sheet({
         type="button"
         aria-label="Đóng bảng"
         onClick={onClose}
-        className="fixed inset-0 bg-surface-dark/45 backdrop-blur-[1px]"
+        className="fixed inset-0 bg-slate-950/20 backdrop-blur-sm"
       />
       <div
         ref={panelRef}
