@@ -1,0 +1,3106 @@
+{
+  "sha": "c17046229b87e27ef38b6efc90927765271b7c6ff0dc1453f6b56a4c18ad20f6",
+  "manifest": "2d76f2635cfc4e4f5a962d11162202a08c3c67e64091e86a2b58979a58fff3e4",
+  "scope": [
+    "L",
+    "M"
+  ],
+  "top_k": 10,
+  "revision": "004",
+  "context": "general",
+  "branches": {
+    "A": {
+      "summary": {
+        "n": 24,
+        "p50": 17.155,
+        "p95": 46.981,
+        "complete_table": 1,
+        "table_total": 6,
+        "all": {
+          "n": 18,
+          "recall": 0.05555555555555555,
+          "mrr": 0.011111111111111112
+        },
+        "optics": {
+          "n": 9,
+          "recall": 0.0,
+          "mrr": 0
+        },
+        "economics": {
+          "n": 9,
+          "recall": 0.1111111111111111,
+          "mrr": 0.022222222222222223
+        },
+        "D": {
+          "n": 12,
+          "recall": 0.0,
+          "mrr": 0
+        },
+        "T": {
+          "n": 6,
+          "recall": 0.16666666666666666,
+          "mrr": 0.03333333333333333
+        }
+      },
+      "rows": [
+        {
+          "id": "D01",
+          "subject": "optics",
+          "ms": 40.026,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L1.3.1"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D02",
+          "subject": "optics",
+          "ms": 39.013,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L1.5.1"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D03",
+          "subject": "optics",
+          "ms": 46.981,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L2.6.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D04",
+          "subject": "optics",
+          "ms": 48.156,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L3.6.2"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D05",
+          "subject": "economics",
+          "ms": 19.414,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.4.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D06",
+          "subject": "economics",
+          "ms": 20.509,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.14.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D07",
+          "subject": "optics",
+          "ms": 22.14,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L1.11.2"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D08",
+          "subject": "optics",
+          "ms": 18.851,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L1.13.1"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D09",
+          "subject": "optics",
+          "ms": 15.459,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L2.4.1"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D10",
+          "subject": "optics",
+          "ms": 14.154,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L2.8.1"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D11",
+          "subject": "optics",
+          "ms": 13.647,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "L2.10.1"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "D12",
+          "subject": "economics",
+          "ms": 12.575,
+          "hits": [
+            [
+              "L2.2.0"
+            ],
+            [
+              "L3.2.0"
+            ]
+          ],
+          "opened": 2,
+          "status": "FAIL",
+          "ranks": [
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 1,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.5.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "T01",
+          "subject": "economics",
+          "ms": 13.806,
+          "hits": [
+            [
+              "L3.2.0"
+            ]
+          ],
+          "opened": 1,
+          "status": "FAIL",
+          "ranks": [
+            null,
+            null,
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 3,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.7.0",
+                "M1.11.0",
+                "M1.8.0",
+                "M1.19.0"
+              ]
+            ],
+            [
+              [
+                "M1.7.0",
+                "M1.11.0",
+                "M1.9.0",
+                "M1.20.0"
+              ]
+            ],
+            [
+              [
+                "M1.5.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "T02",
+          "subject": "economics",
+          "ms": 20.222,
+          "hits": [
+            [
+              "L1.0.0"
+            ],
+            [
+              "L1.7.0"
+            ],
+            [
+              "L2.2.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ]
+          ],
+          "opened": 6,
+          "status": "PASS",
+          "ranks": [
+            5
+          ],
+          "first": 5,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.2,
+          "missing_at_5": []
+        },
+        {
+          "id": "T03",
+          "subject": "economics",
+          "ms": 14.777,
+          "hits": [
+            [
+              "L2.2.0"
+            ],
+            [
+              "L3.2.0"
+            ]
+          ],
+          "opened": 2,
+          "status": "FAIL",
+          "ranks": [
+            null,
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 2,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.7.0",
+                "M1.10.0",
+                "M1.9.0",
+                "M1.18.0"
+              ]
+            ],
+            [
+              [
+                "M1.7.0",
+                "M1.11.0",
+                "M1.9.0",
+                "M1.20.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "T04",
+          "subject": "economics",
+          "ms": 11.176,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null,
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 2,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.7.0",
+                "M1.10.0",
+                "M1.8.0",
+                "M1.17.0"
+              ]
+            ],
+            [
+              [
+                "M1.7.0",
+                "M1.11.0",
+                "M1.8.0",
+                "M1.19.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "T05",
+          "subject": "economics",
+          "ms": 9.693,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null,
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 2,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.7.0",
+                "M1.10.0",
+                "M1.9.0",
+                "M1.18.0"
+              ]
+            ],
+            [
+              [
+                "M1.7.0",
+                "M1.11.0",
+                "M1.9.0",
+                "M1.20.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "T06",
+          "subject": "economics",
+          "ms": 9.808,
+          "hits": [],
+          "opened": 0,
+          "status": "FAIL",
+          "ranks": [
+            null,
+            null,
+            null,
+            null
+          ],
+          "first": null,
+          "found": 0,
+          "total": 4,
+          "recall": 0.0,
+          "rr": 0,
+          "missing_at_5": [
+            [
+              [
+                "M1.7.0",
+                "M1.10.0",
+                "M1.8.0",
+                "M1.17.0"
+              ]
+            ],
+            [
+              [
+                "M1.7.0",
+                "M1.11.0",
+                "M1.8.0",
+                "M1.19.0"
+              ]
+            ],
+            [
+              [
+                "M1.7.0",
+                "M1.10.0",
+                "M1.9.0",
+                "M1.18.0"
+              ]
+            ],
+            [
+              [
+                "M1.7.0",
+                "M1.11.0",
+                "M1.9.0",
+                "M1.20.0"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "N01",
+          "subject": "economics",
+          "ms": 7.194,
+          "hits": [
+            [
+              "L3.2.0"
+            ]
+          ],
+          "opened": 1,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N02",
+          "subject": "economics",
+          "ms": 8.34,
+          "hits": [
+            [
+              "L3.4.0"
+            ]
+          ],
+          "opened": 1,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N03",
+          "subject": "economics",
+          "ms": 11.479,
+          "hits": [
+            [
+              "L2.2.0"
+            ]
+          ],
+          "opened": 1,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N04",
+          "subject": "optics",
+          "ms": 33.582,
+          "hits": [],
+          "opened": 0,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N05",
+          "subject": "optics",
+          "ms": 44.194,
+          "hits": [
+            [
+              "L1.0.0"
+            ],
+            [
+              "L1.7.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ]
+          ],
+          "opened": 5,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N06",
+          "subject": "optics",
+          "ms": 28.761,
+          "hits": [
+            [
+              "L1.5.1"
+            ],
+            [
+              "L2.8.1"
+            ]
+          ],
+          "opened": 2,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        }
+      ]
+    },
+    "B": {
+      "summary": {
+        "n": 24,
+        "p50": 13.8245,
+        "p95": 26.23,
+        "complete_table": 6,
+        "table_total": 6,
+        "all": {
+          "n": 18,
+          "recall": 1.0,
+          "mrr": 0.7407407407407407
+        },
+        "optics": {
+          "n": 9,
+          "recall": 1.0,
+          "mrr": 0.8148148148148148
+        },
+        "economics": {
+          "n": 9,
+          "recall": 1.0,
+          "mrr": 0.6666666666666666
+        },
+        "D": {
+          "n": 12,
+          "recall": 1.0,
+          "mrr": 0.6944444444444444
+        },
+        "T": {
+          "n": 6,
+          "recall": 1.0,
+          "mrr": 0.8333333333333334
+        }
+      },
+      "rows": [
+        {
+          "id": "D01",
+          "subject": "optics",
+          "ms": 11.614,
+          "hits": [
+            [
+              "L1.6.0"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.2.0"
+            ],
+            [
+              "L1.8.0"
+            ],
+            [
+              "L1.3.0"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L2.8.1"
+            ],
+            [
+              "L1.11.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            2
+          ],
+          "first": 2,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "D02",
+          "subject": "optics",
+          "ms": 33.252,
+          "hits": [
+            [
+              "L1.5.0"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L1.5.2"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.3.2"
+            ],
+            [
+              "L1.1.0"
+            ],
+            [
+              "L1.8.0"
+            ],
+            [
+              "L1.12.0"
+            ],
+            [
+              "L1.13.2"
+            ],
+            [
+              "L1.16.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            2
+          ],
+          "first": 2,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "D03",
+          "subject": "optics",
+          "ms": 26.131,
+          "hits": [
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.10.0"
+            ],
+            [
+              "L2.6.1"
+            ],
+            [
+              "L2.8.1"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.3.2"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D04",
+          "subject": "optics",
+          "ms": 17.413,
+          "hits": [
+            [
+              "L3.6.2"
+            ],
+            [
+              "L3.6.0"
+            ],
+            [
+              "L3.14.0"
+            ],
+            [
+              "L3.1.0"
+            ],
+            [
+              "L3.3.0"
+            ],
+            [
+              "L3.12.2"
+            ],
+            [
+              "L3.6.1"
+            ],
+            [
+              "L3.14.2"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L2.4.2"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D05",
+          "subject": "economics",
+          "ms": 26.23,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            4
+          ],
+          "first": 4,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.25,
+          "missing_at_5": []
+        },
+        {
+          "id": "D06",
+          "subject": "economics",
+          "ms": 12.316,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.6.1"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            4
+          ],
+          "first": 4,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.25,
+          "missing_at_5": []
+        },
+        {
+          "id": "D07",
+          "subject": "optics",
+          "ms": 20.997,
+          "hits": [
+            [
+              "L1.11.0"
+            ],
+            [
+              "L1.11.1"
+            ],
+            [
+              "L1.11.2"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L2.8.1"
+            ],
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.10.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            3
+          ],
+          "first": 3,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.3333333333333333,
+          "missing_at_5": []
+        },
+        {
+          "id": "D08",
+          "subject": "optics",
+          "ms": 14.523,
+          "hits": [
+            [
+              "L1.13.1"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L1.3.2"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L1.11.2"
+            ],
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.10.0"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L1.3.1"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D09",
+          "subject": "optics",
+          "ms": 18.186,
+          "hits": [
+            [
+              "L2.4.1"
+            ],
+            [
+              "L2.4.0"
+            ],
+            [
+              "L2.12.0"
+            ],
+            [
+              "L2.12.2"
+            ],
+            [
+              "L2.0.0"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L2.3.0"
+            ],
+            [
+              "L2.6.1"
+            ]
+          ],
+          "opened": 8,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D10",
+          "subject": "optics",
+          "ms": 9.904,
+          "hits": [
+            [
+              "L2.8.1"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L3.8.0"
+            ],
+            [
+              "L3.8.1"
+            ],
+            [
+              "L1.11.0"
+            ],
+            [
+              "L1.11.2"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.10.0"
+            ],
+            [
+              "L1.1.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D11",
+          "subject": "optics",
+          "ms": 12.027,
+          "hits": [
+            [
+              "L2.10.1"
+            ],
+            [
+              "L3.8.0"
+            ]
+          ],
+          "opened": 2,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D12",
+          "subject": "economics",
+          "ms": 19.6,
+          "hits": [
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "L1.11.0"
+            ],
+            [
+              "L1.11.1"
+            ],
+            [
+              "L3.8.1"
+            ],
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.14.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            2
+          ],
+          "first": 2,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "T01",
+          "subject": "economics",
+          "ms": 14.529,
+          "hits": [
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            1,
+            1,
+            2
+          ],
+          "first": 1,
+          "found": 3,
+          "total": 3,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "T02",
+          "subject": "economics",
+          "ms": 11.267,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "L1.0.0"
+            ],
+            [
+              "L1.7.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "T03",
+          "subject": "economics",
+          "ms": 18.829,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 8,
+          "status": "PASS",
+          "ranks": [
+            1,
+            2
+          ],
+          "first": 1,
+          "found": 2,
+          "total": 2,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "T04",
+          "subject": "economics",
+          "ms": 12.056,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            1,
+            2
+          ],
+          "first": 1,
+          "found": 2,
+          "total": 2,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "T05",
+          "subject": "economics",
+          "ms": 17.711,
+          "hits": [
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.15.0"
+            ],
+            [
+              "M1.15.1"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.5.0"
+            ]
+          ],
+          "opened": 7,
+          "status": "PASS",
+          "ranks": [
+            2,
+            3
+          ],
+          "first": 2,
+          "found": 2,
+          "total": 2,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "T06",
+          "subject": "economics",
+          "ms": 10.594,
+          "hits": [
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            2,
+            3,
+            2,
+            3
+          ],
+          "first": 2,
+          "found": 4,
+          "total": 4,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "N01",
+          "subject": "economics",
+          "ms": 14.503,
+          "hits": [
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 5,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N02",
+          "subject": "economics",
+          "ms": 10.979,
+          "hits": [
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.15.0"
+            ],
+            [
+              "M1.15.1"
+            ],
+            [
+              "L3.6.1"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N03",
+          "subject": "economics",
+          "ms": 9.842,
+          "hits": [
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.15.0"
+            ],
+            [
+              "M1.15.1"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ]
+          ],
+          "opened": 6,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N04",
+          "subject": "optics",
+          "ms": 13.146,
+          "hits": [
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L2.12.1"
+            ],
+            [
+              "L2.12.2"
+            ],
+            [
+              "L1.3.2"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L1.7.0"
+            ],
+            [
+              "L1.9.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.1.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N05",
+          "subject": "optics",
+          "ms": 9.822,
+          "hits": [
+            [
+              "L1.7.0"
+            ],
+            [
+              "L1.0.0"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.6.0"
+            ],
+            [
+              "L1.9.0"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L2.2.0"
+            ],
+            [
+              "L3.2.0"
+            ],
+            [
+              "L3.4.0"
+            ],
+            [
+              "M1.6.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N06",
+          "subject": "optics",
+          "ms": 11.888,
+          "hits": [
+            [
+              "L2.8.1"
+            ],
+            [
+              "L1.5.1"
+            ]
+          ],
+          "opened": 2,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        }
+      ]
+    },
+    "D": {
+      "summary": {
+        "n": 24,
+        "p50": 24.884,
+        "p95": 69.926,
+        "complete_table": 6,
+        "table_total": 6,
+        "all": {
+          "n": 18,
+          "recall": 1.0,
+          "mrr": 0.7129629629629629
+        },
+        "optics": {
+          "n": 9,
+          "recall": 1.0,
+          "mrr": 0.8148148148148148
+        },
+        "economics": {
+          "n": 9,
+          "recall": 1.0,
+          "mrr": 0.6111111111111112
+        },
+        "D": {
+          "n": 12,
+          "recall": 1.0,
+          "mrr": 0.6944444444444444
+        },
+        "T": {
+          "n": 6,
+          "recall": 1.0,
+          "mrr": 0.75
+        }
+      },
+      "rows": [
+        {
+          "id": "D01",
+          "subject": "optics",
+          "ms": 25.606,
+          "hits": [
+            [
+              "L1.6.0"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.2.0"
+            ],
+            [
+              "L1.8.0"
+            ],
+            [
+              "L1.3.0"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L2.8.1"
+            ],
+            [
+              "L1.11.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            2
+          ],
+          "first": 2,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "D02",
+          "subject": "optics",
+          "ms": 22.736,
+          "hits": [
+            [
+              "L1.5.0"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L1.5.2"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.3.2"
+            ],
+            [
+              "L1.1.0"
+            ],
+            [
+              "L1.8.0"
+            ],
+            [
+              "L1.12.0"
+            ],
+            [
+              "L1.13.2"
+            ],
+            [
+              "L1.16.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            2
+          ],
+          "first": 2,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "D03",
+          "subject": "optics",
+          "ms": 29.233,
+          "hits": [
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.10.0"
+            ],
+            [
+              "L2.6.1"
+            ],
+            [
+              "L2.8.1"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.3.2"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D04",
+          "subject": "optics",
+          "ms": 24.162,
+          "hits": [
+            [
+              "L3.6.2"
+            ],
+            [
+              "L3.6.0"
+            ],
+            [
+              "L3.14.0"
+            ],
+            [
+              "L3.1.0"
+            ],
+            [
+              "L3.3.0"
+            ],
+            [
+              "L3.12.2"
+            ],
+            [
+              "L3.6.1"
+            ],
+            [
+              "L3.14.2"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L2.4.2"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D05",
+          "subject": "economics",
+          "ms": 54.147,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            4
+          ],
+          "first": 4,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.25,
+          "missing_at_5": []
+        },
+        {
+          "id": "D06",
+          "subject": "economics",
+          "ms": 79.168,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.6.1"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            4
+          ],
+          "first": 4,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.25,
+          "missing_at_5": []
+        },
+        {
+          "id": "D07",
+          "subject": "optics",
+          "ms": 63.546,
+          "hits": [
+            [
+              "L1.11.0"
+            ],
+            [
+              "L1.11.1"
+            ],
+            [
+              "L1.11.2"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L2.8.1"
+            ],
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.10.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            3
+          ],
+          "first": 3,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.3333333333333333,
+          "missing_at_5": []
+        },
+        {
+          "id": "D08",
+          "subject": "optics",
+          "ms": 62.733,
+          "hits": [
+            [
+              "L1.13.1"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L1.3.2"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L1.11.2"
+            ],
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.10.0"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L1.3.1"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D09",
+          "subject": "optics",
+          "ms": 30.969,
+          "hits": [
+            [
+              "L2.4.1"
+            ],
+            [
+              "L2.4.0"
+            ],
+            [
+              "L2.12.0"
+            ],
+            [
+              "L2.12.2"
+            ],
+            [
+              "L2.0.0"
+            ],
+            [
+              "L2.1.0"
+            ],
+            [
+              "L2.3.0"
+            ],
+            [
+              "L2.6.1"
+            ]
+          ],
+          "opened": 8,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D10",
+          "subject": "optics",
+          "ms": 26.128,
+          "hits": [
+            [
+              "L2.8.1"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L3.8.0"
+            ],
+            [
+              "L3.8.1"
+            ],
+            [
+              "L1.11.0"
+            ],
+            [
+              "L1.11.2"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.10.0"
+            ],
+            [
+              "L1.1.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D11",
+          "subject": "optics",
+          "ms": 69.926,
+          "hits": [
+            [
+              "L2.10.1"
+            ],
+            [
+              "L3.8.0"
+            ]
+          ],
+          "opened": 2,
+          "status": "PASS",
+          "ranks": [
+            1
+          ],
+          "first": 1,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "D12",
+          "subject": "economics",
+          "ms": 28.933,
+          "hits": [
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "L1.11.0"
+            ],
+            [
+              "L1.11.1"
+            ],
+            [
+              "L3.8.1"
+            ],
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.14.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "PASS",
+          "ranks": [
+            2
+          ],
+          "first": 2,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "T01",
+          "subject": "economics",
+          "ms": 36.428,
+          "hits": [
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            1,
+            1,
+            2
+          ],
+          "first": 1,
+          "found": 3,
+          "total": 3,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "T02",
+          "subject": "economics",
+          "ms": 56.289,
+          "hits": [
+            [
+              "L1.0.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "L1.7.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            2
+          ],
+          "first": 2,
+          "found": 1,
+          "total": 1,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "T03",
+          "subject": "economics",
+          "ms": 17.659,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 8,
+          "status": "PASS",
+          "ranks": [
+            1,
+            2
+          ],
+          "first": 1,
+          "found": 2,
+          "total": 2,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "T04",
+          "subject": "economics",
+          "ms": 18.077,
+          "hits": [
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            1,
+            2
+          ],
+          "first": 1,
+          "found": 2,
+          "total": 2,
+          "recall": 1.0,
+          "rr": 1.0,
+          "missing_at_5": []
+        },
+        {
+          "id": "T05",
+          "subject": "economics",
+          "ms": 15.23,
+          "hits": [
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.15.0"
+            ],
+            [
+              "M1.15.1"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.5.0"
+            ]
+          ],
+          "opened": 7,
+          "status": "PASS",
+          "ranks": [
+            2,
+            3
+          ],
+          "first": 2,
+          "found": 2,
+          "total": 2,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "T06",
+          "subject": "economics",
+          "ms": 19.592,
+          "hits": [
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 9,
+          "status": "PASS",
+          "ranks": [
+            2,
+            3,
+            2,
+            3
+          ],
+          "first": 2,
+          "found": 4,
+          "total": 4,
+          "recall": 1.0,
+          "rr": 0.5,
+          "missing_at_5": []
+        },
+        {
+          "id": "N01",
+          "subject": "economics",
+          "ms": 15.283,
+          "hits": [
+            [
+              "M1.2.0"
+            ],
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.15.1"
+            ]
+          ],
+          "opened": 5,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N02",
+          "subject": "economics",
+          "ms": 22.015,
+          "hits": [
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.14.0"
+            ],
+            [
+              "M1.15.0"
+            ],
+            [
+              "M1.15.1"
+            ],
+            [
+              "L3.6.1"
+            ],
+            [
+              "M1.5.0"
+            ],
+            [
+              "M1.6.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N03",
+          "subject": "economics",
+          "ms": 20.436,
+          "hits": [
+            [
+              "M1.4.0"
+            ],
+            [
+              "M1.13.0"
+            ],
+            [
+              "M1.15.0"
+            ],
+            [
+              "M1.15.1"
+            ],
+            [
+              "M1.3.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ]
+          ],
+          "opened": 6,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N04",
+          "subject": "optics",
+          "ms": 17.563,
+          "hits": [
+            [
+              "L2.6.0"
+            ],
+            [
+              "L2.8.0"
+            ],
+            [
+              "L2.12.1"
+            ],
+            [
+              "L2.12.2"
+            ],
+            [
+              "L1.3.2"
+            ],
+            [
+              "L1.5.1"
+            ],
+            [
+              "L1.7.0"
+            ],
+            [
+              "L1.9.0"
+            ],
+            [
+              "L1.13.1"
+            ],
+            [
+              "L2.1.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N05",
+          "subject": "optics",
+          "ms": 16.031,
+          "hits": [
+            [
+              "L1.0.0"
+            ],
+            [
+              "L1.7.0"
+            ],
+            [
+              "M1.6.0"
+            ],
+            [
+              "M1.10.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.17.0",
+              "M1.18.0"
+            ],
+            [
+              "M1.11.0",
+              "M1.7.0",
+              "M1.8.0",
+              "M1.9.0",
+              "M1.19.0",
+              "M1.20.0"
+            ],
+            [
+              "L1.3.1"
+            ],
+            [
+              "L1.6.0"
+            ],
+            [
+              "L1.9.0"
+            ],
+            [
+              "L1.13.0"
+            ],
+            [
+              "L2.2.0"
+            ]
+          ],
+          "opened": 10,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        },
+        {
+          "id": "N06",
+          "subject": "optics",
+          "ms": 13.893,
+          "hits": [
+            [
+              "L1.5.1"
+            ],
+            [
+              "L2.8.1"
+            ]
+          ],
+          "opened": 2,
+          "status": "NOT_EVALUATED",
+          "ranks": [],
+          "first": null,
+          "found": 0,
+          "total": 0,
+          "recall": null,
+          "rr": null,
+          "missing_at_5": []
+        }
+      ]
+    }
+  },
+  "translation_coverage": "0/2",
+  "C": "NOT_AVAILABLE",
+  "vector": "NOT_AVAILABLE",
+  "answers": "NOT_EVALUATED",
+  "bound": 22,
+  "ledger_changed": false,
+  "dispatches": 0
+}

@@ -1,0 +1,219 @@
+{
+  "D01": {
+    "request": {
+      "query": "Lăng kính làm gì với ánh sáng trắng?",
+      "scope": {
+        "type": "document_versions",
+        "ids": [
+          "ver_d4e9dab64c9442c2a6a48bb87a540355",
+          "ver_f0972d45cb3c4dce943063515ef72b2e"
+        ]
+      },
+      "top_k": 10,
+      "context": "general"
+    },
+    "response": {
+      "mode": "lexical",
+      "results": [
+        {
+          "title": "Light and Color",
+          "document_id": "doc_d7101e9bcf3c4f7d86b74b49782fc4c3",
+          "document_version_id": "ver_d4e9dab64c9442c2a6a48bb87a540355",
+          "version_number": 1,
+          "page_number": 1,
+          "notebook_id": "nb_minh_science",
+          "spans": [
+            {
+              "block_id": "block_dfc923d43c8440939df0ac40908631d1",
+              "source_sentence_id": "s_fa9139dac7b73be94db7f387e7ecc8b5",
+              "precision": "sentence",
+              "page_number": 1,
+              "rects": [
+                [
+                  0.165033,
+                  0.589912,
+                  0.376765,
+                  0.606692
+                ]
+              ]
+            }
+          ],
+          "excerpt": "A prism separates white light.",
+          "matched_language": "en",
+          "rank": 1
+        }
+      ],
+      "warnings": [
+        "translation_unavailable"
+      ]
+    }
+  },
+  "D03": {
+    "request": {
+      "query": "Giữa ánh sáng đỏ và xanh lam, ánh sáng nào có bước sóng dài hơn?",
+      "scope": {
+        "type": "document_versions",
+        "ids": [
+          "ver_d4e9dab64c9442c2a6a48bb87a540355",
+          "ver_f0972d45cb3c4dce943063515ef72b2e"
+        ]
+      },
+      "top_k": 10,
+      "context": "general"
+    },
+    "response": {
+      "mode": "lexical",
+      "results": [
+        {
+          "title": "Light and Color",
+          "document_id": "doc_d7101e9bcf3c4f7d86b74b49782fc4c3",
+          "document_version_id": "ver_d4e9dab64c9442c2a6a48bb87a540355",
+          "version_number": 1,
+          "page_number": 2,
+          "notebook_id": "nb_minh_science",
+          "spans": [
+            {
+              "block_id": "block_f5620f8af0f94330abbeacc3fd3ec58d",
+              "source_sentence_id": "s_45a788380016a2297a5db0a7d23c9e8f",
+              "precision": "sentence",
+              "page_number": 2,
+              "rects": [
+                [
+                  0.517974,
+                  0.516128,
+                  0.927556,
+                  0.533739
+                ]
+              ]
+            }
+          ],
+          "excerpt": "Red light has a longer wavelength than blue light.",
+          "matched_language": "en",
+          "rank": 1
+        }
+      ],
+      "warnings": [
+        "translation_unavailable"
+      ]
+    }
+  },
+  "T01": {
+    "request": {
+      "query": "Doanh thu tháng 4 là bao nhiêu? Hãy đối chiếu bảng với giá mỗi giỏ.",
+      "scope": {
+        "type": "document_versions",
+        "ids": [
+          "ver_d4e9dab64c9442c2a6a48bb87a540355",
+          "ver_f0972d45cb3c4dce943063515ef72b2e"
+        ]
+      },
+      "top_k": 10,
+      "context": "general"
+    },
+    "response": {
+      "mode": "lexical",
+      "results": [
+        {
+          "title": "Market Days",
+          "document_id": "doc_c29e02e6559c47a48b105c10511d2174",
+          "document_version_id": "ver_f0972d45cb3c4dce943063515ef72b2e",
+          "version_number": 1,
+          "page_number": 1,
+          "notebook_id": "nb_minh_science",
+          "spans": [
+            {
+              "block_id": "block_23925657e2da487d9d176f2ccd7fdc32",
+              "source_sentence_id": "s_1e9ba30430c44883c383f1e81c2a7a4b",
+              "precision": "sentence",
+              "page_number": 1,
+              "rects": [
+                [
+                  0.105882,
+                  0.553474,
+                  0.14958,
+                  0.574688
+                ]
+              ]
+            },
+            {
+              "block_id": "block_8097b1812a7b4b27b635f0cdf4eb5df4",
+              "source_sentence_id": "s_8c9593711dcdd0060ae25ee3d65e7311",
+              "precision": "sentence",
+              "page_number": 1,
+              "rects": [
+                [
+                  0.105882,
+                  0.449038,
+                  0.171407,
+                  0.470298
+                ]
+              ]
+            },
+            {
+              "block_id": "block_3bb17a4596bd4f4a87c1062ffad23409",
+              "source_sentence_id": "s_86e9025aa2ff7d7e63241c75689cbc49",
+              "precision": "sentence",
+              "page_number": 1,
+              "rects": [
+                [
+                  0.354622,
+                  0.449038,
+                  0.489407,
+                  0.470298
+                ]
+              ]
+            },
+            {
+              "block_id": "block_27796bbe9a1541c9b86a5655ad1ac4c2",
+              "source_sentence_id": "s_833b71e5c93df64c55afe9a496d183aa",
+              "precision": "sentence",
+              "page_number": 1,
+              "rects": [
+                [
+                  0.647059,
+                  0.449038,
+                  0.807363,
+                  0.470298
+                ]
+              ]
+            },
+            {
+              "block_id": "block_4fa3c51c61c64dbda2d6cdc051c627b9",
+              "source_sentence_id": "s_7005fcdaaf0a53166ab4ff2e3983ea65",
+              "precision": "block",
+              "page_number": 1,
+              "rects": [
+                [
+                  0.354622,
+                  0.553474,
+                  0.391066,
+                  0.574688
+                ]
+              ]
+            },
+            {
+              "block_id": "block_7c9a479b6b9d425b91a2068e7d09c243",
+              "source_sentence_id": "s_a0a47fcc5f0dbf8a28017180f6f36d66",
+              "precision": "block",
+              "page_number": 1,
+              "rects": [
+                [
+                  0.647059,
+                  0.553474,
+                  0.701724,
+                  0.574688
+                ]
+              ]
+            }
+          ],
+          "excerpt": "April | Month | Baskets sold | Sales in dollars | 150 | 1,500",
+          "matched_language": "en",
+          "rank": 1
+        }
+      ],
+      "warnings": [
+        "translation_unavailable"
+      ]
+    }
+  }
+}
