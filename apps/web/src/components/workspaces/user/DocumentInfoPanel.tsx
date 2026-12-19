@@ -5,13 +5,14 @@ import {
   ArrowUpRight,
   BookOpen,
   ChevronsRight,
+  Coins,
   FileText,
   Folder,
   HardDrive,
   ShieldCheck,
 } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
-import { DocumentItem, NotebookItem } from "@/lib/api";
+import { DocumentItem, NotebookItem, UserQuotaResponse } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ export function DocumentInfoPanel({
   totalNotebooks,
   totalDocuments,
   totalStorageBytes,
+  quota,
   onCollapse,
   onOpenNotebook,
   onRenameNotebook,
@@ -30,6 +32,7 @@ export function DocumentInfoPanel({
   totalNotebooks: number;
   totalDocuments: number;
   totalStorageBytes: number;
+  quota?: UserQuotaResponse | null;
   onCollapse?: () => void;
   onOpenNotebook: (notebookId: string) => void;
   onRenameNotebook: (notebook: NotebookItem) => void;
@@ -79,11 +82,59 @@ export function DocumentInfoPanel({
               />
             </div>
             <p className="mt-1.5 text-[11px] text-ink-muted">
-              {locale === "vi"
-                ? "Dung lượng PDF riêng tư (tách biệt hạn mức token AI)"
-                : "Private PDF storage (separate from AI token quota)"}
+              {quota && quota.upload_usage.upload_limit !== null
+                ? locale === "vi"
+                  ? `Lượt PDF kỳ ${quota.billing_period}: ${quota.upload_usage.used_uploads}/${quota.upload_usage.upload_limit} (tách biệt sổ token AI)`
+                  : `PDF uploads (${quota.billing_period}): ${quota.upload_usage.used_uploads}/${quota.upload_usage.upload_limit} (separate from AI tokens)`
+                : locale === "vi"
+                  ? "Dung lượng PDF riêng tư (tách biệt hạn mức token AI)"
+                  : "Private PDF storage (separate from AI token quota)"}
             </p>
           </div>
+
+          {quota ? (
+            <div className="rounded-xl border border-border bg-surface-muted p-3.5">
+              <div className="flex items-center justify-between text-xs text-ink-muted">
+                <span>
+                  {locale === "vi"
+                    ? `Sổ token (${quota.plan_code.toUpperCase()})`
+                    : `Token Ledger (${quota.plan_code.toUpperCase()})`}
+                </span>
+                <Coins className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              </div>
+              <p className="mt-1.5 font-mono text-sm font-semibold text-ink">
+                {quota.available_tokens.toLocaleString("vi-VN")} /{" "}
+                {quota.plan_tokens.toLocaleString("vi-VN")}
+              </p>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-canvas-subtle">
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-300"
+                  style={{
+                    width: `${
+                      quota.plan_tokens > 0
+                        ? Math.min(
+                            100,
+                            Math.round(
+                              ((quota.settled_tokens + quota.held_tokens) / quota.plan_tokens) * 100,
+                            ),
+                          )
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+              <p className="mt-1.5 text-[11px] leading-snug text-ink-secondary">
+                {quota.status_summary_vi}
+              </p>
+              {quota.held_tokens > 0 ? (
+                <p className="mt-1 font-mono text-[10.5px] text-warning">
+                  {locale === "vi"
+                    ? `Đang giữ chỗ: ${quota.held_tokens.toLocaleString("vi-VN")} token`
+                    : `Held: ${quota.held_tokens.toLocaleString("vi-VN")} tokens`}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {/* Selected Document View */}

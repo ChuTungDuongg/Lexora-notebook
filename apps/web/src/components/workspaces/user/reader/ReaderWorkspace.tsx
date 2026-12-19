@@ -28,6 +28,7 @@ import {
   Tooltip,
 } from "@/components/ui";
 import {
+  AiOperationItem,
   ApiError,
   AuthMeResponse,
   CitationItem,
@@ -35,15 +36,27 @@ import {
   DocumentVersionItem,
   ExtractedPageItem,
   ProcessingProgressItem,
+  UserQuotaResponse,
   UserWorkspaceResponse,
   apiFetch,
+  cancelAiOperation,
+  createAiOperation,
   documentVersionContentUrl,
   fetchCitation,
   fetchDocumentDetail,
+  fetchUserQuota,
+  fetchUserUsageHistory,
   fetchVersionCitations,
   fetchVersionPages,
   fetchVersionProgress,
 } from "@/lib/api";
+
+function generateAiIdempotencyKey(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
 import { LanguageToggle, useLocale } from "@/lib/i18n";
 import { ThemeToggle } from "@/lib/theme";
 import { AssistantPanel } from "./AssistantPanel";
@@ -73,6 +86,16 @@ export function ReaderWorkspace({
     { name: "Lexora AI", enabled: true },
   ]);
   const [selectedModel, setSelectedModel] = useState("Lexora AI");
+  const [quota, setQuota] = useState<UserQuotaResponse | null>(null);
+  const [operations, setOperations] = useState<AiOperationItem[]>([]);
+  const [aiSubmitting, setAiSubmitting] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [pendingRetry, setPendingRetry] = useState<{
+    operationType: "qa" | "translate";
+    prompt: string;
+    model: string;
+    idempotencyKey: string;
+  } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState<{
@@ -100,6 +123,10 @@ export function ReaderWorkspace({
     setCitations([]);
     setExtractedPages([]);
     setVerifiedCitation(null);
+    setQuota(null);
+    setOperations([]);
+    setAiError("");
+    setPendingRetry(null);
   }, []);
 
   const handleApiAccessError = useCallback(
@@ -137,8 +164,10 @@ export function ReaderWorkspace({
         apiFetch<UserWorkspaceResponse>("/api/user/workspace", { signal: controller.signal }).catch(
           () => null,
         ),
+        fetchUserQuota(controller.signal).catch(() => null),
+        fetchUserUsageHistory({ limit: 50 }, controller.signal).catch(() => null),
       ])
-        .then(([docRes, wsRes]) => {
+        .then(([docRes, wsRes, quotaRes, usageRes]) => {
           if (controller.signal.aborted) return;
           if (notebookId && docRes.document.notebook_id !== notebookId) {
             setAccessDenied({
@@ -161,6 +190,18 @@ export function ReaderWorkspace({
           setActiveVersion(preferredVersion);
           setProgress(docRes.latest_progress);
           setCitations(docRes.citations);
+          if (quotaRes) {
+            setQuota(quotaRes);
+          }
+          if (usageRes) {
+            setOperations(
+              usageRes.operations.filter(
+                (op) =>
+                  op.document_id === docRes.document.id ||
+                  (preferredVersion && op.document_version_id === preferredVersion.id),
+              ),
+            );
+          }
           if (preferredVersion) {
             fetchVersionPages(preferredVersion.id, controller.signal)
               .then((res) => {
@@ -300,6 +341,146 @@ export function ReaderWorkspace({
       void document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
     }
   }, []);
+
+  const syncQuotaAndOperations = useCallback(async () => {
+    if (!detail) return;
+    try {
+      const [quotaRes, usageRes] = await Promise.all([
+        fetchUserQuota(),
+        fetchUserUsageHistory({ limit: 50 }),
+      ]);
+      setQuota(quotaRes);
+      setOperations(
+        usageRes.operations.filter(
+          (op) =>
+            op.document_id === detail.document.id ||
+            (activeVersion && op.document_version_id === activeVersion.id),
+        ),
+      );
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleApiAccessError(err);
+      }
+    }
+  }, [detail, activeVersion, handleApiAccessError]);
+
+  // Synchronize balance & AI operations across two windows when tab regains focus.
+  useEffect(() => {
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      void syncQuotaAndOperations();
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [syncQuotaAndOperations]);
+
+  const executeAiOperation = useCallback(
+    async (
+      operationType: "qa" | "translate",
+      prompt: string,
+      modelName: string,
+      existingKey?: string,
+    ) => {
+      if (!activeVersion) return;
+      const key =
+        existingKey ||
+        generateAiIdempotencyKey(operationType === "translate" ? "ai_tr" : "ai_qa");
+      setAiSubmitting(true);
+      setAiError("");
+      try {
+        const result = await createAiOperation(
+          {
+            operation_type: operationType,
+            model: modelName,
+            document_version_id: activeVersion.id,
+            prompt,
+            scope: operationType === "translate" ? "full_document" : `page_${currentPage}`,
+            client_source: "web",
+          },
+          {
+            idempotencyKey: key,
+            csrfToken: session.csrf_token,
+          },
+        );
+        setPendingRetry(null);
+        setOperations((prev) => [result, ...prev.filter((item) => item.id !== result.id)]);
+        await syncQuotaAndOperations();
+        setToast(
+          result.status === "unknown"
+            ? locale === "vi"
+              ? "Mất kết nối sau khi gửi — hệ thống giữ nguyên số token để chờ đối soát."
+              : "Disconnected after dispatch — held tokens preserved for reconciliation."
+            : result.reused
+              ? locale === "vi"
+                ? "Đã khôi phục kết quả thao tác trước đó (không tính lặp)."
+                : "Reused previous operation result without duplicate billing."
+              : locale === "vi"
+                ? "Đã hoàn tất giao dịch AI Gateway mô phỏng và cập nhật sổ token."
+                : "Simulated AI Gateway operation settled in Token Ledger.",
+        );
+      } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          if (err.status === 401 || err.status === 403 || err.status === 404) {
+            if (err.code === "RESOURCE_NOT_FOUND" || err.code === "ACCESS_REVOKED" || err.status === 401) {
+              handleApiAccessError(err);
+              return;
+            }
+          }
+          setAiError(err.message);
+          if (err.status >= 500 || err.code === "request_failed") {
+            setPendingRetry({
+              operationType,
+              prompt,
+              model: modelName,
+              idempotencyKey: key,
+            });
+          } else {
+            setPendingRetry(null);
+          }
+          void syncQuotaAndOperations();
+        } else {
+          setAiError(
+            locale === "vi"
+              ? "Kết nối bị gián đoạn trước khi nhận phản hồi. Bấm Thử lại để dùng cùng mã Idempotency-Key (không gọi lặp)."
+              : "Connection interrupted before response. Click Retry to reuse the same Idempotency-Key safely.",
+          );
+          setPendingRetry({
+            operationType,
+            prompt,
+            model: modelName,
+            idempotencyKey: key,
+          });
+        }
+      } finally {
+        setAiSubmitting(false);
+      }
+    },
+    [activeVersion, currentPage, session.csrf_token, syncQuotaAndOperations, handleApiAccessError, locale],
+  );
+
+  const handleCancelOperation = useCallback(
+    async (operationId: string) => {
+      try {
+        const updated = await cancelAiOperation(operationId, session.csrf_token);
+        setOperations((prev) => prev.map((op) => (op.id === updated.id ? updated : op)));
+        await syncQuotaAndOperations();
+        setToast(
+          locale === "vi"
+            ? "Đã cập nhật trạng thái hủy thao tác và đồng bộ sổ token."
+            : "Operation cancellation processed and ledger synced.",
+        );
+      } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          setAiError(err.message);
+        }
+      }
+    },
+    [session.csrf_token, syncQuotaAndOperations, locale],
+  );
 
   const handleLogout = useCallback(async () => {
     wipeSensitiveState();
@@ -568,10 +749,35 @@ export function ReaderWorkspace({
                 verifiedCitation={verifiedCitation}
                 models={models}
                 selectedModel={selectedModel}
+                quota={quota}
+                operations={operations}
+                aiSubmitting={aiSubmitting}
+                aiError={aiError}
+                retryHint={
+                  pendingRetry
+                    ? {
+                        label: pendingRetry.operationType,
+                        idempotencyKey: pendingRetry.idempotencyKey,
+                      }
+                    : null
+                }
                 onSelectModel={setSelectedModel}
                 onSelectVersion={(v) => void handleSelectVersion(v)}
                 onInspectCitation={(c) => void handleInspectCitation(c)}
                 onRefreshProgress={() => void handleRefreshProgress()}
+                onRunTranslate={() => void executeAiOperation("translate", "", selectedModel)}
+                onRunQa={(promptText) => void executeAiOperation("qa", promptText, selectedModel)}
+                onRetryPending={() => {
+                  if (!pendingRetry) return;
+                  void executeAiOperation(
+                    pendingRetry.operationType,
+                    pendingRetry.prompt,
+                    pendingRetry.model,
+                    pendingRetry.idempotencyKey,
+                  );
+                }}
+                onCancelOperation={(opId) => void handleCancelOperation(opId)}
+                onRefreshQuota={() => void syncQuotaAndOperations()}
               />
             }
           />
