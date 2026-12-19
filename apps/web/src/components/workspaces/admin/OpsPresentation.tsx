@@ -7,6 +7,7 @@ export interface OpsData {
   summary?: RecordValue;
   breakdown?: RecordValue[];
   service_breakdown?: RecordValue[];
+  service_by_plan?: RecordValue[];
   pricing?: { message: string };
   ingestion?: {
     counts: RecordValue;

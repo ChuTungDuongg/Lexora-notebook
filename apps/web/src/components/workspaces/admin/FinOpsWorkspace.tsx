@@ -220,6 +220,10 @@ export function FinOpsWorkspace({
     () => finopsData?.service_breakdown ?? [],
     [finopsData],
   );
+  const serviceByPlan = useMemo(
+    () => finopsData?.service_by_plan ?? [],
+    [finopsData],
+  );
   const jobs = useMemo(() => monitorData?.jobs ?? [], [monitorData]);
 
   const settledTokens = num(
@@ -259,7 +263,38 @@ export function FinOpsWorkspace({
     });
   }, [serviceBreakdown, vi]);
 
-  // Dynamic Group-by aggregation for Cost Explorer & Overview
+  const servicePlanMatrix = useMemo(() => {
+    const planColors: Record<string, string> = {
+      free: "#64748B",
+      plus: "#0EA5E9",
+      pro: "#2563EB",
+      ultra: "#8B5CF6",
+    };
+    const svcLabels: Record<string, string> = {
+      translate: vi ? "Dịch PDF song ngữ" : "PDF Translation",
+      qa: vi ? "Chat AI Assistant" : "AI Chat Assistant",
+    };
+    const bySvc = new Map<string, { label: string; total: number; plans: Array<{ plan: string; tokens: number; calls: number; color: string }> }>();
+    for (const r of serviceByPlan) {
+      const code = String(r.service ?? "other");
+      const plan = String(r.plan_code ?? "free").toLowerCase();
+      const tokens = Math.max(
+        num(r.provider_tokens),
+        num(r.user_charged_tokens) + num(r.subsidized_tokens) + num(r.held_tokens),
+      );
+      const calls = num(r.operation_count ?? r.call_count);
+      const cur = bySvc.get(code) ?? { label: svcLabels[code] ?? code, total: 0, plans: [] };
+      cur.total += tokens;
+      cur.plans.push({
+        plan: plan.toUpperCase(),
+        tokens,
+        calls,
+        color: planColors[plan] ?? "#2563EB",
+      });
+      bySvc.set(code, cur);
+    }
+    return [...bySvc.values()].sort((a, b) => b.total - a.total);
+  }, [serviceByPlan, vi]);
   const groupedItems = useMemo(() => {
     if (groupBy === "feature") {
       return serviceItems.map((s) => ({
@@ -795,6 +830,81 @@ export function FinOpsWorkspace({
                         </div>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+
+              {/* Service × User Plan Stacked Matrix Chart */}
+              <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                      {vi ? "Token theo dịch vụ × hạng người dùng" : "Tokens by service × user tier"}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      {vi
+                        ? "So sánh mức tiêu thụ của từng dịch vụ (Dịch PDF, Chat AI) trên các gói Free · Plus · Pro · Ultra"
+                        : "Compare token share across Free · Plus · Pro · Ultra tiers per AI service"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-ink-secondary">
+                    {[
+                      { label: "FREE", color: "#64748B" },
+                      { label: "PLUS", color: "#0EA5E9" },
+                      { label: "PRO", color: "#2563EB" },
+                      { label: "ULTRA", color: "#8B5CF6" },
+                    ].map((p) => (
+                      <span key={p.label} className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.color }} />
+                        <span>{p.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {servicePlanMatrix.length === 0 ? (
+                  <p className="mt-4 text-xs text-ink-muted">
+                    {vi ? "Chưa có dữ liệu dịch vụ theo hạng người dùng." : "No service-by-tier data yet."}
+                  </p>
+                ) : (
+                  <div className="mt-5 space-y-5">
+                    {servicePlanMatrix.map((svc) => (
+                      <div key={svc.label} className="space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-ink">{svc.label}</span>
+                          <span className="font-mono font-semibold text-ink">
+                            {fmt(svc.total)} token
+                          </span>
+                        </div>
+                        <div className="flex h-3.5 w-full gap-1 overflow-hidden rounded-full bg-surface-muted">
+                          {svc.plans.map((p) => {
+                            const pct = svc.total > 0 ? (p.tokens / svc.total) * 100 : 0;
+                            if (pct <= 0) return null;
+                            return (
+                              <div
+                                key={p.plan}
+                                className="h-full rounded-full"
+                                style={{ width: `${pct}%`, backgroundColor: p.color }}
+                                title={`${svc.label} · ${p.plan}: ${fmt(p.tokens)} token (${Math.round(pct)}%)`}
+                              />
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap gap-3 text-[11px] text-ink-secondary">
+                          {svc.plans.map((p) => (
+                            <span key={p.plan} className="inline-flex items-center gap-1.5">
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: p.color }}
+                              />
+                              <span className="font-semibold text-ink">{p.plan}:</span>
+                              <span className="font-mono">{fmt(p.tokens)}</span>
+                              <span className="text-ink-muted">({p.calls})</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

@@ -104,10 +104,19 @@ class AdminOpsService:
                 svc_groups[svc][name] += row[name]
             svc_groups[svc]['operation_count'] += 1
         service_breakdown = sorted(svc_groups.values(), key=lambda r: (r['provider_tokens'], r['user_charged_tokens']), reverse=True)
+        svc_plan_groups: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            sp_key = (str(row['operation_type'] or 'other'), str(row['plan_code'] or 'free'))
+            if sp_key not in svc_plan_groups:
+                svc_plan_groups[sp_key] = {'service': sp_key[0], 'plan_code': sp_key[1], 'operation_count': 0, **{name: 0 for name in fields}}
+            for name in fields:
+                svc_plan_groups[sp_key][name] += row[name]
+            svc_plan_groups[sp_key]['operation_count'] += 1
+        service_by_plan = sorted(svc_plan_groups.values(), key=lambda r: (r['service'], -r['provider_tokens']))
         return {'updated_at': int(time.time()), 'window': period, 'unit': 'tokens',
                 'cohort': 'operations_created_in_window; lifetime events for those operations',
                 'summary': summary, 'breakdown': breakdown[offset:offset + limit],
-                'service_breakdown': service_breakdown,
+                'service_breakdown': service_breakdown, 'service_by_plan': service_by_plan,
                 'total': len(breakdown), 'limit': limit, 'offset': offset,
                 'pricing': {'status': 'unavailable', 'message': 'Chưa có dữ liệu giá', 'estimated_cost': None},
                 'accounting_notes': ['Chỉ cộng bucket total; Pro/Ultra là hạn mức con.',
