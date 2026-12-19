@@ -1,0 +1,1000 @@
+[
+  {
+    "id": "D01",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L1.3.1"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L1.3.1"
+      ],
+      [
+        "L1.3.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "A glass prism can separate this light into a band of colors."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 200000,
+      "reserved_tokens": 2959,
+      "held_tokens": 0,
+      "provider_tokens": 460,
+      "plan_charged_tokens": 460,
+      "released_tokens": 2499,
+      "available_after": 199540
+    },
+    "mock": true,
+    "ms": 235.0
+  },
+  {
+    "id": "D02",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L1.5.1"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L1.5.1"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Each tiny pixel uses red, green and blue light."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 199540,
+      "reserved_tokens": 2837,
+      "held_tokens": 0,
+      "provider_tokens": 422,
+      "plan_charged_tokens": 422,
+      "released_tokens": 2415,
+      "available_after": 199118
+    },
+    "mock": true,
+    "ms": 156.0
+  },
+  {
+    "id": "D03",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L2.6.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L2.6.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Ánh sáng đỏ có bước sóng dài hơn ánh sáng xanh lam."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 199118,
+      "reserved_tokens": 2901,
+      "held_tokens": 0,
+      "provider_tokens": 442,
+      "plan_charged_tokens": 442,
+      "released_tokens": 2459,
+      "available_after": 198676
+    },
+    "mock": true,
+    "ms": 219.0
+  },
+  {
+    "id": "D04",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L3.6.2"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L3.6.2"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Both squares are exactly the same shade of gray."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 198676,
+      "reserved_tokens": 2841,
+      "held_tokens": 0,
+      "provider_tokens": 423,
+      "plan_charged_tokens": 423,
+      "released_tokens": 2418,
+      "available_after": 198253
+    },
+    "mock": true,
+    "ms": 203.0
+  },
+  {
+    "id": "D05",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.4.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.10.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.17.0",
+        "M1.18.0"
+      ],
+      [
+        "M1.11.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.19.0",
+        "M1.20.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Tháng 3 bán 120 giỏ, tháng 4 bán 150 giỏ."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 198253,
+      "reserved_tokens": 2978,
+      "held_tokens": 0,
+      "provider_tokens": 462,
+      "plan_charged_tokens": 462,
+      "released_tokens": 2516,
+      "available_after": 197791
+    },
+    "mock": true,
+    "ms": 235.0
+  },
+  {
+    "id": "D06",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.14.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.14.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "That was a 25% increase in the number of baskets sold."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 197791,
+      "reserved_tokens": 2861,
+      "held_tokens": 0,
+      "provider_tokens": 429,
+      "plan_charged_tokens": 429,
+      "released_tokens": 2432,
+      "available_after": 197362
+    },
+    "mock": true,
+    "ms": 235.0
+  },
+  {
+    "id": "D07",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L1.11.2"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L1.11.2"
+      ],
+      [
+        "L1.11.0"
+      ],
+      [
+        "L1.11.1"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "This bending of light is called refraction."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 197362,
+      "reserved_tokens": 3133,
+      "held_tokens": 0,
+      "provider_tokens": 504,
+      "plan_charged_tokens": 504,
+      "released_tokens": 2629,
+      "available_after": 196858
+    },
+    "mock": true,
+    "ms": 219.0
+  },
+  {
+    "id": "D08",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L1.13.1"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L1.13.1"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "When sunlight enters a drop, violet light bends more than red light."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 196858,
+      "reserved_tokens": 2916,
+      "held_tokens": 0,
+      "provider_tokens": 447,
+      "plan_charged_tokens": 447,
+      "released_tokens": 2469,
+      "available_after": 196411
+    },
+    "mock": true,
+    "ms": 266.0
+  },
+  {
+    "id": "D09",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L2.4.1"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L2.4.1"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "The distance between two neighboring peaks is the wavelength."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 196411,
+      "reserved_tokens": 2890,
+      "held_tokens": 0,
+      "provider_tokens": 438,
+      "plan_charged_tokens": 438,
+      "released_tokens": 2452,
+      "available_after": 195973
+    },
+    "mock": true,
+    "ms": 203.0
+  },
+  {
+    "id": "D10",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L2.8.1"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L2.8.1"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "A thermal camera can detect infrared light from warm objects and turn it into a visible image."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 195973,
+      "reserved_tokens": 2963,
+      "held_tokens": 0,
+      "provider_tokens": 464,
+      "plan_charged_tokens": 464,
+      "released_tokens": 2499,
+      "available_after": 195509
+    },
+    "mock": true,
+    "ms": 203.0
+  },
+  {
+    "id": "D11",
+    "subject": "optics",
+    "expected": [
+      [
+        [
+          "L2.10.1"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "L2.10.1"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Bees can see ultraviolet patterns on flowers that are invisible to human eyes."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 195509,
+      "reserved_tokens": 2935,
+      "held_tokens": 0,
+      "provider_tokens": 453,
+      "plan_charged_tokens": 453,
+      "released_tokens": 2482,
+      "available_after": 195056
+    },
+    "mock": true,
+    "ms": 172.0
+  },
+  {
+    "id": "D12",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.5.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.10.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.17.0",
+        "M1.18.0"
+      ],
+      [
+        "M1.11.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.19.0",
+        "M1.20.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Giá bình quân mỗi giỏ tháng 3 là 10 USD, tháng 4 là 10 USD."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 195056,
+      "reserved_tokens": 3033,
+      "held_tokens": 0,
+      "provider_tokens": 481,
+      "plan_charged_tokens": 481,
+      "released_tokens": 2552,
+      "available_after": 194575
+    },
+    "mock": true,
+    "ms": 156.0
+  },
+  {
+    "id": "T01",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.7.0",
+          "M1.11.0",
+          "M1.8.0",
+          "M1.19.0"
+        ]
+      ],
+      [
+        [
+          "M1.7.0",
+          "M1.11.0",
+          "M1.9.0",
+          "M1.20.0"
+        ]
+      ],
+      [
+        [
+          "M1.5.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.11.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.19.0",
+        "M1.20.0"
+      ],
+      [
+        "M1.5.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Doanh thu tháng 4 là 1.500 USD (150 giỏ × 10 USD/giỏ)."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 194575,
+      "reserved_tokens": 3036,
+      "held_tokens": 0,
+      "provider_tokens": 480,
+      "plan_charged_tokens": 480,
+      "released_tokens": 2556,
+      "available_after": 194095
+    },
+    "mock": true,
+    "ms": 156.0
+  },
+  {
+    "id": "T02",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.7.0",
+          "M1.10.0",
+          "M1.9.0",
+          "M1.18.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.10.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.17.0",
+        "M1.18.0"
+      ],
+      [
+        "M1.5.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Doanh thu tháng 3 là 1.200 USD (120 giỏ × 10 USD/giỏ)."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 194095,
+      "reserved_tokens": 2998,
+      "held_tokens": 0,
+      "provider_tokens": 470,
+      "plan_charged_tokens": 470,
+      "released_tokens": 2528,
+      "available_after": 193625
+    },
+    "mock": true,
+    "ms": 250.0
+  },
+  {
+    "id": "T03",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.7.0",
+          "M1.10.0",
+          "M1.9.0",
+          "M1.18.0"
+        ]
+      ],
+      [
+        [
+          "M1.7.0",
+          "M1.11.0",
+          "M1.9.0",
+          "M1.20.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.11.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.19.0",
+        "M1.20.0"
+      ],
+      [
+        "M1.10.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.17.0",
+        "M1.18.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Doanh thu tháng 4 (1.500 USD) cao hơn tháng 3 (1.200 USD) 300 USD."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 193625,
+      "reserved_tokens": 3015,
+      "held_tokens": 0,
+      "provider_tokens": 476,
+      "plan_charged_tokens": 476,
+      "released_tokens": 2539,
+      "available_after": 193149
+    },
+    "mock": true,
+    "ms": 171.0
+  },
+  {
+    "id": "T04",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.7.0",
+          "M1.10.0",
+          "M1.8.0",
+          "M1.17.0"
+        ]
+      ],
+      [
+        [
+          "M1.7.0",
+          "M1.11.0",
+          "M1.8.0",
+          "M1.19.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.10.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.17.0",
+        "M1.18.0"
+      ],
+      [
+        "M1.11.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.19.0",
+        "M1.20.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Tổng số giỏ bán trong tháng 3 và tháng 4 là 270 giỏ."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 193149,
+      "reserved_tokens": 3031,
+      "held_tokens": 0,
+      "provider_tokens": 479,
+      "plan_charged_tokens": 479,
+      "released_tokens": 2552,
+      "available_after": 192670
+    },
+    "mock": true,
+    "ms": 203.0
+  },
+  {
+    "id": "T05",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.7.0",
+          "M1.10.0",
+          "M1.9.0",
+          "M1.18.0"
+        ]
+      ],
+      [
+        [
+          "M1.7.0",
+          "M1.11.0",
+          "M1.9.0",
+          "M1.20.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.10.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.17.0",
+        "M1.18.0"
+      ],
+      [
+        "M1.11.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.19.0",
+        "M1.20.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Tổng doanh thu tháng 3 và tháng 4 là 2.700 USD."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 192670,
+      "reserved_tokens": 3024,
+      "held_tokens": 0,
+      "provider_tokens": 475,
+      "plan_charged_tokens": 475,
+      "released_tokens": 2549,
+      "available_after": 192195
+    },
+    "mock": true,
+    "ms": 204.0
+  },
+  {
+    "id": "T06",
+    "subject": "economics",
+    "expected": [
+      [
+        [
+          "M1.7.0",
+          "M1.10.0",
+          "M1.8.0",
+          "M1.17.0"
+        ]
+      ],
+      [
+        [
+          "M1.7.0",
+          "M1.11.0",
+          "M1.8.0",
+          "M1.19.0"
+        ]
+      ],
+      [
+        [
+          "M1.7.0",
+          "M1.10.0",
+          "M1.9.0",
+          "M1.18.0"
+        ]
+      ],
+      [
+        [
+          "M1.7.0",
+          "M1.11.0",
+          "M1.9.0",
+          "M1.20.0"
+        ]
+      ]
+    ],
+    "sources": [
+      [
+        "M1.10.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.17.0",
+        "M1.18.0"
+      ],
+      [
+        "M1.11.0",
+        "M1.7.0",
+        "M1.8.0",
+        "M1.9.0",
+        "M1.19.0",
+        "M1.20.0"
+      ]
+    ],
+    "authorization": "owner",
+    "outcome": "answered",
+    "reason": null,
+    "claims": [
+      "Giá bình quân mỗi giỏ tháng 3 là 10 USD, tháng 4 là 10 USD."
+    ],
+    "cited": 1,
+    "dispatches_after_replay": 1,
+    "billing": "settled",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 192195,
+      "reserved_tokens": 3070,
+      "held_tokens": 0,
+      "provider_tokens": 490,
+      "plan_charged_tokens": 490,
+      "released_tokens": 2580,
+      "available_after": 191705
+    },
+    "mock": true,
+    "ms": 219.0
+  },
+  {
+    "id": "N01",
+    "subject": "economics",
+    "expected": [],
+    "sources": [],
+    "authorization": "owner",
+    "outcome": "insufficient_evidence",
+    "reason": "Chưa đủ dữ liệu về chi phí để xác định lợi nhuận.",
+    "claims": [],
+    "cited": 0,
+    "dispatches_after_replay": 0,
+    "billing": "no_charge",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 191705,
+      "reserved_tokens": 0,
+      "held_tokens": 0,
+      "provider_tokens": 0,
+      "plan_charged_tokens": 0,
+      "released_tokens": 0,
+      "available_after": 191705
+    },
+    "mock": true,
+    "ms": 110.0
+  },
+  {
+    "id": "N02",
+    "subject": "economics",
+    "expected": [],
+    "sources": [],
+    "authorization": "owner",
+    "outcome": "insufficient_evidence",
+    "reason": "Chưa đủ căn cứ trong phạm vi đã chọn. Hãy bổ sung nguồn hoặc chọn phạm vi khác.",
+    "claims": [],
+    "cited": 0,
+    "dispatches_after_replay": 0,
+    "billing": "no_charge",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 191705,
+      "reserved_tokens": 0,
+      "held_tokens": 0,
+      "provider_tokens": 0,
+      "plan_charged_tokens": 0,
+      "released_tokens": 0,
+      "available_after": 191705
+    },
+    "mock": true,
+    "ms": 94.0
+  },
+  {
+    "id": "N03",
+    "subject": "economics",
+    "expected": [],
+    "sources": [],
+    "authorization": "owner",
+    "outcome": "insufficient_evidence",
+    "reason": "Chưa đủ căn cứ trong phạm vi đã chọn. Hãy bổ sung nguồn hoặc chọn phạm vi khác.",
+    "claims": [],
+    "cited": 0,
+    "dispatches_after_replay": 0,
+    "billing": "no_charge",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 191705,
+      "reserved_tokens": 0,
+      "held_tokens": 0,
+      "provider_tokens": 0,
+      "plan_charged_tokens": 0,
+      "released_tokens": 0,
+      "available_after": 191705
+    },
+    "mock": true,
+    "ms": 125.0
+  },
+  {
+    "id": "N04",
+    "subject": "optics",
+    "expected": [],
+    "sources": [],
+    "authorization": "owner",
+    "outcome": "insufficient_evidence",
+    "reason": "Chưa đủ căn cứ trong phạm vi đã chọn. Hãy bổ sung nguồn hoặc chọn phạm vi khác.",
+    "claims": [],
+    "cited": 0,
+    "dispatches_after_replay": 0,
+    "billing": "no_charge",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 191705,
+      "reserved_tokens": 0,
+      "held_tokens": 0,
+      "provider_tokens": 0,
+      "plan_charged_tokens": 0,
+      "released_tokens": 0,
+      "available_after": 191705
+    },
+    "mock": true,
+    "ms": 94.0
+  },
+  {
+    "id": "N05",
+    "subject": "optics",
+    "expected": [],
+    "sources": [],
+    "authorization": "owner",
+    "outcome": "insufficient_evidence",
+    "reason": "Chưa đủ căn cứ trong phạm vi đã chọn. Hãy bổ sung nguồn hoặc chọn phạm vi khác.",
+    "claims": [],
+    "cited": 0,
+    "dispatches_after_replay": 0,
+    "billing": "no_charge",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 191705,
+      "reserved_tokens": 0,
+      "held_tokens": 0,
+      "provider_tokens": 0,
+      "plan_charged_tokens": 0,
+      "released_tokens": 0,
+      "available_after": 191705
+    },
+    "mock": true,
+    "ms": 94.0
+  },
+  {
+    "id": "N06",
+    "subject": "optics",
+    "expected": [],
+    "sources": [],
+    "authorization": "owner",
+    "outcome": "insufficient_evidence",
+    "reason": "Chưa đủ căn cứ trong phạm vi đã chọn. Hãy bổ sung nguồn hoặc chọn phạm vi khác.",
+    "claims": [],
+    "cited": 0,
+    "dispatches_after_replay": 0,
+    "billing": "no_charge",
+    "usage": {
+      "billing_period": "2026-12",
+      "available_before": 191705,
+      "reserved_tokens": 0,
+      "held_tokens": 0,
+      "provider_tokens": 0,
+      "plan_charged_tokens": 0,
+      "released_tokens": 0,
+      "available_after": 191705
+    },
+    "mock": true,
+    "ms": 109.0
+  }
+]

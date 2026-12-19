@@ -43,7 +43,8 @@ def web_database(request):
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         try:
             target = 1 if request.node.originalname in UPGRADE_TESTS else len(REVISIONS)
-            migrate(url, target=2 if request.node.originalname == "test_upgrade_retrieval" else target)
+            upgrades = {"test_upgrade_retrieval": 2, "test_upgrade_day08": 4}
+            migrate(url, target=upgrades.get(request.node.originalname, target))
             yield url
         finally:
             for db in pools:
@@ -77,4 +78,5 @@ WEB_TESTS = {
     "test_day07_postgres",
     "test_day08_retrieval",
     "test_day08_vision",
+    "test_day09_qa",
 }
