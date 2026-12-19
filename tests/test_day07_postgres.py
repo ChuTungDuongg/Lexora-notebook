@@ -12,11 +12,11 @@ from threading import Barrier
 import psycopg
 import pytest
 
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
-from lexora_web.migrations import REVISIONS, migrate
-from lexora_web.migrations import transfer as importer
-from lexora_web.migrations.transfer import TransferError, transfer
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
+from backend.migrations import REVISIONS, migrate
+from backend.migrations import transfer as importer
+from backend.migrations.transfer import TransferError, transfer
 
 
 @pytest.fixture
@@ -174,7 +174,7 @@ def test_read_imported_translation_through_api(legacy, web_database):
 
     from fastapi.testclient import TestClient
 
-    from lexora_web.app import create_web_app
+    from backend.app import create_web_app
 
     source, storage = legacy
     transfer(source, storage, web_database, apply=True)

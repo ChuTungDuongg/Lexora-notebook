@@ -7,15 +7,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase, ReleaseRecord
-from lexora_web.releases_router import releases_router
-from lexora_web.releases_service import (
+from backend.config import WebSettings
+from backend.database import LexoraDatabase, ReleaseRecord
+from backend.releases_router import releases_router
+from backend.releases_service import (
     is_allowed_download_url,
     lookup_latest_release,
     parse_semver,
 )
-from lexora_web.workspaces_router import workspaces_router
+from backend.workspaces_router import workspaces_router
 
 
 @pytest.fixture

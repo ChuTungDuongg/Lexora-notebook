@@ -25,9 +25,9 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from lexora_web.ai.provider import MockScenario
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
+from backend.ai.provider import MockScenario
+from backend.app import create_web_app
+from backend.config import WebSettings
 
 NOW = int(datetime(2026, 12, 19, tzinfo=UTC).timestamp())
 JAN = int(datetime(2027, 1, 2, tzinfo=UTC).timestamp())
@@ -135,8 +135,8 @@ def w(tmp_path, monkeypatch):
     world.g.set_clock(lambda: world.clock[0])
     # HTTP quota and upload accounting have independent clocks from gateway.now().
     # Replace only their module references, leaving auth/session time untouched.
-    for module in ('lexora_web.ai.repository', 'lexora_web.ingestion.service',
-                   'lexora_web.ingestion.accounting'):
+    for module in ('backend.ai.repository', 'backend.ingestion.service',
+                   'backend.ingestion.accounting'):
         monkeypatch.setattr(f'{module}.time', SimpleNamespace(time=lambda: world.clock[0]))
     with ExitStack() as stack:
         identities = {'a': 'minh.nguyen', 'a2': 'minh.nguyen', 'b': 'lan.vo',
@@ -597,9 +597,9 @@ def test_C1_abrupt_subprocess_kill_restart_staging_and_idempotent_upload(w):
     script = '''
 import sys
 from pathlib import Path
-from lexora_web.database import LexoraDatabase
-from lexora_web.library.storage import LocalPrivateStorage
-from lexora_web.ingestion.worker import IngestionWorker
+from backend.database import LexoraDatabase
+from backend.library.storage import LocalPrivateStorage
+from backend.ingestion.worker import IngestionWorker
 def checkpoint(job, page):
     if page == 1:
         print('PAGE_ONE_COMMITTED', flush=True)
@@ -627,7 +627,7 @@ finally:
         # Deterministic lease expiry; no wall-clock sleep to create the recovery race.
         with w.db.transaction() as conn:
             conn.execute('UPDATE ingestion_jobs SET lease_expires_at=1 WHERE id=%s', (ids['job_id'],))
-        restarted = subprocess.run([sys.executable, '-m', 'lexora_web.ingestion.worker', '--once',
+        restarted = subprocess.run([sys.executable, '-m', 'backend.ingestion.worker', '--once',
                                     '--storage-dir', str(w.root / 'private')],
                                    cwd=ROOT, capture_output=True, text=True, timeout=45)
         assert restarted.returncode == 0, restarted.stdout + restarted.stderr

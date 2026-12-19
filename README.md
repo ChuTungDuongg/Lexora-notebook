@@ -61,7 +61,10 @@ $env:SONGNGU_DATA = Join-Path $PWD "tmp\dev-library"
 │   ├── books/                Thư viện, lưu dữ liệu và sao lưu ZIP
 │   ├── pdf/                  Đọc PDF, OCR, dàn trang và xuất tệp
 │   └── translation/          VinAI, OpenAI, thuật ngữ và kiểm tra bản dịch
-├── web/                      Giao diện HTML, CSS và JavaScript của Desktop
+├── backend/                  API FastAPI, worker, PostgreSQL, tìm kiếm và Vision
+├── frontend/
+│   ├── desktop/              HTML, CSS và JavaScript cho trình đọc cục bộ
+│   └── web/                  Ứng dụng Next.js cho Web
 ├── models/                   Thông tin mô hình và trọng số tải về
 ├── fonts/                    Phông chữ dùng để dàn trang
 ├── tessdata/                 Dữ liệu OCR tiếng Anh
@@ -77,7 +80,7 @@ $env:SONGNGU_DATA = Join-Path $PWD "tmp\dev-library"
 └── requirements.txt          Thư viện chạy ứng dụng
 ```
 
-Tên gói `songngu`, tệp `SongNgu.exe` và định danh bộ cài được giữ để nhận ra bản cài và thư viện hiện có. Thư mục `web/` hiện phục vụ giao diện Desktop qua `127.0.0.1`. Dịch vụ Web nhiều người dùng là bước phát triển tiếp theo.
+Tên gói `songngu`, tệp `SongNgu.exe` và định danh bộ cài được giữ để nhận ra bản cài và thư viện hiện có. Thư mục `frontend/desktop/` hiện phục vụ giao diện Desktop qua `127.0.0.1`. Chạy API Web từ thư mục gốc bằng `python -m uvicorn backend.app:app` sau khi [cấu hình PostgreSQL](docs/day07-postgres.md). Chạy Next.js trong `frontend/web/`.
 
 ## Phát triển và kiểm tra
 

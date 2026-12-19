@@ -15,8 +15,8 @@ from test_day05_acceptance_qa import login as http_login
 from test_day06_translation import ingest, upload, worker
 from test_day07_http import api
 
-from lexora_web.migrations import REVISIONS, check_schema, migrate
-from lexora_web.security import SESSION_COOKIE_NAME
+from backend.migrations import REVISIONS, check_schema, migrate
+from backend.security import SESSION_COOKIE_NAME
 from scripts.day07_fixture import make_fixture
 from scripts.day08_eval import ledger
 
@@ -245,13 +245,13 @@ def test_translation_alignment(client):
 
 
 def test_tcp_restart(web_database):
-    subprocess.run([sys.executable, "-m", "lexora_web.postgres", "seed"], check=True)
+    subprocess.run([sys.executable, "-m", "backend.postgres", "seed"], check=True)
     with api() as http:
         h = {"X-CSRF-Token": http_login(http, "minh.nguyen@lexora.local")}
         v = upload(http, h, data=Path("docs/samples/market-days.pdf").read_bytes(), auto=False).json()[
             "version_id"
         ]
-        subprocess.run([sys.executable, "-m", "lexora_web.ingestion.worker", "--once"], check=True)
+        subprocess.run([sys.executable, "-m", "backend.ingestion.worker", "--once"], check=True)
         before = http.get("/api/user/quota").json()["total"]
         hit = search(http, h, "Doanh thu tháng 4", [v]).json()["results"][0]
         assert (

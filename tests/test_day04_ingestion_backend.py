@@ -15,15 +15,15 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
-from lexora_web.library.storage import LocalPrivateStorage, FileTooLargeError
-from lexora_web.ingestion.accounting import UploadAccountingService, UploadQuotaError, current_billing_period
-from lexora_web.ingestion.repository import IngestionRepository
-from lexora_web.ingestion.service import IngestionService
-from lexora_web.ingestion.validation import validate_staged_pdf, PdfValidationError, normalize_filename
-from lexora_web.security import SESSION_COOKIE_NAME
+from backend.app import create_web_app
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
+from backend.library.storage import LocalPrivateStorage, FileTooLargeError
+from backend.ingestion.accounting import UploadAccountingService, UploadQuotaError, current_billing_period
+from backend.ingestion.repository import IngestionRepository
+from backend.ingestion.service import IngestionService
+from backend.ingestion.validation import validate_staged_pdf, PdfValidationError, normalize_filename
+from backend.security import SESSION_COOKIE_NAME
 
 NB = 'nb_minh_science'
 TABLES = ('documents','document_versions','ingestion_jobs','document_pages','document_blocks','upload_operations','notebook_content_dedup','upload_usage')
@@ -77,7 +77,7 @@ def counts(db):
 
 @pytest.mark.parametrize('upgrade',[False,True])
 def test_migration_and_postgres_settings(tmp_path,upgrade):
-    from lexora_web.migrations import migrate
+    from backend.migrations import migrate
     path = WebSettings.from_env().database_url
     if upgrade:
         with psycopg.connect(path) as conn:
@@ -207,7 +207,7 @@ def test_pdf_password_limits_text_and_toc(tmp_path):
 
 def test_zero_pages_mapping(tmp_path,monkeypatch):
     path=tmp_path/'stage.tmp'; path.write_bytes(b'%PDF-1.7')
-    monkeypatch.setattr('lexora_web.ingestion.validation.pages.inspect',lambda _:dict(pages=0,toc=[]))
+    monkeypatch.setattr('backend.ingestion.validation.pages.inspect',lambda _:dict(pages=0,toc=[]))
     with pytest.raises(PdfValidationError) as exc:
         validate_staged_pdf(path,'zero.pdf')
     assert exc.value.code=='INVALID_PDF'
@@ -493,7 +493,7 @@ def test_cross_account_and_read_only_grant_security(client):
 
 
 def test_worker_integration_uses_desktop_checkpoints(app):
-    from lexora_web.ingestion.worker import IngestionWorker
+    from backend.ingestion.worker import IngestionWorker
     accepted=direct(app,pdf_bytes(2))
     worker=IngestionWorker(app.state.db,app.state.library.storage)
     outcome=worker.process_one_job()

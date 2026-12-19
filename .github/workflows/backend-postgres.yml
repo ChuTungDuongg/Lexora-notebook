@@ -40,8 +40,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements-web.txt pytest httpx ruff
-      - run: python -m lexora_web.postgres migrate
-      - run: python -m ruff check lexora_web
+      - run: python -m backend.postgres migrate
+      - run: python -m ruff check backend
       - name: Test Web repositories, endpoints and workers
         run: |
           python -m pytest -q tests/test_web_auth_rbac.py tests/test_releases_{u02,unit}.py \
@@ -49,4 +49,4 @@ jobs:
             tests/test_day05_{ledger_unit,acceptance_qa}.py \
             tests/test_day06_{admin_ops,recovery,review,translation,translation_acceptance}.py \
             tests/test_day07_{infra,postgres,reader,http,sentences}.py \
-            tests/test_day08_{retrieval,eval}.py
+            tests/test_day08_{retrieval,eval,vision}.py

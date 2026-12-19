@@ -9,9 +9,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from lexora_web.retrieval import queries
-from lexora_web.retrieval.schemas import Search
-from lexora_web.security import SESSION_COOKIE_NAME, AuthenticatedContext
+from backend.migrations import REVISIONS
+from backend.retrieval import queries
+from backend.retrieval.schemas import Search
+from backend.security import SESSION_COOKIE_NAME, AuthenticatedContext
 from scripts.day08_corpus import corpus
 from scripts.day08_labels import ROOT, Record, bind, digest, load, metrics, require
 
@@ -63,7 +64,7 @@ def main() -> None:
         manifest=digest(ROOT / "manifest.json"),
         scope=["L", "M"],
         top_k=10,
-        revision="003",
+        revision=REVISIONS[-1][:3],
         context="general",
         branches={},
         translation_coverage="0/2",

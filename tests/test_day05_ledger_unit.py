@@ -9,13 +9,13 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
-from lexora_web.ai.adapter import TokenLedgerAllowanceAdapter
-from lexora_web.ai.policy import build_quota_summary_vi, next_billing_period_reset_ts, plan_spec
-from lexora_web.ai.repository import LedgerError, TokenLedgerRepository
-from lexora_web.ai.schemas import (AiOperationResponse, CreateAiOperationRequest, LedgerReconcileResponse,
+from backend.ai.adapter import TokenLedgerAllowanceAdapter
+from backend.ai.policy import build_quota_summary_vi, next_billing_period_reset_ts, plan_spec
+from backend.ai.repository import LedgerError, TokenLedgerRepository
+from backend.ai.schemas import (AiOperationResponse, CreateAiOperationRequest, LedgerReconcileResponse,
                                    QuotaSummaryResponse, UsageHistoryResponse)
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
 
 NOW = int(datetime(2026, 12, 19, tzinfo=timezone.utc).timestamp())
 NEXT = int(datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp())
@@ -53,7 +53,7 @@ def invariant(repo, user, period=PERIOD):
 
 @pytest.mark.parametrize('upgrade', [False, True])
 def test_migration_preserves_day04(tmp_path, upgrade):
-    from lexora_web.migrations import migrate
+    from backend.migrations import migrate
     path = WebSettings.from_env().database_url
     if upgrade:
         with psycopg.connect(path) as conn:
@@ -396,9 +396,9 @@ def test_settings_env(monkeypatch):
 
 def test_router_auth_csrf_and_gateway_delegation(ledger, monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
-    from lexora_web.app import create_web_app
-    from lexora_web.ai.router import ai_router
-    from lexora_web.security import SESSION_COOKIE_NAME
+    from backend.app import create_web_app
+    from backend.ai.router import ai_router
+    from backend.security import SESSION_COOKIE_NAME
     repo, user = ledger
     monkeypatch.setenv('LEXORA_PRIVATE_STORAGE_DIR', str(tmp_path / 'storage'))
     app = create_web_app(replace(repo.settings, cookie_secure=False), seed_dev_data=True)

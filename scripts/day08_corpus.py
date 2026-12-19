@@ -14,8 +14,8 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from lexora_web.migrations import migrate
-from lexora_web.security import SESSION_COOKIE_NAME
+from backend.migrations import migrate
+from backend.security import SESSION_COOKIE_NAME
 
 PDFS = {"L": Path("sample.pdf"), "M": Path("docs/samples/market-days.pdf")}
 
@@ -49,7 +49,7 @@ def isolated() -> Iterator[None]:
 
 
 def populate(app: Any, client: TestClient) -> dict[str, str]:
-    from lexora_web.ingestion.worker import IngestionWorker
+    from backend.ingestion.worker import IngestionWorker
 
     db = app.state.db
     sid, csrf = uuid.uuid4().hex, uuid.uuid4().hex
@@ -73,7 +73,7 @@ def populate(app: Any, client: TestClient) -> dict[str, str]:
 @contextmanager
 def corpus() -> Iterator[tuple[Any, TestClient, dict[str, str]]]:
     with isolated():
-        from lexora_web.app import create_web_app
+        from backend.app import create_web_app
 
         app = create_web_app(seed_dev_data=True)
         with TestClient(app) as client:

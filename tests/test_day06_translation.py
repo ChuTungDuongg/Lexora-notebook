@@ -6,9 +6,9 @@ from dataclasses import replace
 import test_day04_ingestion_backend as ingestion_fixtures
 from test_day04_ingestion_backend import login, pdf_bytes
 
-from lexora_web.ingestion.worker import IngestionWorker
-from lexora_web.translation.provider import LunaBatchProvider
-from lexora_web.translation.worker import TranslationWorker
+from backend.ingestion.worker import IngestionWorker
+from backend.translation.provider import LunaBatchProvider
+from backend.translation.worker import TranslationWorker
 
 app = ingestion_fixtures.app
 client = ingestion_fixtures.client
@@ -115,7 +115,7 @@ def test_pause_resume_cancel_and_no_external_dispatch(app, client):
 
 
 def test_unknown_requires_trusted_reconciliation_no_repeat(app, client):
-    from lexora_web.ai.provider import MockScenario
+    from backend.ai.provider import MockScenario
 
     h = login(client)
     vid = upload(client, h).json()["version_id"]

@@ -29,8 +29,8 @@ models/shared_vocabulary.json
 models/sentencepiece.bpe.model
 
 # Lexora Web (Next.js)
-apps/web/node_modules/
-apps/web/.next/
-apps/web/out/
-apps/web/next-env.d.ts
-apps/web/*.tsbuildinfo
+frontend/web/node_modules/
+frontend/web/.next/
+frontend/web/out/
+frontend/web/next-env.d.ts
+frontend/web/*.tsbuildinfo

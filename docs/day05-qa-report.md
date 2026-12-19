@@ -25,7 +25,7 @@ code were unchanged. The command above is the authoritative final run.
 
 Priority: P1 acceptance/API contract blocker. Five failing parameter cases.
 
-`lexora_web/ai/router.py` registers POST `/api/ai/operations`, GET detail and POST
+`backend/ai/router.py` registers POST `/api/ai/operations`, GET detail and POST
 cancel, but no GET collection route. Real HTTP requests return **405** for every
 identity, bypassing the required list behavior and its authentication/role contract.
 
@@ -60,9 +60,9 @@ Priority: P1 idempotency/financial contract defect. One failing parameter case.
 Independent assertion observed `(status, provider_calls, ledger_unchanged) =
 (200, 2, False)` rather than `(409, 1, True)`.
 
-Root cause visible in `lexora_web/ai/repository.py::reserve_operation`: lookup
+Root cause visible in `backend/ai/repository.py::reserve_operation`: lookup
 includes `owner_id`, `operation_type`, and `idempotency_key`. Schema constraint in
-`lexora_web/ai/schema.py` likewise uses `UNIQUE(owner_id,operation_type,idempotency_key)`.
+`backend/ai/schema.py` likewise uses `UNIQUE(owner_id,operation_type,idempotency_key)`.
 Consequently the fingerprint check is never reached for a different operation type.
 The requested changed-payload contract treats that as a conflict. Changed prompt,
 scope, model, and version variants correctly return 409 and preserve ledger/calls.
@@ -123,9 +123,9 @@ Day 02/03/04 suites; their supplied integration results remain separate evidence
 ## Final Retest & Sprint 1 Exit Verification (Post D05-QA-01 / D05-QA-02 Fixes)
 
 ### Defect Resolution Verification
-- **D05-QA-01 Resolved**: Registered `GET /api/ai/operations` in `lexora_web/ai/router.py` with identical owner-only authentication/role guard (`200` owner A/B isolated, `403` Admin/Staff, `401` expired session). All 5 `test_operation_list_route_contract_and_isolation` variants now **PASS**.
+- **D05-QA-01 Resolved**: Registered `GET /api/ai/operations` in `backend/ai/router.py` with identical owner-only authentication/role guard (`200` owner A/B isolated, `403` Admin/Staff, `401` expired session). All 5 `test_operation_list_route_contract_and_isolation` variants now **PASS**.
 - **D05-QA-02 Resolved**: Tightened `ai_operations` uniqueness scope to `UNIQUE(owner_id, idempotency_key)` (additive unique index `uq_ai_ops_owner_key`) and checked `operation_type` in `reserve_operation`. Reusing an `Idempotency-Key` with a different `operation_type` now returns `409 IDEMPOTENCY_CONFLICT` with 1 provider call and unchanged ledger. `test_changed_payload_fields_conflict[operation_type-translate]` now **PASSES**.
-- **UI/UX Bug Caught in Live Demo Resolved**: Moved `.lx-toast` in `apps/web/src/components/workspaces/workspaces.css` from bottom-right to top-center so notifications no longer intercept clicks on the Reader composer send button.
+- **UI/UX Bug Caught in Live Demo Resolved**: Moved `.lx-toast` in `frontend/web/src/components/workspaces/workspaces.css` from bottom-right to top-center so notifications no longer intercept clicks on the Reader composer send button.
 
 ### Authoritative Sprint 1 Verification Matrix
 | Suite | Command / Scope | Result | Notes |
@@ -133,7 +133,7 @@ Day 02/03/04 suites; their supplied integration results remain separate evidence
 | **Day 05 Independent Acceptance + Ledger Unit** | `pytest tests/test_day05_acceptance_qa.py tests/test_day05_ledger_unit.py -v` | **83 passed, 0 failed, 0 skipped** | 42/42 independent QA acceptance + 41/41 ledger unit (zero weakened assertions). |
 | **Full Repository Regression (Non-E2E)** | `pytest tests --ignore=...e2e... -q` (after updating obsolete Day 02 sample-plan assertion in `test_releases_unit.py:271`) | **620 passed, 2 skipped, 0 failed** | Covers Desktop (`songngu/`), U02 Releases, Day 02 Auth/RBAC, Day 03 Library, Day 04 Ingestion/Worker, Day 05 AI Gateway/Token Ledger. 2 skips = Windows non-Admin `os.symlink` privilege. |
 | **Live Two-Window Browser Demo & Visual QA** | `day05_live_two_window_demo.py` on live `:3015`/`:8015` (Light, Dark Warm Charcoal, Mobile 390px) | **PASS (0 page errors, 0 overflow)** | Two windows synced on focus (`0` spurious POSTs, `0` POSTs on reload), exact C11 VI banner verified, PDF canvas readable at `0` tokens. |
-| **Frontend Static Verification** | `apps/web`: `npm run typecheck && npm run lint && npm run build` | **0 errors, 0 warnings, 9/9 routes built** | Verified against default `LEXORA_API_ORIGIN=http://127.0.0.1:8000`. |
+| **Frontend Static Verification** | `frontend/web`: `npm run typecheck && npm run lint && npm run build` | **0 errors, 0 warnings, 9/9 routes built** | Verified against default `LEXORA_API_ORIGIN=http://127.0.0.1:8000`. |
 | **Sprint 1 Live Exit Evidence (C1–C19 + A/B)** | `day05_sprint1_live_evidence.py` | **7/7 groups PASS & RECONCILED** | Exact Operation IDs, mock provider call counts, user charge, Lexora subsidy, balance, PDF count, and `verify_ledger_invariants` logged in `docs/day05-implementation.md`. |
 
 

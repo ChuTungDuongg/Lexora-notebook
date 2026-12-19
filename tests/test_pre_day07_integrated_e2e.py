@@ -65,8 +65,8 @@ def test_upload_only_auto_duplicate_positions_and_ledger(page, tmp_path):
     page.close()
     # Keep context, close the initiating tab, and let durable workers finish.
     ctx=page.context
-    subprocess.run([sys.executable,"-m","lexora_web.ingestion.worker","--once"],check=True,timeout=60,capture_output=True)
-    subprocess.run([sys.executable,"-m","lexora_web.translation.worker","--once"],check=True,timeout=60,capture_output=True)
+    subprocess.run([sys.executable,"-m","backend.ingestion.worker","--once"],check=True,timeout=60,capture_output=True)
+    subprocess.run([sys.executable,"-m","backend.translation.worker","--once"],check=True,timeout=60,capture_output=True)
     deadline=time.monotonic()+60
     while time.monotonic()<deadline:
         translated=ctx.request.get(f'/api/document-versions/{version}/translation').json()
@@ -75,7 +75,7 @@ def test_upload_only_auto_duplicate_positions_and_ledger(page, tmp_path):
     assert translated['job']['status']=='completed',translated
     assert translated['job']['is_simulated']
     assert ctx.request.get('/api/user/usage?limit=200').json()['total'] == before+1
-    from lexora_web.database import LexoraDatabase
+    from backend.database import LexoraDatabase
     with LexoraDatabase(Path(os.environ['LEXORA_DB_PATH'])).connect() as conn:
         ledger_counts={r['entry_type']:r['n'] for r in conn.execute(
             "SELECT entry_type,COUNT(*) n FROM token_ledger_entries WHERE operation_id=? AND bucket='total' GROUP BY entry_type",
@@ -127,8 +127,8 @@ def test_staff_details_and_expired_scope(page):
 
 
 def test_live_stale_missing_monitoring(page):
-    from lexora_web.database import LexoraDatabase
-    from lexora_web.worker_health import WorkerHeartbeat
+    from backend.database import LexoraDatabase
+    from backend.worker_health import WorkerHeartbeat
     db=LexoraDatabase(Path(os.environ['LEXORA_DB_PATH']))
     pids=json.loads((Path(os.environ['LEXORA_DB_PATH']).parent/'processes.json').read_text())
     for kind in ('ingestion','translation'):

@@ -23,7 +23,7 @@ def api():
             sys.executable,
             "-m",
             "uvicorn",
-            "lexora_web.app:app",
+            "backend.app:app",
             "--host",
             "127.0.0.1",
             "--port",
@@ -53,7 +53,7 @@ def test_http_upload_restart_and_open_again(web_database, tmp_path):
     path = tmp_path / "fixture.pdf"
     make_fixture(path)
     files = {"file": (path.name, path.read_bytes(), "application/pdf")}
-    subprocess.run([sys.executable, "-m", "lexora_web.postgres", "seed"], check=True, timeout=30)
+    subprocess.run([sys.executable, "-m", "backend.postgres", "seed"], check=True, timeout=30)
     with api() as client:
         headers = {"X-CSRF-Token": login(client, "minh.nguyen@lexora.local"), "Idempotency-Key": "e2e"}
         form = {"translation_context": "information_retrieval"}
@@ -68,7 +68,7 @@ def test_http_upload_restart_and_open_again(web_database, tmp_path):
         cookies = client.cookies
         for kind in ("ingestion", "translation"):
             subprocess.run(
-                [sys.executable, "-m", f"lexora_web.{kind}.worker", "--once"], check=True, timeout=45
+                [sys.executable, "-m", f"backend.{kind}.worker", "--once"], check=True, timeout=45
             )
         read = client.get(route).json()
         assert read["job"]["status"] == "completed" and read["job"]["is_simulated"]

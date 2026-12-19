@@ -9,9 +9,9 @@ import pytest
 from test_day04_ingestion_backend import login, pdf_bytes
 from test_day06_translation import app, client, ingest, upload, worker  # noqa: F401
 
-from lexora_web.translation.profiles import resolve_context
-from lexora_web.translation.provider import BatchResult, LunaBatchProvider
-from lexora_web.translation.worker import owns_lease
+from backend.translation.profiles import resolve_context
+from backend.translation.provider import BatchResult, LunaBatchProvider
+from backend.translation.worker import owns_lease
 
 
 def test_estimate_and_context_switches(app, client):  # noqa: F811

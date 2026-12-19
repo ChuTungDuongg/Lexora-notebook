@@ -29,8 +29,8 @@ APPROVED = {
     "songngu/translation/medical_quality.py", "sample.pdf", "SongNgu.ico",
     "models/config.json", "models/LICENSE.txt", "models/README.md",
     "models/model.bin", "models/sentencepiece.bpe.model", "models/shared_vocabulary.json",
-    "requirements.txt", "web/index.html", "web/style.css", "web/app.js",
-    "web/icons.svg", "web/mark.svg", "web/LUCIDE-LICENSE.txt",
+    "requirements.txt", "frontend/desktop/index.html", "frontend/desktop/style.css", "frontend/desktop/app.js",
+    "frontend/desktop/icons.svg", "frontend/desktop/mark.svg", "frontend/desktop/LUCIDE-LICENSE.txt",
     "tessdata/eng.traineddata", "tessdata/LICENSE",
 }
 
@@ -51,8 +51,8 @@ def test_manifest_contains_only_approved_runtime_files(source):
         "key.bin", "settings.json", "cache.sqlite",
         "tmp/book.pdf", "output/translated.pdf", "models/data.bin",
         ".venv/Scripts/python.exe", ".runtime/Scripts/python.exe",
-        "logs/server.log", "data/keys.dpapi", "web/key.js", "web/.env",
-        "web/nested/secrets.json", "tessdata/user.pdf", "songngu/desktop.py.bak",
+        "logs/server.log", "data/keys.dpapi", "frontend/desktop/key.js", "frontend/desktop/.env",
+        "frontend/desktop/nested/secrets.json", "tessdata/user.pdf", "songngu/desktop.py.bak",
         "songngu/local_settings.py", "scripts/fetch_model.py", "installer/distribution.py",
     ):
         path = source / name
@@ -65,12 +65,12 @@ def test_manifest_contains_only_approved_runtime_files(source):
 
 
 def test_missing_file_and_directory_are_rejected(source):
-    target = source / "web" / "app.js"
+    target = source / "frontend" / "desktop" / "app.js"
     target.unlink()
-    with pytest.raises(ValueError, match="web/app.js"):
+    with pytest.raises(ValueError, match="frontend/desktop/app.js"):
         runtime_manifest(source)
     target.mkdir()
-    with pytest.raises(ValueError, match="web/app.js"):
+    with pytest.raises(ValueError, match="frontend/desktop/app.js"):
         runtime_manifest(source)
 
 

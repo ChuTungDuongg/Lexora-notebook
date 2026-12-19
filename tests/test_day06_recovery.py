@@ -29,7 +29,7 @@ def test_two_real_worker_processes_resume_same_checkpoint(app, client):
     ingest(app)
     for extra in (["--max-batches", "1"], []):
         result = subprocess.run(
-            [sys.executable, "-m", "lexora_web.translation.worker", "--once", *extra],
+            [sys.executable, "-m", "backend.translation.worker", "--once", *extra],
             env=environment(app),
             capture_output=True,
             text=True,
@@ -55,9 +55,9 @@ def test_crashed_dispatched_process_becomes_unknown_without_resend(app, client):
     ingest(app)
     code = """
 import os
-from lexora_web.database import LexoraDatabase
-from lexora_web.config import WebSettings
-from lexora_web.translation.worker import TranslationWorker
+from backend.database import LexoraDatabase
+from backend.config import WebSettings
+from backend.translation.worker import TranslationWorker
 class CrashAfterJournal:
  def translate(self,*args): os._exit(71)
 s=WebSettings.from_env()

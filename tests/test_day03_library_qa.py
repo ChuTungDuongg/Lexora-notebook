@@ -19,9 +19,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
-from lexora_web.security import SESSION_COOKIE_NAME
+from backend.app import create_web_app
+from backend.config import WebSettings
+from backend.security import SESSION_COOKIE_NAME
 
 A = "minh.nguyen@lexora.local"
 B = "lan.vo@lexora.local"

@@ -6,10 +6,10 @@ import json
 import uuid
 from typing import Any
 
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
-from lexora_web.ingestion.extraction import ENGINE_VERSION, DesktopPdfExtractionAdapter
-from lexora_web.library.storage import LocalPrivateStorage
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
+from backend.ingestion.extraction import ENGINE_VERSION, DesktopPdfExtractionAdapter
+from backend.library.storage import LocalPrivateStorage
 
 PAGE = """SELECT v.owner_id,v.content_hash,v.storage_key,p.id,p.engine_version
 FROM document_versions v JOIN document_pages p ON p.document_version_id=v.id

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from lexora_web.translation.sentences import SPLITTER_VERSION, source_sentences, valid_rect
+from backend.translation.sentences import SPLITTER_VERSION, source_sentences, valid_rect
 from scripts.day08_corpus import PDFS
 
 ROOT = Path("eval/day08")

@@ -11,10 +11,10 @@
 | **Day 02 Playwright E2E Regression** | `pytest tests/test_web_e2e_day02.py -v` (`:3014`) | **19 passed, 0 failed** | Zero regression on Landing, Auth, RBAC, Admin, Staff, mobile 320–1440, Vietnamese. |
 | **Day 03 Playwright E2E Regression** | `pytest tests/test_day03_e2e.py -v` (`:3014`) | **10 passed, 1 fixture-gated** | All 10 standard journeys (dual isolation, 7 viewports, logout/back, session revocation) passed; 11th requires disposable `LEXORA_DAY03_E2E_GRANT_ID`. |
 | **Full Repository Regression (Non-E2E)** | `pytest tests --ignore=...e2e... -q` | **537 passed, 2 skipped, 0 failed** | Covers Desktop (`songngu/`), Releases, Day 02 Auth/RBAC, Day 03 Library, Day 04 Ingestion/Worker/Recovery. |
-| **Frontend Static Verification** | `apps/web`: `npm run typecheck && npm run lint && npm run build` | **0 errors, 0 warnings, 9/9 routes built** | Verified against default `LEXORA_API_ORIGIN=http://127.0.0.1:8000`. |
+| **Frontend Static Verification** | `frontend/web`: `npm run typecheck && npm run lint && npm run build` | **0 errors, 0 warnings, 9/9 routes built** | Verified against default `LEXORA_API_ORIGIN=http://127.0.0.1:8000`. |
 
 ## 3. Five Mandatory Live Demonstrations (Verified Against Live API + Standalone Worker Subprocess)
-Executed against isolated FastAPI (`127.0.0.1:8014`), Next.js (`127.0.0.1:3014`), and real standalone worker CLI (`python -m lexora_web.ingestion.worker`) with zero mocks:
+Executed against isolated FastAPI (`127.0.0.1:8014`), Next.js (`127.0.0.1:3014`), and real standalone worker CLI (`python -m backend.ingestion.worker`) with zero mocks:
 
 | Demo | Scenario | Concrete Runtime Evidence | Result |
 | --- | --- | --- | --- |

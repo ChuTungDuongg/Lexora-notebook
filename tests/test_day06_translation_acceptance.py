@@ -17,15 +17,15 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from lexora_web.admin_ops.service import AdminOpsService
-from lexora_web.ai.repository import TokenLedgerRepository
-from lexora_web.ai.service import AiGatewayService
-from lexora_web.app import create_web_app
-from lexora_web.config import WebSettings
-from lexora_web.database import LexoraDatabase
-from lexora_web.ingestion.worker import IngestionWorker
-from lexora_web.translation.provider import BatchResult, LunaBatchProvider
-from lexora_web.translation.worker import TranslationWorker
+from backend.admin_ops.service import AdminOpsService
+from backend.ai.repository import TokenLedgerRepository
+from backend.ai.service import AiGatewayService
+from backend.app import create_web_app
+from backend.config import WebSettings
+from backend.database import LexoraDatabase
+from backend.ingestion.worker import IngestionWorker
+from backend.translation.provider import BatchResult, LunaBatchProvider
+from backend.translation.worker import TranslationWorker
 
 
 def make_pdf(marker='A', pages=3):

@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 
-from lexora_web.retrieval.keywords import direct_terms, expand, fuse, tokens
+from backend.retrieval.keywords import direct_terms, expand, fuse, tokens
 from scripts.day08_labels import ROOT, load, metrics, validate
 
 

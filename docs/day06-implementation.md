@@ -30,7 +30,7 @@ Admin sidebar cây có nhóm mở/thu, lưu trạng thái theo user, deep link `
 
 ## Provider và điều kiện dịch thật
 
-`lexora_web/translation/provider.py` tái sử dụng parser ID nghiêm ngặt của `songngu.translation.openai_luna`; engine PDF dùng adapter Desktop hiện có. Prompt `lexora-general-v1` tổng quát; lĩnh vực chưa hỗ trợ dùng tổng quát. Không áp y khoa cho mọi tệp, không lấy khóa Desktop, không retry lồng nhau, không tự đổi model.
+`backend/translation/provider.py` tái sử dụng parser ID nghiêm ngặt của `songngu.translation.openai_luna`; engine PDF dùng adapter Desktop hiện có. Prompt `lexora-general-v1` tổng quát; lĩnh vực chưa hỗ trợ dùng tổng quát. Không áp y khoa cho mọi tệp, không lấy khóa Desktop, không retry lồng nhau, không tự đổi model.
 
 Mặc định `LEXORA_AI_PROVIDER_MODE=mock`, nhãn mô phỏng rõ ở kết quả/FinOps. Adapter Luna dùng Responses API, `store=false`, ID batch ổn định, usage input/output/total thật; HTTP/timeout mơ hồ thành UNKNOWN. Chưa có credential/model access/ngân sách được cấp phép nên **chưa kiểm chứng Luna thật**. Transport fixture không được tính là bản dịch thật.
 
@@ -58,13 +58,13 @@ $env:LEXORA_DB_PATH = "$PWD\tmp\day06-local\lexora.db"
 $env:LEXORA_PRIVATE_STORAGE_DIR = "$PWD\tmp\day06-local\private"
 $env:LEXORA_AI_PROVIDER_MODE = 'mock'
 # Terminal API
-.\.runtime\Scripts\python.exe -m uvicorn lexora_web.app:app --host 127.0.0.1 --port 8000
+.\.runtime\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 # Terminal extraction
-.\.runtime\Scripts\python.exe -m lexora_web.ingestion.worker --poll-interval 0.5
+.\.runtime\Scripts\python.exe -m backend.ingestion.worker --poll-interval 0.5
 # Terminal translation
-.\.runtime\Scripts\python.exe -m lexora_web.translation.worker --poll-interval 0.5
+.\.runtime\Scripts\python.exe -m backend.translation.worker --poll-interval 0.5
 # Terminal frontend
-Set-Location apps\web
+Set-Location frontend\web
 npm.cmd run dev
 ```
 
@@ -72,7 +72,7 @@ npm.cmd run dev
 
 ## U03 và CI
 
-Desktop thật (`songngu/server.py`, `web/`) có Giới thiệu/cập nhật; version từ `songngu/build_metadata.py`, đối chiếu installer 1.2.0, kênh stable, OS/arch thực tế. Chỉ gọi `/v1/releases/latest` khi bấm Kiểm tra. Notes là text, không HTML; cùng bản/thấp hơn/sai kênh/offline không mời cài. Client kiểm lại HTTPS exact host allowlist trước mở link. Không tải/chạy installer, không chặn startup. Đã test source runtime Windows; **chưa test gói U05**.
+Desktop thật (`songngu/server.py`, `frontend/desktop/`) có Giới thiệu/cập nhật; version từ `songngu/build_metadata.py`, đối chiếu installer 1.2.0, kênh stable, OS/arch thực tế. Chỉ gọi `/v1/releases/latest` khi bấm Kiểm tra. Notes là text, không HTML; cùng bản/thấp hơn/sai kênh/offline không mời cài. Client kiểm lại HTTPS exact host allowlist trước mở link. Không tải/chạy installer, không chặn startup. Đã test source runtime Windows; **chưa test gói U05**.
 
 Run CI mới nhất kiểm tra là #50496544190: Windows thành công, frontend checkout lỗi trước lint/build vì SHA-256 64 ký tự. Đã thêm `GIT_DEFAULT_HASH=sha256`, checkout ref và kiểm revision cho Ubuntu frontend như job Windows. Chưa rerun GitHub vì không push.
 
