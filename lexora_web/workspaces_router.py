@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+import re
+import time
 from dataclasses import asdict
 from typing import Annotated, Any
 
@@ -233,9 +235,90 @@ def revoke_grant(
     return after
 
 
+def _list_model_mappings(db: Any) -> list[dict[str, Any]]:
+    overrides: dict[str, dict[str, Any]] = {}
+    with db.connect() as conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS admin_model_mappings (
+                name TEXT PRIMARY KEY,
+                model TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT 'OpenAI',
+                updated_at INTEGER NOT NULL,
+                updated_by TEXT
+            )"""
+        )
+        for row in conn.execute(
+            "SELECT name, model, provider, updated_at, updated_by FROM admin_model_mappings"
+        ).fetchall():
+            overrides[row["name"]] = dict(row)
+    result: list[dict[str, Any]] = []
+    min_plans = {"Lexora AI": "Free", "Lexora AI Pro": "Pro", "Lexora AI Ultra": "Ultra"}
+    for base in MODELS:
+        ov = overrides.get(base["name"])
+        result.append(
+            {
+                "name": base["name"],
+                "model": ov["model"] if ov else base["model"],
+                "provider": ov["provider"] if ov else "OpenAI",
+                "minimum_plan": min_plans.get(base["name"], "Free"),
+                "updated_at": ov["updated_at"] if ov else None,
+            }
+        )
+    return result
+
+
 @workspaces_router.get("/admin/models")
-def models(_ctx: AdminDep) -> dict[str, Any]:
-    return {"models": MODELS}
+def models(_ctx: AdminDep, db: DbDep) -> dict[str, Any]:
+    return {"models": _list_model_mappings(db)}
+
+
+@workspaces_router.post(
+    "/admin/models/mapping",
+    dependencies=[Depends(verify_csrf)],
+)
+def update_model_mapping(
+    payload: dict[str, Any],
+    ctx: AdminDep,
+    db: DbDep,
+) -> dict[str, Any]:
+    name = str(payload.get("name") or "").strip()
+    model = str(payload.get("model") or "").strip()
+    provider = str(payload.get("provider") or "OpenAI").strip() or "OpenAI"
+    allowed_names = {m["name"] for m in MODELS}
+    if name not in allowed_names:
+        raise HTTPException(
+            400,
+            detail={"code": "invalid_model_slot", "message": "Tên mô hình Lexora không hợp lệ."},
+        )
+    if not re.fullmatch(r"[A-Za-z0-9._:/-]{2,80}", model):
+        raise HTTPException(
+            400,
+            detail={"code": "invalid_model_id", "message": "Mã mô hình provider không hợp lệ (2–80 ký tự chữ/số/.-_:)."},
+        )
+    before = next((m for m in _list_model_mappings(db) if m["name"] == name), None)
+    now = int(time.time())
+    with db.connect() as conn:
+        conn.execute(
+            """INSERT INTO admin_model_mappings (name, model, provider, updated_at, updated_by)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(name) DO UPDATE SET
+                 model = excluded.model,
+                 provider = excluded.provider,
+                 updated_at = excluded.updated_at,
+                 updated_by = excluded.updated_by""",
+            (name, model, provider[:40], now, ctx.user.id),
+        )
+        conn.commit()
+    after_list = _list_model_mappings(db)
+    after = next((m for m in after_list if m["name"] == name), None)
+    audit(
+        db,
+        ctx,
+        "admin.models.mapping",
+        name,
+        metadata={"before": before, "after": after},
+    )
+    return {"models": after_list, "updated": after}
 
 
 @workspaces_router.get("/admin/releases")
