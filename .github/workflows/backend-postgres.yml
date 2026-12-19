@@ -1,0 +1,51 @@
+name: Web backend PostgreSQL
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: lexora_test
+          POSTGRES_USER: lexora_test
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lexora_test -d lexora_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      LEXORA_ENV: test
+      LEXORA_DATABASE_URL: postgresql://lexora_test:ci-only@127.0.0.1:5432/lexora_test
+      LEXORA_AI_PROVIDER_MODE: mock
+      LEXORA_AI_ONLINE_BUDGET_TOKENS: "0"
+      EXPECTED_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Configure Git object format
+        run: |
+          if [[ "$EXPECTED_REVISION" =~ ^[a-f0-9]{64}$ ]]; then
+            echo 'GIT_DEFAULT_HASH=sha256' >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}
+      - run: test "$(git rev-parse HEAD)" = "$EXPECTED_REVISION"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-web.txt pytest httpx ruff
+      - run: python -m lexora_web.postgres migrate
+      - run: python -m ruff check lexora_web
+      - name: Test Web repositories, endpoints and workers
+        run: |
+          python -m pytest -q tests/test_web_auth_rbac.py tests/test_releases_{u02,unit}.py \
+            tests/test_day03_library_*.py tests/test_day04_ingestion_*.py \
+            tests/test_day05_{ledger_unit,acceptance_qa}.py \
+            tests/test_day06_{admin_ops,recovery,review,translation,translation_acceptance}.py \
+            tests/test_day07_{infra,postgres,reader,http,sentences}.py
