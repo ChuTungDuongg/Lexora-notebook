@@ -66,6 +66,13 @@ class WebSettings:
     ai_luna_model_id: str = ''
     ai_luna_model_verified: bool = False
     ai_online_budget_tokens: int = 0
+    chat_enabled: bool = False
+    chat_online_budget_tokens: int = 0
+    chat_memory_limit: int = 20000
+    chat_sandbox: bool = False
+    chat_multi_agent: bool = False
+    chat_image_verified: bool = False
+    chat_research: str = 'off'
     vision_enabled: bool = False
     vision_patch_multiplier: float = 0
     vision_image_fraction: float = 0.65
@@ -75,6 +82,8 @@ class WebSettings:
         """Fail closed when unsafe configurations are requested in production."""
         if not self.database_url:
             raise RuntimeError('LEXORA_DATABASE_URL is required for PostgreSQL.')
+        if self.chat_memory_limit<1 or self.chat_online_budget_tokens<0 or self.chat_research not in ('off','fixture','crossref'):
+            raise RuntimeError('Invalid chat limits or research mode.')
         if self.ai_provider_mode not in {'mock', 'luna'} or self.ai_online_budget_tokens < 0:
             raise RuntimeError('Invalid server AI provider mode or authorized budget.')
         if self.free_subsidy_budget_cap < 0 or min(
@@ -165,6 +174,13 @@ class WebSettings:
             ai_provider_mode=os.environ.get('LEXORA_AI_PROVIDER_MODE', 'mock'),
             ai_luna_model_id=os.environ.get('LEXORA_AI_LUNA_MODEL_ID', '').strip(),
             ai_luna_model_verified=_parse_bool(os.environ.get('LEXORA_AI_LUNA_MODEL_VERIFIED'), False),
+            chat_online_budget_tokens=int(os.environ.get('LEXORA_CHAT_ONLINE_BUDGET_TOKENS','0')),
+            chat_enabled=_parse_bool(os.environ.get('LEXORA_CHAT_ENABLED'), False),
+            chat_memory_limit=int(os.environ.get('LEXORA_CHAT_MEMORY_LIMIT','20000')),
+            chat_research=os.environ.get('LEXORA_CHAT_RESEARCH','off'),
+            chat_sandbox=_parse_bool(os.environ.get('LEXORA_CHAT_SANDBOX'), False),
+            chat_multi_agent=_parse_bool(os.environ.get('LEXORA_CHAT_MULTI_AGENT'), False),
+            chat_image_verified=_parse_bool(os.environ.get('LEXORA_CHAT_IMAGE_VERIFIED'), False),
             vision_enabled=_parse_bool(os.environ.get('LEXORA_VISION_ENABLED'), False),
             vision_patch_multiplier=float(os.environ.get('LEXORA_VISION_VERIFIED_PATCH_MULTIPLIER','0')),
             vision_image_fraction=float(os.environ.get('LEXORA_VISION_IMAGE_FRACTION','0.65')),

@@ -87,14 +87,14 @@ class AiOperationResponse(StrictModel):
     id: str
     owner_id: str
     idempotency_key: str
-    operation_type: Literal['qa', 'translate', 'vision_ocr', 'table_extraction', 'figure_understanding']
+    operation_type: Literal['qa', 'translate', 'vision_ocr', 'table_extraction', 'figure_understanding', 'chat']
     request_fingerprint: str
     billing_period: str
     plan_code: str
     model_id: str
     sub_bucket: Literal['pro', 'ultra'] | None
-    document_id: str
-    document_version_id: str
+    document_id: str | None
+    document_version_id: str | None
     scope: str
     client_source: str
     status: Literal['held', 'dispatched', 'unknown', 'settled', 'released']

@@ -78,6 +78,8 @@ def owned_operation(request: Request, ctx: Any, db: Any, settings: Any, operatio
         db.log_audit(actor_user_id=ctx.user.id, actor_role=ctx.user.role, action='ai.authorize',
                      resource=request.url.path, decision='deny', reason='OPERATION_NOT_FOUND')
         raise HTTPException(404, detail={'code': 'OPERATION_NOT_FOUND', 'message': 'Không tìm thấy thao tác AI.'})
+    if op['operation_type'] == 'chat':
+        return op
     # Reuse library policy to enforce document permission revocation.
     request.app.state.library.policy.authorize(
         request, ctx, 'document_version', op['document_version_id'], owner_only=op['operation_type'] == 'translate')

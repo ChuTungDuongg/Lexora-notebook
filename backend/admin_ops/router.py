@@ -86,3 +86,31 @@ def configure_key(ctx: AdminDep, db: DbDep, settings: SettingsDep, body: Configu
         raise
     audit(db, ctx, 'admin.provider_key.configure', 'luna', metadata={'alias': body.alias, 'enabled': body.enabled})
     return {'updated_at': int(time.time()), **result}
+
+
+@admin_ops_router.get('/chat/metrics')
+def chat_metrics(_ctx: AdminDep, db: DbDep, from_ts: TimeFilter = None,
+                 to_ts: TimeFilter = None) -> dict[str, Any]:
+    """One row per provider/graph version. Never expose conversations or source text."""
+    period = window(from_ts, to_ts)
+    with db.connect() as conn:
+        stats = conn.execute("""
+            SELECT r.simulated, r.model, r.graph_version, m.prompt_version,
+                   count(*) AS runs, count(m.elapsed_ms) AS measured,
+                   count(r.elapsed_ms) FILTER (WHERE r.options->>'mode'='analysis') AS analysis_jobs,
+                   percentile_cont(0.95) WITHIN GROUP (ORDER BY r.elapsed_ms)
+                     FILTER (WHERE r.options->>'mode'='analysis') AS analysis_p95_ms,
+                   count(*) FILTER (WHERE r.state='failed') AS failed,
+                   count(*) FILTER (WHERE r.state='cancelled') AS cancelled,
+                   count(*) FILTER (WHERE r.state='insufficient_evidence') AS insufficient,
+                   count(*) FILTER (WHERE r.reason='SOURCE_CHANGED') AS blocked_sources,
+                   count(*) FILTER (WHERE o.status='unknown') AS unknown_billing,
+                   count(*) FILTER (WHERE (r.coverage->>'truncated')::boolean) AS truncated,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY m.elapsed_ms) AS provider_p50_ms,
+                   percentile_cont(0.95) WITHIN GROUP (ORDER BY m.elapsed_ms) AS provider_p95_ms
+              FROM chat_runs r LEFT JOIN ai_operations o ON o.id=r.operation_id
+              LEFT JOIN chat_meter m ON m.operation_id=r.operation_id
+             WHERE r.created_at BETWEEN %s AND %s
+             GROUP BY r.simulated, r.model, r.graph_version, m.prompt_version
+             ORDER BY 1,2,3,4""", (period['from'], period['to'])).fetchall()
+    return {'window': period, 'cohort': 'retained_chat_runs', 'items': [dict(row) for row in stats]}

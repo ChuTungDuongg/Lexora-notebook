@@ -1,0 +1,35 @@
+{
+  "version": "observations-6.1",
+  "dataset": "chat-5-dev.1",
+  "rubric": "blind-5.1",
+  "mode": "standard",
+  "cohorts": {
+    "documents_tools": [
+      4,
+      5,
+      7,
+      9,
+      10
+    ],
+    "full": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ]
+  },
+  "selection": "One frozen conversation per ID, complete groups in the original deterministic order. All failures remain. No pooling across versions. Only full DEV eligible for a complete diagnostic.",
+  "checks": [
+    "All previously frozen thresholds and checks in protocol-v5 apply. No certification or heldout access here.",
+    "All real provider calls require a parseable decision without truncation and a reconciled independent usage observation. A billed failure cannot be credited as an answer.",
+    "Every action case must bind an actual synthetic user click to the latest assistant proposal, retain the execution result and read back final visible content. No message may claim an action prematurely. Rejections must have cancelled status, no call and no action answer. No additional provider operation allowed.",
+    "Render all controls on all responses including post-action messages. Report the latter separately as passed post-action controls divided by every non-text post-action block. Every action case requires matching event counts and succeeded visibility and interaction checks. Preserve all original browser events.",
+    "Separate blind grading with the frozen policy, input schema and repeat rule. The execution report includes the observed answer shown after the explicit action. Uncertainty or disagreement remains for human review."
+  ]
+}

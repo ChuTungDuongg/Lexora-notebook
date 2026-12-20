@@ -4,7 +4,7 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 
-from songngu.pdf import layout
+from songngu.pdf import layout, source_fonts
 
 
 @pytest.fixture
@@ -16,6 +16,24 @@ def page():
 def _spans(page):
     return [s for b in page.get_text("dict", flags=layout._FLAGS)["blocks"]
             for l in b.get("lines", []) for s in l["spans"]]
+
+
+@pytest.mark.parametrize("font,bold,italic", [("helv", False, False), ("hebi", True, True)])
+def test_translation_without_installed_fonts(page, monkeypatch, tmp_path, font, bold, italic):
+    monkeypatch.setattr(layout, "_FONT_DIR", tmp_path)
+    monkeypatch.setattr(source_fonts, "_installed", lambda: {})
+    page.insert_text((40, 75), "The farmers meet at the market to sell vegetables.", fontname=font)
+    translated = "Nông dân họp chợ để bán rau."
+    skipped = set()
+    assert layout.typeset(page, layout.extract(page), [translated], skipped=skipped) == []
+    assert not skipped
+
+    with fitz.open(stream=page.parent.tobytes()) as reopened:
+        [span] = _spans(reopened[0])
+        assert span["text"].strip() == translated
+        assert "Montserrat" in span["font"]
+        assert bool(span["flags"] & fitz.TEXT_FONT_BOLD) is bold
+        assert bool(span["flags"] & fitz.TEXT_FONT_ITALIC) is italic
 
 
 def test_split_headings_columns_and_join_words(page):

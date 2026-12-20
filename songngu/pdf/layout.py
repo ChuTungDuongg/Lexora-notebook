@@ -358,6 +358,7 @@ def _select(style, text, original=None):
     bold = bool(flags & fitz.TEXT_FONT_BOLD or re.search("bold|black|demi|heavy", name))
     italic = bool(flags & fitz.TEXT_FONT_ITALIC or re.search("italic|oblique", name))
     idx = int(bold) + 2 * int(italic)
+    weight = ("Regular", "Bold", "Italic", "BoldItalic")[idx]
     if original is not None:
         match = original.match(style, text)
         if not match:
@@ -367,10 +368,8 @@ def _select(style, text, original=None):
         if match:
             return match
     if name.startswith(("gotham", "montserrat")):
-        weight = ("Regular", "Bold", "Italic", "BoldItalic")[idx]
-        if "black" in name and not italic:
-            weight = "Black"
-        path = ROOT / "fonts" / f"Montserrat{weight}.ttf"
+        mapped_weight = "Black" if "black" in name and not italic else weight
+        path = ROOT / "fonts" / f"Montserrat{mapped_weight}.ttf"
         if path.is_file():
             return path, _face(path)
     if not italic and ("condensed" in name or name.endswith("cond") or "narrow" in name):
@@ -388,6 +387,12 @@ def _select(style, text, original=None):
         path = _FONT_DIR / (filename if "." in filename else filename + ".ttf")
         if not path.is_file():
             continue
+        face = _face(path)
+        if all(face.has_glyph(ord(c)) for c in chars):
+            return path, face
+    # The web renderer also runs on hosts without the Windows font families.
+    path = ROOT / "fonts" / f"Montserrat{weight}.ttf"
+    if path.is_file():
         face = _face(path)
         if all(face.has_glyph(ord(c)) for c in chars):
             return path, face

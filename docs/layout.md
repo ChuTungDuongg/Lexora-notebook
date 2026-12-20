@@ -6,7 +6,7 @@
 
 ## Kiểu chữ và khoảng trống
 
-App ưu tiên phông TrueType hoặc OpenType nhúng trong tài liệu nếu đủ ký tự và cho phép nhúng lại. Tiếp theo, app tìm phông trùng tên và kiểu trên máy. Khi thiếu chữ Việt, app dùng [Montserrat](https://github.com/JulietaUla/Montserrat) cho Gotham và [Roboto Condensed](https://github.com/google/fonts/tree/main/ofl/robotocondensed) cho một số phông hẹp. Hai họ phông đi kèm có giấy phép SIL OFL trong thư mục fonts. Phông thay thế có thể khác nét và độ rộng so với bản gốc.
+App ưu tiên phông TrueType hoặc OpenType nhúng trong tài liệu nếu đủ ký tự và cho phép nhúng lại. Tiếp theo, app tìm phông trùng tên và kiểu trên máy. Khi thiếu chữ Việt, app dùng [Montserrat](https://github.com/JulietaUla/Montserrat) cho Gotham và [Roboto Condensed](https://github.com/google/fonts/tree/main/ofl/robotocondensed) cho một số phông hẹp. Khi máy chủ không có phông hệ thống phù hợp, bộ dàn trang thử Montserrat đi kèm theo độ đậm và độ nghiêng, rồi kiểm tra đủ ký tự trước khi dùng. Hai họ phông đi kèm có giấy phép SIL OFL trong thư mục fonts. Phông thay thế có thể khác nét và độ rộng so với bản gốc.
 
 Mỗi từ có thể dùng nhiều phông. Ký tự đặc biệt được đo và vẽ bằng phông có ký tự đó, giữ nguyên khoảng trắng khi sao chép. Với danh sách có dấu riêng, app giữ hình gốc, gom câu dẫn in đậm với phần giải thích và dàn lại cả mục. Các đoạn đã dịch ở phiên bản trước được ghép theo tọa độ lúc hiển thị, giữ chỉ số hiệu đính. Lỗi không thể ghi chữ có cảnh báo riêng. Với dấu so sánh có gạch vẽ rời, app chỉ khôi phục dấu nếu vị trí, độ rộng, màu và số đi kèm đủ rõ để đối chiếu.
 
