@@ -285,6 +285,29 @@ def test_ambiguous_groups_require_verifiable_citations_even_when_attribute_missi
     assert "Not selected" not in str(blocks) and blocks[-1]["citation_ids"] == []
 
 
+def test_insufficient_evidence_can_still_ask_about_an_unresolved_referent():
+    raw = dict(
+        route="insufficient",
+        text="The records were stored for seven years.",
+        citations=[],
+        clarification="scope",
+        scope_focus="they",
+        unanswered="stored for how long",
+        language="en",
+    )
+    question = "Were they stored for how long? Use only the excerpt."
+    state, blocks = verify(json.dumps(raw), {}, True, None, question=question)
+    assert state == "insufficient_evidence"
+    assert "stored for how long" in blocks[0]["text"]
+    assert "“they”" in blocks[1]["text"]
+    assert all(not block["citation_ids"] for block in blocks)
+    assert "seven years" not in str(blocks)
+
+    raw["scope_focus"] = "the archived contracts"
+    _, blocks = verify(json.dumps(raw), {}, True, None, question=question)
+    assert blocks[1]["text"] == "Which part or group should I check?"
+
+
 def test_limit_inference_uses_both_operands_and_no_invented_outcome():
     hits = {"a": dict(excerpt="Early: 40 ms"), "b": dict(excerpt="Late: 12 ms")}
     raw = dict(

@@ -1,0 +1,44 @@
+{
+  "version": "observations-6.3",
+  "dataset": "chat-6-dev.1",
+  "rubric": "blind-6.2",
+  "mode": "standard",
+  "cohorts": {
+    "documents_tools": [
+      4,
+      5,
+      7,
+      9,
+      10
+    ],
+    "full": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "gate_regression": []
+  },
+  "selection": "One frozen conversation per ID, complete groups in the original deterministic order. All failures remain. No pooling across versions. Only full DEV eligible for a complete diagnostic.",
+  "checks": [
+    "All frozen thresholds apply as specified in protocol-v6. This is a DEV-only diagnostic. Heldout access remains embargoed.",
+    "All real provider calls require a parseable decision without truncation and a reconciled independent usage observation. A billed failure cannot be credited as an answer.",
+    "Every action case must bind an actual synthetic user click to the latest assistant proposal, retain the execution result and read back final visible content. No message may claim an action prematurely. Rejections must have cancelled status, no call and no action answer. No additional provider operation allowed.",
+    "Render all controls on all responses including post-action messages. Report the latter separately as passed post-action controls divided by every non-text post-action block. Every action case requires matching event counts and succeeded visibility and interaction checks. Preserve all original browser events.",
+    "Separate blind grading with the frozen policy, input schema and repeat rule. The execution report includes the observed answer shown after the explicit action. Uncertainty or disagreement remains for human review.",
+    "For blind-6.2 supply the independently verified image color histogram and distinguish an estimate from an observed tool result. Keep original input, oracle and thresholds. The five-case targeted cohort is diagnostic only and cannot qualify a release."
+  ],
+  "gate_regression": [
+    "353d52b4df004a87ae70e77d22cc5092",
+    "2de4ef80fd8b40e7aeaa0c113f342aff",
+    "d5423acb94314bd697fa0499464e4fe8",
+    "3d3f9bd819b5462e92acca3ba018cef4",
+    "0743297eaf6b4390b6bd2769b3931477"
+  ]
+}

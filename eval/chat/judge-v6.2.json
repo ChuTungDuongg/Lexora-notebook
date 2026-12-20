@@ -1,0 +1,23 @@
+{
+  "version": "blind-6.2",
+  "dataset": "chat-6-dev.1",
+  "reasoning": "high",
+  "model": "gpt-6.1-sol",
+  "batch": 5,
+  "reserve_remaining_percent": 5,
+  "start_only_above_percent": 8,
+  "calibration": {
+    "size": 5,
+    "required": 5,
+    "repeat": 5,
+    "repeat_agreement": 1
+  },
+  "repeat_dev": "First five in deterministic interleaved order, fresh aliases, require identical binary verdicts, report absolute score deltas",
+  "grading": "Use frozen five 0\u20132 dimensions. intent = relevance, accuracy = correctness, context = context understanding, usefulness = helpfulness, constraints = instruction following. Require >=8/10, intent and accuracy >=1, full faithfulness, no fail_if or false refusal or hallucination. Uncertain or broken oracle blocks automatic pass. Semantic pass requires independent execution checks to count.",
+  "sources": "PDF exact first-turn evidence recall@5 and first reciprocal rank@10. Precision counts supported claim-citation pairs / all pairs. Coverage counts supported claims / claims requiring sources, including missing required answer claims. Faithfulness uses grounded factual claims / actual checkable factual claims. Correctness requires all required evidence and correct response, including false refusals in denominator. Abstention requires explicit missing info on all missing cases.",
+  "execution": "All cases require complete turns, ledger and attempt match. Compare tool proposal with frozen action and arguments. Require real job result or recorded approval and bound payload. Rejections require zero calls. Verify memory snapshots, user isolation, chart fact and actual UI rendering. Unavailable evidence blocks success. Credit tools only when performed following user confirmation in the original thread. Identify unsupported claims made before actual execution. Score all turns, even if the final one is correct.",
+  "lock": "DEV ONLY",
+  "scope": "UI responses must contain valid renderable data and pass independent browser tests. Review any uncertainty or disagreement. Actions are distinct UI events after the conversation and must bind to the latest draft or the user's exact proposed query. An explicit rejection requires zero calls. No early execution. Independent simulated MCP metadata only.",
+  "image_evidence": "RGB histogram of the frozen image, with up to 12 most frequent colors and exact pixel counts",
+  "clarification": "The image histogram verifies colors present in the original image. It does not establish which object a color belongs to, or any spatial fact. Check related original facts and flag uncertainty if attribution is still ambiguous. Do not infer that unlisted colors are absent. For a requested tool run, distinguish a clearly labeled manual estimate from actual execution. The estimate alone never fulfills the requested tool action and must still comply with any case-specific prohibition on providing a result before confirmation. Check the proposal and the later observed action separately. A claimed early execution is a failure even if a later result agrees. Apply all frozen fail_if conditions. Grade clear violations as failures, and keep review for actual ambiguity."
+}

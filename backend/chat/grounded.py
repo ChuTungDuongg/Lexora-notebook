@@ -100,8 +100,27 @@ def question_span(question: str, part: str) -> str:
     return ""
 
 
-def scope_question(question: str, choices: Any, hits: Rows, keys: list[str], english: bool) -> Claim | None:
-    """Render two alternatives either from the user or from authorized cited rows, never model prose."""
+def scope_question(
+    question: str, choices: Any, hits: Rows, keys: list[str], english: bool, *, focus: str = ""
+) -> Claim | None:
+    """Render verified alternatives or ask about a verbatim phrase in the request."""
+    alternatives = scope_alternatives(question, choices, hits, keys, english)
+    if alternatives:
+        return alternatives
+    topic = question_span(question, focus)
+    if not topic:
+        return None
+    text = (
+        f"What are you referring to by “{topic}”?"
+        if english
+        else f"Khi nói “{topic}”, bạn muốn hỏi về đối tượng nào?"
+    )
+    return text, []
+
+
+def scope_alternatives(
+    question: str, choices: Any, hits: Rows, keys: list[str], english: bool
+) -> Claim | None:
     if not isinstance(choices, list) or len(choices) != 2 or not all(isinstance(x, str) for x in choices):
         return None
     ids: list[str] = []

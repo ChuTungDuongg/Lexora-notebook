@@ -1,5 +1,11 @@
 # Lexora · Kiểm tra kỹ thuật backend
 
+## Hồi quy luồng thiếu căn cứ và mô phỏng
+
+81 kiểm thử trong `test_chat_grounded.py`, `test_chat_responses.py` và `test_chat_lesson.py` đạt với PostgreSQL thử nghiệm. Kiểm thử mới xác nhận câu hỏi làm rõ chỉ trích cụm từ xuất hiện trong yêu cầu, giữ trạng thái thiếu căn cứ và không phát dữ kiện do mô hình sinh ngoài nguồn.
+
+Trong vòng hồi quy 5 ca có 5 lần gọi Luna và 18.516 token khớp giữa provider và ledger. Cả 5 ca có đủ phản hồi và phân tích được đầu ra. Ca dùng sandbox có đúng đề xuất, thao tác xác nhận, kết quả thực thi và nội dung tải lại sau thao tác. Chrome hiển thị và tương tác được với biểu đồ sinh sau khi chạy, đạt 1/1 khối quan sát. Điểm chất lượng nội dung nằm trong [báo cáo đánh giá AI](chat-ai-evaluation.md).
+
 ## Quan sát trên DEV v4
 
 300 danh tính tổng hợp, 630 lượt gọi Luna, 974.713 token đầu vào gồm 691.165 token được ghi nhận từ cache, 189.423 token đầu ra. Tổng 1.164.136 token khớp sổ 630 giao dịch, không còn giao dịch chưa rõ chi phí. Thời gian 262,7 giây. Mã ứng viên không thay đổi trong lượt chạy. Lượt này dùng trần 1.500.000 token. Trọng tài dùng quota ChatGPT riêng, không gọi Luna để chấm.

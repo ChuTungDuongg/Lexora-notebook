@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from PIL import Image
+
 from scripts import chat_run_v5 as base
 from scripts.chat_codex_cli import EFFORT, RULES, Pause
 from scripts.chat_codex_cli import MODEL as JUDGE_MODEL
@@ -29,8 +31,10 @@ from scripts.chat_score_v4 import aggregate, summarize
 from scripts.chat_visual_trial import trace, web_hashes
 
 Row = dict[str, Any]
+PROFILES = {"6.1": ("observations-v6.2", "judge-v6"), "6.2": ("observations-v6.3", "judge-v6.2")}
 POLICY = Path("eval/chat/observations-v6.2.json")
-P = read(JUDGE)
+JUDGE_POLICY = JUDGE
+P = read(JUDGE_POLICY)
 
 
 def harness() -> Row:
@@ -39,7 +43,7 @@ def harness() -> Row:
         for p in (
             Path(__file__),
             POLICY,
-            JUDGE,
+            JUDGE_POLICY,
             Path("eval/chat/protocol-v6.json"),
             Path("scripts/chat_dev6.py"),
             Path("scripts/chat_round_v6.py"),
@@ -51,8 +55,13 @@ def harness() -> Row:
 
 def cohort(index: Row, name: str) -> list[str]:
     policy = read(POLICY)
-    groups = policy["cohorts"][name]
     keys = order(index, sorted(index))
+    if name == "gate_regression":
+        chosen = set(policy[name])
+        if len(chosen) != P["batch"] or not chosen <= index.keys():
+            raise ValueError("Invalid locked regression cohort")
+        return [k for k in keys if k in chosen]
+    groups = policy["cohorts"][name]
     subset = [k for k in keys if index[k]["group"] in groups]
     if len(subset) != len(groups) * 30 or len(set(subset)) != len(subset):
         raise ValueError("Incomplete cohort")
@@ -62,7 +71,38 @@ def cohort(index: Row, name: str) -> list[str]:
 def run_batch(dest: Path, label: str, data: dict[str, Row], cal: bool = False) -> dict[str, Row]:
     if P["model"] != JUDGE_MODEL or P["reasoning"] != EFFORT:
         raise Pause("Wrong model")
-    return batch(dest, label, data, policy=P, schema=Ratings, rules=RULES + EXTRA, calibration=cal)
+    return batch(dest, label, data, policy=P, schema=Ratings, rules=judge_rules(), calibration=cal)
+
+
+def judge_rules() -> str:
+    extra = P.get("clarification")
+    return RULES + EXTRA + (" " + extra if extra else "")
+
+
+def judge_packet(key: str, run: Path) -> Row:
+    data = packet(key, run, DIR)
+    if "image_evidence" not in P:
+        return data
+    folder = DIR / key
+    evidence = []
+    for asset in read(folder / "input.json")["assets"]:
+        image_path = folder / asset
+        if image_path.suffix.lower() != ".png":
+            continue
+        if image_path.resolve().parent != folder:
+            raise ValueError("Image is outside the verified DEV case")
+        with Image.open(image_path) as image:
+            if image.format != "PNG" or image.width * image.height > 2_000_000:
+                raise ValueError("Unexpected DEV image format or dimensions")
+            # Composite transparency on white, without resizing or semantic interpretation.
+            rgba = image.convert("RGBA")
+            bg = Image.new("RGBA", rgba.size, "white")
+            pixels = Image.alpha_composite(bg, rgba).convert("RGB")
+            palette = Counter(pixels.getdata()).most_common(12)
+            evidence.append(dict(width=image.width, height=image.height, rgb_pixel_counts=palette))
+    if evidence:
+        data["frozen_image_evidence"] = evidence
+    return data
 
 
 def calibration() -> None:
@@ -95,12 +135,12 @@ def calibration() -> None:
 
 def validated(path: Path, ids: list[str], run: Path) -> dict[str, Row]:
     obj = read(path)
-    inputs = {k: packet(k, run, DIR) for k in ids}
+    inputs = {k: judge_packet(k, run) for k in ids}
     sig = data_digest(
         [
             inputs,
             P,
-            RULES + EXTRA,
+            judge_rules(),
             Ratings.model_json_schema(),
             Path("scripts/chat_codex_cli.py").read_text(encoding="utf8"),
         ]
@@ -139,7 +179,7 @@ def batches(run: Path, keys: list[str], limit: int) -> tuple[Row, Row]:
             if not path.exists():
                 if limit == 0:
                     return primary, repeat
-                run_batch(dest, label, {k: packet(k, run, DIR) for k in ids})
+                run_batch(dest, label, {k: judge_packet(k, run) for k in ids})
                 limit -= 1
             rows = validated(path, ids, run)
             (repeat if label == "repeat" else primary).update(rows)
@@ -403,10 +443,12 @@ def report(name: str, limit: int) -> Row:
 
 
 def main() -> None:
+    global POLICY, JUDGE_POLICY, P
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--judge-revision", choices=PROFILES, default="6.1")
     action = parser.add_subparsers(dest="action", required=True)
     infer = action.add_parser("infer")
-    infer.add_argument("--cohort", choices=list(read(POLICY)["cohorts"]), required=True)
+    infer.add_argument("--cohort", required=True)
     infer.add_argument("--online-tokens", type=int, required=True)
     infer.add_argument("--workers", type=int, default=5)
     infer.add_argument("--web", type=Path, required=True)
@@ -417,9 +459,15 @@ def main() -> None:
     check.add_argument("--dev", required=True)
     check.add_argument("--batches", type=int, default=0)
     args = parser.parse_args()
+    observations, judge = PROFILES[args.judge_revision]
+    POLICY = Path(f"eval/chat/{observations}.json")
+    JUDGE_POLICY = Path(f"eval/chat/{judge}.json")
+    P = read(JUDGE_POLICY)
     if read(POLICY)["dataset"] != P["dataset"] or read(POLICY)["rubric"] != P["version"]:
         raise Pause("Observation policy mismatch")
     if args.action == "infer":
+        if args.cohort not in read(POLICY)["cohorts"]:
+            parser.error(f"Unknown cohort for blind-{args.judge_revision}: {args.cohort}")
         run(args.cohort, args.online_tokens, args.web, args.workers)
     elif args.action == "seal":
         seal(args.dev, args.web)
