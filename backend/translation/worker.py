@@ -589,6 +589,8 @@ def main():
             if time.monotonic() >= next_check:
                 recovery.recover()
                 qa.recover()
+                from backend.chat.service import recover
+                recover(worker.gateway)
                 next_check = time.monotonic() + 30
             result = worker.process_one_job(max_batches=args.max_batches)
             if args.once and (not result or args.max_batches):

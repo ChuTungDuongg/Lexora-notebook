@@ -1,0 +1,20 @@
+{
+  "version": "blind-3.1",
+  "dataset": "chat-3-dev.1",
+  "reasoning": "high",
+  "model": "gpt-6.1-sol",
+  "batch": 5,
+  "reserve_remaining_percent": 5,
+  "start_only_above_percent": 8,
+  "calibration": {
+    "size": 5,
+    "required": 5,
+    "repeat": 5,
+    "repeat_agreement": 1
+  },
+  "repeat_dev": "First five in deterministic interleaved order, fresh aliases, require identical binary verdicts, report absolute score deltas",
+  "grading": "Use frozen five 0–2 dimensions. intent = relevance, accuracy = correctness, context = context understanding, usefulness = helpfulness, constraints = instruction following. Require >=8/10, intent and accuracy >=1, full faithfulness, no fail_if or false refusal or hallucination. Uncertain or broken oracle blocks automatic pass. Semantic pass requires independent execution checks to count.",
+  "sources": "First turn answerable PDFs recall@5 over exact frozen evidence, reciprocal first relevant rank at 10, correctness requires at least one reopened citation. Precision = supported citations / supplied citations. Coverage = fully cited cases / PDFs needing support (including empty answers). Faithfulness = grounded cases / same denominator. Missing requires explicit abstention for the unavailable part. Score complete transcript. Precision has a minimum denominator of 30.",
+  "execution": "All cases require complete turns, ledger and attempt match. Compare tool proposal with frozen action and arguments. Require real job result or recorded approval and bound payload. Rejections require zero calls. Verify memory snapshots, user isolation, chart fact and actual UI rendering. Unavailable evidence blocks success.",
+  "lock": "DEV ONLY"
+}

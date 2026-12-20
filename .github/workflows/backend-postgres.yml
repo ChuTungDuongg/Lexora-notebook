@@ -49,4 +49,4 @@ jobs:
             tests/test_day05_{ledger_unit,acceptance_qa}.py \
             tests/test_day06_{admin_ops,recovery,review,translation,translation_acceptance}.py \
             tests/test_day07_{infra,postgres,reader,http,sentences}.py \
-            tests/test_day08_{retrieval,eval,vision}.py tests/test_day09_qa.py
+            tests/test_day08_{retrieval,eval,vision}.py tests/test_day09_qa.py tests/test_chat*.py

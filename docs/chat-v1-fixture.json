@@ -1,0 +1,60 @@
+{
+  "conversation": {
+    "id": "c_demo",
+    "title": "Cách đọc biểu đồ",
+    "title_source": "fallback",
+    "title_version": 1,
+    "revision": 2,
+    "pinned": false,
+    "archived": false,
+    "temporary": false,
+    "updated_at": 1797000000,
+    "last_message_id": "m_demo",
+    "active_run_id": null
+  },
+  "items": [
+    {
+      "id": "m_demo",
+      "role": "assistant",
+      "run_id": "r_demo",
+      "parent_message_id": "u_demo",
+      "revision": 1,
+      "text": "Đọc tên hai trục trước.",
+      "scope": {
+        "type": "none"
+      },
+      "blocks": [
+        {
+          "block_id": "b1",
+          "kind": "text",
+          "schema_version": 1,
+          "text": "Đọc tên hai trục trước.",
+          "fallback": "Đọc tên hai trục trước.",
+          "citation_ids": []
+        }
+      ],
+      "citations": [],
+      "attachment_ids": [],
+      "created_at": 1797000000
+    }
+  ],
+  "next_cursor": null,
+  "events": [
+    {
+      "event_id": 1,
+      "run_id": "r_demo",
+      "type": "run.started"
+    },
+    {
+      "event_id": 2,
+      "run_id": "r_demo",
+      "type": "run.completed"
+    }
+  ],
+  "error": {
+    "detail": {
+      "code": "REVISION_CONFLICT",
+      "message": "Hãy tải lại cuộc trò chuyện."
+    }
+  }
+}

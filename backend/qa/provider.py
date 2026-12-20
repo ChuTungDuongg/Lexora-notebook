@@ -81,7 +81,8 @@ class Provider:
             return Outcome(None)
         try:
             cached = (stats.get("input_tokens_details") or {}).get("cached_tokens")
-            used = Usage(used.input, used.output, cached)
+            image = (stats.get("input_tokens_details") or {}).get("image_tokens")
+            used = Usage(used.input, used.output, cached, image)
             if response.get("model") != data["model"] or response.get("status") != "completed":
                 return Outcome(used)
             parts = [p for m in response["output"] if m["type"] == "message" for p in m["content"]]

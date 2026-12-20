@@ -43,7 +43,7 @@ def web_database(request):
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         try:
             target = 1 if request.node.originalname in UPGRADE_TESTS else len(REVISIONS)
-            upgrades = {"test_upgrade_retrieval": 2, "test_upgrade_day08": 4}
+            upgrades = {"test_upgrade_retrieval": 2, "test_upgrade_day08": 4, "test_upgrade_chat": 5}
             migrate(url, target=upgrades.get(request.node.originalname, target))
             yield url
         finally:
@@ -79,4 +79,6 @@ WEB_TESTS = {
     "test_day08_retrieval",
     "test_day08_vision",
     "test_day09_qa",
+    "test_chat",
+    "test_chat_lesson",
 }

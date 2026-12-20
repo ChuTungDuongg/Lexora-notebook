@@ -281,8 +281,8 @@ class TokenLedgerRepository:
         operation_type: str,
         request_fingerprint: str,
         model_id: str,
-        document_id: str,
-        document_version_id: str,
+        document_id: str | None,
+        document_version_id: str | None,
         scope: str,
         estimated_tokens: int,
         client_source: str = "web",
@@ -491,6 +491,8 @@ class TokenLedgerRepository:
     ) -> Row:
         with self.db.transaction() as conn:
             op = self._operation(conn, owner_id, operation_id)
+            if op['operation_type'] == 'chat':
+                raise LedgerError(409, 'CHAT_RECONCILIATION_REQUIRED', 'Đối soát qua dịch vụ chat.')
             if (
                 op["operation_type"] == "qa"
                 and conn.execute("SELECT 1 FROM qa_meter WHERE operation_id=%s", (operation_id,)).fetchone()

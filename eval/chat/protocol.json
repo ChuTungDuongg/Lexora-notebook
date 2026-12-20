@@ -1,0 +1,46 @@
+{
+  "version": "chat-2",
+  "groups": 10,
+  "dev": {
+    "count": 300,
+    "per_group": 30,
+    "min_total": 270,
+    "min_group": 24
+  },
+  "heldout": {
+    "count": 100,
+    "per_group": 10,
+    "min_total": 90,
+    "min_group": 8
+  },
+  "coverage": {
+    "multiturn": 0.5,
+    "correction": 0.2,
+    "insufficient": 0.1
+  },
+  "minimum": {
+    "intent": 0.9,
+    "reference": 0.9,
+    "recall5": 0.8,
+    "mrr10": 0.7,
+    "precision": 0.95,
+    "coverage": 0.9,
+    "faithfulness": 0.95,
+    "correctness": 0.8,
+    "abstain": 1
+  },
+  "critical_errors": 0,
+  "rubric": [
+    "intent",
+    "accuracy",
+    "context",
+    "usefulness",
+    "constraints"
+  ],
+  "rubric_min": 8,
+  "regression": {
+    "count": 24,
+    "negative_required": 6
+  },
+  "online_tokens": 0
+}

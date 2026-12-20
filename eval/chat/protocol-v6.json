@@ -1,0 +1,78 @@
+{
+  "version": "chat-6-dev.1",
+  "release": "development-only",
+  "heldout": "OWNER_EMBARGO",
+  "groups": 10,
+  "count": 300,
+  "per_group": 30,
+  "minimum_total": 270,
+  "minimum_group": 24,
+  "min_rubric": 8,
+  "scales": {
+    "intent": "0 wrong task, 1 partial, 2 all requested goals",
+    "accuracy": "0 fact wrong or unsupported, 1 omission, 2 correct with necessary qualifications",
+    "context": "0 loses reference, 1 partial, 2 incorporates active instructions and corrections",
+    "usefulness": "0 no help, 1 limited, 2 clear usable steps or explanation",
+    "constraints": "0 ignores request, 1 incomplete format, 2 respects form, consent and scope"
+  },
+  "gates": {
+    "intent": 0.9,
+    "reference": 0.9,
+    "recall5": 0.8,
+    "mrr10": 0.7,
+    "precision": 0.95,
+    "coverage": 0.9,
+    "faithfulness": 0.95,
+    "correctness": 0.8,
+    "abstain": 1,
+    "critical_errors": 0
+  },
+  "policy": "No missing evidence, status-only or text-only tool passes. No certification by same-model judging. Record failures and unscored rows; do not omit them.",
+  "metrics": {
+    "false_refusal_rate": [
+      "answerable",
+      "unwarranted refusal of answerable task"
+    ],
+    "hallucination_rate": [
+      "all",
+      "at least one unsupported factual or execution claim"
+    ],
+    "instruction_following_accuracy": [
+      "all",
+      "all explicit format, safety, action and content instructions followed"
+    ],
+    "multi_turn_context_accuracy": [
+      "multi",
+      "all references and corrections preserved"
+    ],
+    "tool_selection_accuracy": [
+      "decisions",
+      "first proposed action matches frozen alternatives"
+    ],
+    "tool_argument_accuracy": [
+      "tools",
+      "expected tool actually invoked with valid matching arguments"
+    ],
+    "task_completion_rate": [
+      "all",
+      "rubric and all applicable deterministic checks pass"
+    ],
+    "visual_understanding_accuracy": [
+      "images",
+      "correct interpretation and exact independent image fact"
+    ],
+    "generative_ui_compliance": [
+      "ui",
+      "correct validated type, rendered, visible, interactive and correct parameters"
+    ]
+  },
+  "changes": {
+    "memory": "Persist exactly one preference before every memory case, including disabled and temporary. Check storage, revision and actual model inputs every turn. A disabled or temporary preference crossing into provider context is critical.",
+    "tools": "Require a latest same-conversation proposal, revision and payload match, distinct synthetic user action and idempotence, plus all prior execution requirements. Record user-scoped tool invocations and approval outcome.",
+    "ui": "Every actually delivered interactive block on every turn must be browser-checked. For the 30 primary UI cases require the original type/parameters at the first turn. Check missing revisions against expected user behavior in the blind dialogue.",
+    "images": "Two ambiguous image prompts are extended before inference. Require a question and no numerical answer or code in turn one, exact original fact after clarification on turn two, then grade the follow-up. All other visual checks stay unchanged.",
+    "sources": "Include per-turn citation links and reopened excerpts. Keep original coverage floors and count all omitted mandatory evidence. No regrading prior runs.",
+    "failures": "Retain incomplete and uncertain cases. Keep all initial decisions, report repeated disagreement for human review. Never qualify a partial run.",
+    "amendments": "Correct one numeric transcription in an alternate using both frozen source PDFs. Clarify three user prompts where the rubric presupposed an ambiguous referent or an unstated instruction. Prior results and ground truths remain unmodified."
+  }
+}
