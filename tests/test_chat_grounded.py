@@ -308,6 +308,34 @@ def test_insufficient_evidence_can_still_ask_about_an_unresolved_referent():
     assert blocks[1]["text"] == "Which part or group should I check?"
 
 
+def test_unresolved_scope_does_not_turn_an_unavailable_fact_into_a_comparison():
+    hits = {
+        "a": dict(excerpt="Sample preparation: 18 minutes"),
+        "b": dict(excerpt="Labelling: 12 minutes"),
+    }
+    raw = dict(
+        route="partial",
+        text="",
+        citations=["a", "b"],
+        reading="compare_limits",
+        clarification="scope",
+        scope_focus="these",
+        scope_choices=["a", "b"],
+        unanswered="which building",
+        language="en",
+    )
+    question = "In which building did they do these?"
+    status, blocks = verify(json.dumps(raw), hits, True, None, question=question)
+    assert status == "insufficient_evidence"
+    assert "which building" in blocks[0]["text"] and "“these”" in blocks[1]["text"]
+    assert all(not block["citation_ids"] for block in blocks)
+
+    with_explicit_comparison = "Compare sample preparation and labelling. " + question
+    status, blocks = verify(json.dumps(raw), hits, True, None, question=with_explicit_comparison)
+    assert status == "completed"
+    assert "6 minutes" in blocks[0]["text"] and blocks[0]["citation_ids"] == ["a", "b"]
+
+
 def test_limit_inference_uses_both_operands_and_no_invented_outcome():
     hits = {"a": dict(excerpt="Early: 40 ms"), "b": dict(excerpt="Late: 12 ms")}
     raw = dict(

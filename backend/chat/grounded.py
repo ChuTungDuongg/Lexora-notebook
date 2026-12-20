@@ -38,6 +38,15 @@ _VERB = re.compile(
 _QUANTITY = re.compile(r"([+-]?[0-9]{1,12}(?:[.,][0-9]{1,9})?) *(.+)")
 _WORD = r"(?:[ckmμ]?m[23²³]|[^\W\d_]+)"
 _UNIT = re.compile(rf"(?:%RH|%|°[CF]|{_WORD})(?:(?:[ /·-]| per [1-9][0-9]{{0,5}} ){_WORD}){{0,6}}")
+_COMPARE_REQUEST = re.compile(
+    r"\b(?:compar(?:e|es|ed|ing|ison)|contrast|differ\w*|versus|vs|rank|higher|lower|greater|smaller|"
+    r"larger|more|less|fewer|better|worse|increas\w*|decreas\w*|change\w*|same|equal\w*|"
+    r"so sánh|đối chiếu|chênh lệch|khác nhau|thay đổi|xếp hạng|bằng nhau|giống nhau|"
+    r"(cao|thấp|nhiều|ít|lớn|nhỏ|tốt|kém) hơn|tăng|giảm|"
+    r"so sanh|doi chieu|chenh lech|khac nhau|thay doi|xep hang|bang nhau|giong nhau|"
+    r"(cao|thap|nhieu|it|lon|nho|tot|kem) hon|tang|giam)\b",
+    re.IGNORECASE,
+)
 
 
 def measurement(text: str) -> tuple[str, str] | None:
@@ -98,6 +107,11 @@ def question_span(question: str, part: str) -> str:
     if topic and topic in question and re.fullmatch(r"[\w ,.'’%/-]{1,100}", topic):
         return topic
     return ""
+
+
+def asks_for_comparison(question: str) -> bool:
+    """Confirm comparison wording before computing with an unresolved referent."""
+    return _COMPARE_REQUEST.search(" ".join(question.split())) is not None
 
 
 def scope_question(
