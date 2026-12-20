@@ -98,3 +98,9 @@ Lượt hồi quy lưu tại `$env:USERPROFILE/.lexora-eval/chat-6-dev/round6-19
 Nếu checkout Windows báo `Snapshot mismatch` khi kiểm lineage, đối chiếu SHA-256 của `eval/chat/protocol-v5.json` và `eval/chat/judge-v5.json` với manifest v5. Hai tệp tiền nhiệm trong bản lưu dùng CRLF. Có thể khôi phục đúng byte CRLF trên cây làm việc thử để đọc lại snapshot, giữ nguyên manifest, dữ liệu đề và các tệp đã commit.
 
 Heldout chỉ được mở sau khi đủ 300 ca DEV của cùng ứng viên đã chấm, không còn ca cần duyệt và toàn bộ ngưỡng đạt đồng thời. Chỉ sau bước đó mới đóng băng ứng viên, lưu mã định danh và chạy heldout một lần.
+
+### Điểm dừng của PR #13
+
+Lượt `round6-608141806657484b9acf9ea82a401cbb` bị chặn ở xác nhận cuối do commit PR đã đổi Git HEAD giữa lúc suy luận. Mã nguồn, các tệp giao diện và biên nhận của 634 lượt gọi khớp khi đối chiếu lại. Giữ nguyên `transport.json` và chỉ dùng `diagnostic-replay.py` trong thư mục lượt để chấm chẩn đoán. Tệp `resume-pr13.json` lưu cây làm việc, đến lô chấm nào và cách tiếp tục. Đã lưu đủ `batch-000.json` đến `batch-005.json` cùng một lô chấm lặp. Lô tiếp theo dừng ở mức dự trữ hạn mức. Luồng này không cấp kết quả nghiệm thu.
+
+Ứng viên kế tiếp được thử ở `C:/Users/ADMIN/Lexora-DEV-90-Followup`. Lượt `round6-a7d3283bcafa4db9ac486fac87f8c915` đã lưu quan sát trình duyệt và vẫn chờ Codex Judge. Cấu hình cohort lưu cùng thư mục DEV gốc dưới tên `observations-6.4-gate-followup.json`. Giữ nguyên bản đã đóng băng trong quá trình chạy lượt chính thức. Chỉ tạo commit mới sau khi runner đã lưu xác nhận cuối, vì fingerprint hiện bao gồm Git HEAD.

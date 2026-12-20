@@ -257,3 +257,7 @@ Vòng `round6-1919db0910384ed9910c5d428fa381fe` chạy Luna thật trên 5 ca đ
 | Yêu cầu chạy mô phỏng | 9/10, chờ duyệt phần ước tính trước khi chạy. | 10/10. Đề xuất đủ tham số, đợi xác nhận và trả kết quả sau khi sandbox thực thi. |
 
 Điểm v6 được giữ nguyên. Ngưỡng và đáp án của 300 ca đóng băng không đổi. Tỷ lệ 5/5 chỉ áp dụng cho nhóm hồi quy. Điểm chính thức của ứng viên mới cần toàn bộ 300 ca DEV đã chấm. Heldout vẫn khóa.
+
+Lượt đủ 300 ca `round6-608141806657484b9acf9ea82a401cbb` đã thu đủ 634 phản hồi Luna. Bước xác nhận cuối từ chối lượt vì Git HEAD đổi khi tạo commit PR. Đối chiếu cho thấy toàn bộ tệp nguồn trong bản lưu và 634 biên nhận vẫn khớp. Hồ sơ gốc giữ trạng thái không hoàn tất. Bản chấm chẩn đoán độc lập đã lưu 30/300 ca, 30 đạt đủ tiêu chí tại thời điểm dừng. Đây là sáu lô đầu và không đủ để tính điểm toàn bộ hoặc mở heldout. Tạm dừng khi còn 8% hạn mức 5 giờ để lô tiếp theo không vượt mức dự trữ 5%.
+
+Kiểm chứng hành vi trên đủ 300 ca cho thấy một ca không tạo sơ đồ theo yêu cầu, một ca làm mất đề xuất tra cứu trước khi người dùng từ chối và một ca chọn hướng hỏi thêm thay vì hướng dẫn đối chiếu giao dịch chưa xác nhận. Lượt hồi quy `round6-a7d3283bcafa4db9ac486fac87f8c915` của ứng viên kế tiếp đã qua kiểm chứng hành vi ở cả ba tình huống, còn chờ chấm ngữ nghĩa. Giữ riêng kết quả của mỗi ứng viên.
