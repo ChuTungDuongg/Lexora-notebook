@@ -1,91 +1,95 @@
 # Lexora
 
-**Đọc tài liệu tiếng Anh, đối chiếu bản dịch tiếng Việt ngay trên trang gốc.**
+**Đọc PDF song ngữ, hỏi theo tài liệu và ôn tập ngay trong cuộc trò chuyện.**
 
-Lexora Desktop giúp người đọc theo dõi một lập luận qua văn bản, bảng số liệu và hình minh họa. Bạn có thể đọc hai bản cạnh nhau, sửa một đoạn dịch và xuất PDF để dùng tiếp khi ngoại tuyến.
+Lexora Web đặt PDF tiếng Anh, bản dịch tiếng Việt và trợ lý AI cạnh nhau. Lexora Desktop chạy trên Windows, dịch ngoại tuyến, cho phép hiệu đính và xuất bản PDF song ngữ.
 
-[Chạy thử](#chay-thu) · [Hướng dẫn sử dụng](docs/desktop.md) · [Tiến độ](docs/progress.md) · [Tầm nhìn và lộ trình](docs/vision.md) · [Kiến trúc](docs/engineering/architecture-overview.md)
+[Xem demo Web](#demo-web) · [Chạy thử Web](#chay-web) · [Cài và chạy Desktop](#chay-thu) · [Kiến trúc](docs/engineering/architecture-overview.md)
 
-![Lexora trên Windows hiển thị trang 2 của Light and Color với ba đường sóng và hai cột tiếng Anh, tiếng Việt](docs/images/lexora-reader.png)
+<a id="demo-web"></a>
+## Demo Lexora Web
 
-*Trang 2 của [Light and Color](sample.pdf) trên Edge. Hai hình giữ nguyên tỷ lệ để người đọc so sánh bước sóng với lời giải thích ở từng ngôn ngữ.*
+### Đọc PDF song ngữ và mở trích dẫn
 
-## Tiến độ đến 18/12/2026
+Trong *Fetal and Perinatal Circulation*, câu hỏi về nơi trao đổi khí được giới hạn ở trang đang đọc. Bấm trích dẫn để đối chiếu đoạn gốc với bản dịch ngay trong Reader. Bản dịch giữ bố cục PDF và có thể chuyển sang dạng văn bản.
 
-**Đã đạt mục tiêu ngày 01 của sprint 1.** Hai PDF thuộc hai ngành đã mở và dịch ngoại tuyến đủ 4 trang. Bộ cài Windows 1.2.0 đã qua thử nghiệm cài lại và khôi phục thư viện. Sau khi đổi tên, 246/246 ca kiểm thử Python đạt. Các bài kiểm tra giao diện đọc và sao lưu trên Edge cũng đạt.
+![Lexora Reader hiển thị PDF tuần hoàn thai nhi, bản dịch tiếng Việt và trợ lý AI với đoạn trích được đánh dấu ở cả hai bản](docs/images/lexora-web-reader-bilingual.jpg)
 
-| Phạm vi | Hiện trạng |
-|---|---|
-| **Đọc và dịch trên Windows x64** | Đã chạy với VinAI trên CPU. Có OCR tiếng Anh, đọc hai cột, đồng bộ trang, hiệu đính và xuất PDF tiếng Việt hoặc song ngữ. |
-| **Thư viện cá nhân** | Đã có tìm kiếm, ghim sách, ghi chú, tô sáng, dấu trang, từ điển và sao lưu ZIP. Dữ liệu lưu theo tài khoản Windows. |
-| **Lexora AI** | Desktop có kết nối OpenAI bằng khóa cá nhân. Lần kiểm tra này mô phỏng phản hồi API, chưa đo chất lượng hay chi phí dịch trực tuyến. |
-| **Mục tiêu 22/12** | Tách thư viện theo tài khoản Lexora, kiểm tra ba vai trò, chống trừ token hai lần và tra phiên bản Desktop qua API. |
-| **Định hướng Web** | Hỏi đáp có trích dẫn, quản trị mô hình, gói thuê bao và tìm tài liệu qua MCP còn trong [lộ trình P0–P3](docs/vision.md). |
+[Xem sơ đồ tuần hoàn ở trang 2](docs/images/lexora-web-reader-circulation.jpg) · [Xem thêm một góc Reader](docs/images/lexora-web-reader-reference.png)
 
-Xem [biên bản kiểm tra và kế hoạch đến 01/01/2027](docs/progress.md) để biết từng hạng mục đã được thử bằng cách nào.
+### Ôn tập tương tác theo PDF
+
+Từ trang đang đọc, yêu cầu Chat AI tạo một câu điền khuyết. Chọn đáp án để xem phản hồi, thử lại hoặc hỏi tiếp về phần chưa hiểu. Trích dẫn đưa bạn về đúng trang trong Reader.
+
+![Bài điền khuyết về trao đổi khí ở thai nhi giải thích vì sao đáp án phổi chưa đúng](docs/images/lexora-web-quiz-incorrect.png)
+
+[Xem bài tập trước khi trả lời](docs/images/lexora-web-quiz-question.png) · [Xem phản hồi khi chọn đúng](docs/images/lexora-web-quiz-correct.png) · [Xem giao diện Chat AI](docs/images/lexora-web-chat.png)
+
+### Tổng quan quản trị
+
+Trang quản trị tổng hợp tình trạng API, tài khoản, tài liệu và sự kiện truy cập. Menu bên trái mở các mục phân quyền, vận hành AI, FinOps và hạn mức.
+
+![Trang tổng quan quản trị Lexora với biểu đồ tài khoản, hoạt động truy cập và phân bố tài nguyên](docs/images/lexora-web-admin.jpg)
+
+*Ảnh chụp từ bản xem trước cục bộ. Demo Reader dùng bản dịch và hội thoại đã lưu. Trang quản trị dùng dữ liệu mẫu.*
+
+## Lexora Desktop
+
+Đọc và dịch PDF ngoại tuyến bằng mô hình VinAI trên CPU. Desktop hỗ trợ OCR tiếng Anh, đồng bộ trang, hiệu đính, xuất PDF song ngữ và sao lưu thư viện.
+
+![Lexora Desktop đối chiếu bản gốc và bản dịch tiếng Việt của trang minh họa sóng ánh sáng](docs/images/lexora-reader.png)
+
+<a id="chay-web"></a>
+## Chạy thử Web
+
+Cần Python 3.12, Node.js 22 và PostgreSQL 17. Dùng [hướng dẫn cấu hình PostgreSQL](docs/day07-postgres.md) để chuẩn bị cơ sở dữ liệu cục bộ. [Hướng dẫn demo Chat AI](docs/chat-implementation.md) mô tả cách chạy với cơ sở dữ liệu thử riêng và bật chế độ mô phỏng.
+
+Khi API demo đã chạy ở cổng 8126, mở PowerShell tại thư mục gốc của kho mã và chạy giao diện.
+
+```powershell
+npm.cmd --prefix frontend/web ci
+$env:LEXORA_API_ORIGIN = 'http://127.0.0.1:8126'
+npm.cmd --prefix frontend/web run dev -- --hostname 127.0.0.1 --port 3126
+```
+
+Mở [Lexora Web cục bộ](http://127.0.0.1:3126), chọn tài khoản mẫu Võ Lan để đọc [Market Days](docs/samples/market-days.pdf) hoặc nhập PDF riêng vào notebook thử nghiệm. Mở Reader và chọn **Chat AI** để hỏi theo toàn bộ PDF, trang hiện tại hoặc đoạn đã chọn.
 
 <a id="chay-thu"></a>
-## Chạy thử
+## Cài và chạy Desktop
 
-**Nếu đã có bộ cài 1.2.0**, giải nén gói Windows x64 và chạy `SongNgu-Setup-1.2.0-x64.exe`. Bản gốc vẫn có tên **Song Ngữ Notebook**. Nhánh mã nguồn này dùng tên **Lexora** và giữ nguyên thư mục dữ liệu cũ. Xem [cách cài, cập nhật và chuyển sách](docs/desktop.md).
+Nếu đã có bộ cài Windows x64 1.2.0, chạy `SongNgu-Setup-1.2.0-x64.exe`. Bộ cài này mang tên **Song Ngữ Notebook**. Mã nguồn hiện dùng tên **Lexora** và đọc được thư mục dữ liệu của bản cài cũ. [Hướng dẫn cài đặt và chuyển thư viện](docs/desktop.md)
 
-**Nếu chạy từ mã nguồn**, dùng PowerShell tại thư mục gốc trên Windows x64 với Python 3.12, uv và Microsoft Edge. Lần đầu cần mạng để tải thư viện và mô hình khoảng 435 MB. Lệnh dưới đây dùng một thư viện thử riêng.
+Để chạy từ mã nguồn, dùng PowerShell trên Windows x64 cùng Python 3.12, uv và Microsoft Edge. Lần đầu cần mạng để tải thư viện và mô hình khoảng 435 MB. Ví dụ dưới đây dùng thư viện thử riêng.
 
 ```powershell
 uv venv --python 3.12 .runtime
 uv pip install --python .runtime/Scripts/python.exe -r requirements.txt
 .\.runtime\Scripts\python.exe scripts/fetch_model.py
 .\.runtime\Scripts\python.exe -m installer.distribution --prepare-runtime .runtime
-$env:SONGNGU_DATA = Join-Path $PWD "tmp\dev-library"
+$env:SONGNGU_DATA = Join-Path $PWD 'tmp\dev-library'
 .\.runtime\Scripts\pythonw.exe -m songngu.desktop
 ```
 
-### Thử trong ba phút
+Mở [Light and Color](sample.pdf), chọn **Ngoại tuyến** và chuyển đến trang 2 để so sánh hai đường sóng. Thử sửa một đoạn bằng **Hiệu đính**, rồi xuất PDF song ngữ. [Câu hỏi và đoạn gốc để đối chiếu](docs/sample.md)
 
-1. Giữ chế độ **Ngoại tuyến**. Chọn [Light and Color](sample.pdf), mở trang 2 và so sánh đường sóng đỏ với đường xanh lam.
-2. Trở lại **Thư viện**, nhập [Market Days](docs/samples/market-days.pdf). Đọc bảng 1 rồi thử giải thích vì sao doanh thu tháng 4 chưa đủ để tính lợi nhuận.
-3. Chọn **Hiệu đính** để sửa một đoạn. Xuất PDF song ngữ và mở lại để đối chiếu với [8 câu hỏi kèm đoạn gốc](docs/sample.md).
+Chế độ ngoại tuyến xử lý PDF trên máy. Chế độ OpenAI dùng khóa cá nhân và gửi văn bản cùng ngữ cảnh cần dịch đến nhà cung cấp. [Cách quản lý khóa và dữ liệu](docs/desktop.md)
 
-> **Dữ liệu riêng tư** · Chế độ ngoại tuyến xử lý tài liệu trên máy. Khi bật OpenAI, ứng dụng gửi văn bản và ngữ cảnh để dịch, có thể phát sinh phí. Hãy đọc [cách quản lý khóa và dữ liệu](docs/desktop.md) trước khi dùng tài liệu nhạy cảm.
+## Đánh giá AI
 
-## Cấu trúc mã nguồn
+Trên **300 ca DEV v6**, Luna dialogue-19 đạt **283/300 (94,3%) về ngữ nghĩa** và **280/300 (93,3%) khi tính thêm hành vi được kiểm chứng**. Codex chấm mù. Điều kiện xử lý câu thiếu căn cứ còn một ca chưa đạt và hai ca còn chờ duyệt. Bộ heldout vẫn khóa. [Báo cáo đánh giá chất lượng AI](docs/chat-ai-evaluation.md)
 
-```text
-.
-├── songngu/                  Mã Python của Lexora Desktop
-│   ├── desktop.py            Khởi chạy ứng dụng và mở Edge
-│   ├── desktop_session.py    Kiểm tra phiên của trình đọc cục bộ
-│   ├── server.py             API FastAPI trên máy người dùng
-│   ├── config.py             Đường dẫn dữ liệu và tài nguyên
-│   ├── runtime.py            Quản lý tác vụ dịch và trạng thái chạy
-│   ├── books/                Thư viện, lưu dữ liệu và sao lưu ZIP
-│   ├── pdf/                  Đọc PDF, OCR, dàn trang và xuất tệp
-│   └── translation/          VinAI, OpenAI, thuật ngữ và kiểm tra bản dịch
-├── backend/                  API FastAPI, worker, PostgreSQL, tìm kiếm và Vision
-├── frontend/
-│   ├── desktop/              HTML, CSS và JavaScript cho trình đọc cục bộ
-│   └── web/                  Ứng dụng Next.js cho Web
-├── models/                   Thông tin mô hình và trọng số tải về
-├── fonts/                    Phông chữ dùng để dàn trang
-├── tessdata/                 Dữ liệu OCR tiếng Anh
-├── installer/                Đóng gói, cài đặt và thử cài lại trên Windows
-├── scripts/                  Tải mô hình và tạo PDF mẫu
-├── tests/                    Kiểm thử Python và giao diện Edge
-├── docs/
-│   ├── engineering/adr/      Các quyết định kiến trúc
-│   ├── images/               Ảnh giao diện thật
-│   └── samples/              PDF mẫu về kinh tế
-├── .github/workflows/        Kiểm tra chất lượng trên Windows
-├── sample.pdf                PDF quang học đi kèm ứng dụng
-└── requirements.txt          Thư viện chạy ứng dụng
-```
+Các phép kiểm tra về API, sổ chi phí, thực thi công cụ và giao diện được ghi trong [báo cáo kiểm thử backend](docs/chat-backend-test-report.md).
 
-Tên gói `songngu`, tệp `SongNgu.exe` và định danh bộ cài được giữ để nhận ra bản cài và thư viện hiện có. Thư mục `frontend/desktop/` hiện phục vụ giao diện Desktop qua `127.0.0.1`. Chạy API Web từ thư mục gốc bằng `python -m uvicorn backend.app:app` sau khi [cấu hình PostgreSQL](docs/day07-postgres.md). Chạy Next.js trong `frontend/web/`.
+## Mã nguồn và tài liệu
 
-## Phát triển và kiểm tra
+| Thư mục | Nội dung |
+| --- | --- |
+| `frontend/web/` | Giao diện Next.js cho thư viện, Reader, Chat AI và quản trị |
+| `backend/` | API FastAPI, PostgreSQL, worker xử lý PDF, dịch và Chat AI |
+| `songngu/`, `frontend/desktop/` | Ứng dụng đọc và dịch ngoại tuyến trên Windows |
+| `eval/`, `tests/` | Giao thức đánh giá AI và kiểm thử kỹ thuật |
+| `installer/` | Đóng gói và dựng bộ cài Windows |
 
-- [Chuẩn bị môi trường và chạy kiểm thử](docs/development.md) · [Chiến lược kiểm thử](docs/engineering/testing-strategy.md) · [Quy trình kiểm tra chất lượng](docs/engineering/code-quality.md)
-- [Kiến trúc](docs/engineering/architecture-overview.md) · [Quyết định kỹ thuật](docs/engineering/adr/) · [Báo cáo tái cấu trúc](docs/engineering/refactoring-report.md)
-- [Mô hình dịch ngoại tuyến](docs/model.md) · [Dàn trang PDF](docs/layout.md) · [Dựng bộ cài Windows](installer/README.md)
+[Kiến trúc](docs/engineering/architecture-overview.md) · [Phát triển và kiểm thử](docs/development.md) · [Tiến độ](docs/progress.md) · [Lộ trình](docs/vision.md)
 
 Mã dự án dùng [giấy phép MIT](LICENSE). Mô hình, phông chữ và các thành phần đi kèm có [điều khoản riêng](installer/THIRD-PARTY.md).
