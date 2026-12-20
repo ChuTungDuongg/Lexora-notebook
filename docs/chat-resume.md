@@ -104,3 +104,11 @@ Heldout chỉ được mở sau khi đủ 300 ca DEV của cùng ứng viên đ�
 Lượt `round6-608141806657484b9acf9ea82a401cbb` bị chặn ở xác nhận cuối do commit PR đã đổi Git HEAD giữa lúc suy luận. Mã nguồn, các tệp giao diện và biên nhận của 634 lượt gọi khớp khi đối chiếu lại. Giữ nguyên `transport.json` và chỉ dùng `diagnostic-replay.py` trong thư mục lượt để chấm chẩn đoán. Tệp `resume-pr13.json` lưu cây làm việc, đến lô chấm nào và cách tiếp tục. Đã lưu đủ `batch-000.json` đến `batch-005.json` cùng một lô chấm lặp. Lô tiếp theo dừng ở mức dự trữ hạn mức. Luồng này không cấp kết quả nghiệm thu.
 
 Ứng viên kế tiếp được thử ở `C:/Users/ADMIN/Lexora-DEV-90-Followup`. Lượt `round6-a7d3283bcafa4db9ac486fac87f8c915` đã lưu quan sát trình duyệt và vẫn chờ Codex Judge. Cấu hình cohort lưu cùng thư mục DEV gốc dưới tên `observations-6.4-gate-followup.json`. Giữ nguyên bản đã đóng băng trong quá trình chạy lượt chính thức. Chỉ tạo commit mới sau khi runner đã lưu xác nhận cuối, vì fingerprint hiện bao gồm Git HEAD.
+
+### Checkpoint dialogue-20
+
+Giữ `5302043` làm commit ứng viên. Lượt hồi quy `round6-0364bbf7617b46dcb165f2ad460e50a6` đạt 5/5 ở hai lượt chấm. Lượt đầy đủ `round6-68c3001e568a4e598541d42284fdc8d0` đã lưu `transport.json` với `complete=true` và `observations.json` cho 98 khối. Đã lưu 120/300 ca chấm, 112 ca đạt. Lô kế tiếp là `batch-024.json`. Có thể tiếp tục chấm từ dữ liệu đã lưu mà không khởi động lại PostgreSQL. Quota được kiểm trước lô mới. Mã `0743297e` có bất đồng chấm lặp. Giữ cả hai phán quyết và không mở heldout.
+
+```powershell
+python -m scripts.chat_benchmark --judge-revision 6.2 report --dev round6-68c3001e568a4e598541d42284fdc8d0 --batches 36
+```
