@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AccountQuotaPanel } from "./AccountQuotaPanel";
 import { AiBehaviourPanel, PersonalStatsPanel, RecentReadingPanel } from "./UserTabsPanels";
 import { DonutQuotaCard, SegmentedBarCard } from "../admin/OpsCharts";
@@ -53,6 +53,7 @@ import {
   renameNotebook,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
+import { getChatStore } from "@/lib/chat-store";
 import {
   clearPendingRetrievalTarget,
   setPendingRetrievalTarget,
@@ -68,6 +69,21 @@ import { UploadPdfDialog } from "./UploadPdfDialog";
 import { RetrievalSearchPanel } from "./reader/RetrievalSearchPanel";
 
 type SortKey = "updated_desc" | "title_asc" | "docs_desc";
+type WorkspaceSection = Exclude<UserNavSection, "chat">;
+
+function parseWorkspaceSection(value: string | null): WorkspaceSection {
+  switch (value) {
+    case "library":
+    case "recent":
+    case "stats":
+    case "ai-settings":
+    case "account":
+    case "desktop":
+      return value;
+    default:
+      return "library";
+  }
+}
 
 export function UserWorkspace({
   session,
@@ -78,8 +94,12 @@ export function UserWorkspace({
 }) {
   const { locale } = useLocale();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const t = (text: string) => workspaceText(locale, text);
-  const [section, setSection] = useState<UserNavSection>("library");
+  const section: WorkspaceSection = useMemo(
+    () => parseWorkspaceSection(searchParams.get("section")),
+    [searchParams],
+  );
   const [workspaceData, setWorkspaceData] =
     useState<UserWorkspaceResponse | null>(null);
   const [notebooks, setNotebooks] = useState<NotebookItem[]>([]);
@@ -126,21 +146,28 @@ export function UserWorkspace({
   const [usageHistory, setUsageHistory] = useState<AiOperationItem[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const sync = () => {
-      const value = new URLSearchParams(window.location.search).get("section");
-      if (value === "library" || value === "account" || value === "desktop") {
-        setSection(value);
-        setActiveNotebookId(null);
+
+  const navigateToSection = useCallback(
+    (next: UserNavSection) => {
+      if (next === "chat") {
+        router.push("/app/chat");
+        return;
       }
-    };
-    const timer = setTimeout(sync, 0);
-    window.addEventListener("popstate", sync);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("popstate", sync);
-    };
-  }, []);
+      setActiveNotebookId(null);
+      setSelectedDocument(null);
+      const currentParam = searchParams.get("section");
+      if (
+        parseWorkspaceSection(currentParam) === next &&
+        currentParam === next
+      ) {
+        return;
+      }
+      router.push(`/app?section=${encodeURIComponent(next)}`, {
+        scroll: false,
+      });
+    },
+    [router, searchParams],
+  );
 
   const clearAccountState = useCallback(() => {
     abortRef.current?.abort();
@@ -380,7 +407,9 @@ export function UserWorkspace({
 
   const handleUploaded = useCallback(
     (result: UploadDocumentResponse) => {
-      setSection("library");
+      if (section !== "library") {
+        router.push("/app?section=library", { scroll: false });
+      }
       setActiveNotebookId(result.notebook_id);
       setSelectedNotebookId(result.notebook_id);
       setToast(
@@ -403,25 +432,29 @@ export function UserWorkspace({
         })
         .catch(() => {});
     },
-    [loadLibrary, locale],
+    [loadLibrary, locale, router, section],
   );
 
   const handleLogout = useCallback(async () => {
     clearAccountState();
+    getChatStore().wipeAll();
     await logout();
   }, [clearAccountState, logout]);
 
+  const currentActiveNotebookId =
+    section === "library" ? activeNotebookId : null;
+
   const activeNotebook = useMemo(
-    () => notebooks.find((n) => n.id === activeNotebookId) ?? null,
-    [notebooks, activeNotebookId],
+    () => notebooks.find((n) => n.id === currentActiveNotebookId) ?? null,
+    [notebooks, currentActiveNotebookId],
   );
 
   const selectedNotebook = useMemo(
     () =>
       notebooks.find(
-        (n) => n.id === (activeNotebookId ?? selectedNotebookId),
+        (n) => n.id === (currentActiveNotebookId ?? selectedNotebookId),
       ) ?? null,
-    [notebooks, activeNotebookId, selectedNotebookId],
+    [notebooks, currentActiveNotebookId, selectedNotebookId],
   );
 
   const filteredNotebooks = useMemo(() => {
@@ -547,12 +580,17 @@ export function UserWorkspace({
     [allDocuments, notebookDocs, session.user.id, router, clearAccountState, locale],
   );
 
-  const openNotebook = useCallback((notebookId: string) => {
-    setSection("library");
-    setActiveNotebookId(notebookId);
-    setSelectedNotebookId(notebookId);
-    setSelectedDocument(null);
-  }, []);
+  const openNotebook = useCallback(
+    (notebookId: string) => {
+      if (section !== "library") {
+        router.push("/app?section=library", { scroll: false });
+      }
+      setActiveNotebookId(notebookId);
+      setSelectedNotebookId(notebookId);
+      setSelectedDocument(null);
+    },
+    [router, section],
+  );
 
   if (error) {
     return (
@@ -576,13 +614,8 @@ export function UserWorkspace({
         session={session}
         section={section}
         notebooks={notebooks}
-        activeNotebookId={activeNotebookId}
-        onSection={(next) => {
-          setSection(next);
-          setActiveNotebookId(null);
-          setSelectedDocument(null);
-          window.history.pushState(null, "", `/app?section=${next}`);
-        }}
+        activeNotebookId={currentActiveNotebookId}
+        onSection={navigateToSection}
         onNotebook={openNotebook}
         logout={handleLogout}
       />
@@ -618,11 +651,7 @@ export function UserWorkspace({
                 >
                   <button
                     type="button"
-                    onClick={() => {
-                      setSection("library");
-                      setActiveNotebookId(null);
-                      setSelectedDocument(null);
-                    }}
+                    onClick={() => navigateToSection("library")}
                     className="truncate font-medium text-ink-secondary hover:text-primary"
                   >
                     {locale === "vi" ? t("Thư viện") : "Library"}
@@ -740,7 +769,7 @@ export function UserWorkspace({
                         {quota ? (
                           <button
                             type="button"
-                            onClick={() => setSection("account")}
+                            onClick={() => navigateToSection("account")}
                             data-testid="library-quota-summary"
                             className="h-full text-left transition-transform hover:-translate-y-0.5 lg:col-span-6"
                           >
@@ -1195,10 +1224,7 @@ export function UserWorkspace({
                 notebooks={notebooks}
                 quota={quota}
                 usageHistory={usageHistory}
-                onOpenAccount={() => {
-                  setSection("account");
-                  window.history.pushState(null, "", "/app?section=account");
-                }}
+                onOpenAccount={() => navigateToSection("account")}
               />
             ) : null}
             {section === "ai-settings" && workspaceData ? (

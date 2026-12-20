@@ -23,9 +23,12 @@ import {
   AuthMeResponse,
   CitationItem,
   DocumentDetailResponse,
+  DocumentItem,
   DocumentVersionItem,
   ExtractedPageItem,
+  NotebookItem,
   ProcessingProgressItem,
+  QaResolvedCitationHit,
   QaScope,
   RetrievalHit,
   UserQuotaResponse,
@@ -36,6 +39,7 @@ import {
   fetchCitation,
   fetchDocumentDetail,
   fetchDocumentVision,
+  fetchNotebooks,
   fetchQaAnswer,
   fetchUserQuota,
   fetchVersionCitations,
@@ -43,6 +47,8 @@ import {
   fetchVersionProgress,
   resolveQaCitation,
 } from "@/lib/api";
+import { useChatStore } from "@/components/chat/ChatProvider";
+import { ChatSurface } from "@/components/chat/ChatSurface";
 import {
   clearPendingRetrievalTarget,
   consumePendingRetrievalTarget,
@@ -92,7 +98,10 @@ export function ReaderWorkspace({
   const { locale } = useLocale();
   const t = (text: string) => workspaceText(locale, text);
   const router = useRouter();
+  const { store: chatStore, state: chatState } = useChatStore();
 
+  const [libraryNotebooks, setLibraryNotebooks] = useState<NotebookItem[]>([]);
+  const [libraryDocuments, setLibraryDocuments] = useState<DocumentItem[]>([]);
   const [detail, setDetail] = useState<DocumentDetailResponse | null>(null);
   const [activeVersion, setActiveVersion] =
     useState<DocumentVersionItem | null>(null);
@@ -250,6 +259,7 @@ export function ReaderWorkspace({
     (err: ApiError) => {
       if (err.status === 401) {
         wipeSensitiveState();
+        chatStore.wipeAll();
         router.replace(
           `/login?reason=${encodeURIComponent(err.code || "session_revoked")}`,
         );
@@ -257,6 +267,10 @@ export function ReaderWorkspace({
       }
       if (err.status === 403 || err.status === 404) {
         wipeSensitiveState();
+        chatStore.clearVerifiedCitation();
+        if (chatStore.getSnapshot().readerReturn?.documentId === documentId) {
+          chatStore.setReaderReturn(null);
+        }
         setAccessDenied({
           status: err.status,
           code: err.code,
@@ -266,8 +280,24 @@ export function ReaderWorkspace({
       }
       setToast(err.message);
     },
-    [router, wipeSensitiveState],
+    [chatStore, documentId, router, wipeSensitiveState],
   );
+
+  // Bind shared ChatStoreController to current user session.
+  useEffect(() => {
+    chatStore.setHandlers({
+      onUnauthorized: () => {
+        wipeSensitiveState();
+        router.replace("/login?reason=session_revoked");
+      },
+      onQuotaChanged: () => {
+        void fetchUserQuota()
+          .then((q) => setQuota(q))
+          .catch(() => {});
+      },
+    });
+    chatStore.bindSession(session.user.id, session.csrf_token);
+  }, [chatStore, router, session.csrf_token, session.user.id, wipeSensitiveState]);
 
   // Load document metadata, versions, progress, and citations on mount or account/doc switch.
   useEffect(() => {
@@ -289,8 +319,9 @@ export function ReaderWorkspace({
           signal: controller.signal,
         }).catch(() => null),
         fetchUserQuota(controller.signal).catch(() => null),
+        fetchNotebooks({ limit: 100 }, controller.signal).catch(() => null),
       ])
-        .then(([docRes, wsRes, quotaRes]) => {
+        .then(([docRes, wsRes, quotaRes, nbRes]) => {
           if (controller.signal.aborted) return;
           if (notebookId && docRes.document.notebook_id !== notebookId) {
             setAccessDenied({
@@ -305,6 +336,18 @@ export function ReaderWorkspace({
             return;
           }
           setDetail(docRes);
+          if (wsRes?.documents) setLibraryDocuments(wsRes.documents);
+          if (nbRes?.notebooks) setLibraryNotebooks(nbRes.notebooks);
+
+          // Check if returning from Full Chat (/app/chat) to this exact document.
+          const pendingReturn =
+            chatStore.getSnapshot().readerReturn?.documentId === documentId
+              ? chatStore.getSnapshot().readerReturn
+              : null;
+          if (pendingReturn) {
+            chatStore.setReaderReturn(null);
+          }
+
           // Preserve prior READY version if latest version failed (Day 04 safety rule).
           const defaultVersion =
             docRes.latest_version?.status === "failed" &&
@@ -315,7 +358,11 @@ export function ReaderWorkspace({
             ? docRes.versions.find(
                 (v) => v.id === pendingRetrievalHit.document_version_id,
               ) ?? null
-            : null;
+            : pendingReturn
+              ? docRes.versions.find(
+                  (v) => v.id === pendingReturn.documentVersionId,
+                ) ?? null
+              : null;
           const preferredVersion = matchedPendingVersion ?? defaultVersion;
           setActiveVersion(preferredVersion);
           setProgress(docRes.latest_progress);
@@ -329,8 +376,26 @@ export function ReaderWorkspace({
             setCurrentPage(target.page_number);
             setHighlight(target);
             setMobileTab("original");
+          } else if (pendingReturn && preferredVersion) {
+            setCurrentPage(pendingReturn.pageNumber);
+            setZoom(pendingReturn.zoom);
+            if (pendingReturn.highlight) setHighlight(pendingReturn.highlight);
+            setMobileTab("original");
           } else {
             setCurrentPage(1);
+          }
+          // Default shared chat scope to current PDF if chat currently has no PDF scope.
+          if (
+            preferredVersion &&
+            chatStore.getSnapshot().scope.type === "none"
+          ) {
+            chatStore.setScope(
+              {
+                type: "document",
+                document_version_id: preferredVersion.id,
+              },
+              docRes.document.title,
+            );
           }
           if (quotaRes) {
             setQuota(quotaRes);
@@ -370,6 +435,7 @@ export function ReaderWorkspace({
       controller.abort();
     };
   }, [
+    chatStore,
     documentId,
     notebookId,
     session.user.id,
@@ -1187,8 +1253,119 @@ export function ReaderWorkspace({
 
   const handleLogout = useCallback(async () => {
     wipeSensitiveState();
+    chatStore.wipeAll();
     await logout();
-  }, [wipeSensitiveState, logout]);
+  }, [chatStore, wipeSensitiveState, logout]);
+
+  const chatV1Enabled =
+    chatState.capabilitiesStatus === "ready" &&
+    Boolean(chatState.capabilities?.enabled);
+
+  // Sync Reader span selections to shared Chat v1 scope when selection scope is active.
+  useEffect(() => {
+    if (!chatV1Enabled || !activeVersion) return;
+    if (qaSelection.length > 0 && chatState.scope.type === "selection") {
+      chatStore.syncReaderSelectionScope(
+        activeVersion.id,
+        qaSelection.map((entry) => ({
+          block_id: entry.block_id,
+          source_sentence_id: entry.source_sentence_id ?? null,
+        })),
+        locale === "vi"
+          ? `${qaSelection.length} đoạn đã chọn`
+          : `${qaSelection.length} selected spans`,
+      );
+    }
+  }, [
+    activeVersion,
+    chatState.scope.type,
+    chatStore,
+    chatV1Enabled,
+    locale,
+    qaSelection,
+  ]);
+
+  const handleExpandChatToFullTab = useCallback(() => {
+    if (!detail || !activeVersion) return;
+    chatStore.setReaderReturn({
+      notebookId: detail.document.notebook_id,
+      documentId: detail.document.id,
+      documentVersionId: activeVersion.id,
+      documentTitle: detail.document.title,
+      pageNumber: currentPage,
+      zoom,
+      highlight,
+    });
+    const convId = chatStore.getSnapshot().activeConversationId;
+    router.push(
+      convId ? `/app/chat/${encodeURIComponent(convId)}` : "/app/chat",
+    );
+  }, [activeVersion, chatStore, currentPage, detail, highlight, router, zoom]);
+
+  const handleOpenChatCitationHit = useCallback(
+    async (
+      _messageId: string,
+      _citationId: string,
+      resolved: QaResolvedCitationHit,
+    ) => {
+      if (!detail || !activeVersion) return;
+      setPreviousReadingLocation({
+        documentVersionId: activeVersion.id,
+        pageNumber: currentPage,
+        highlight,
+      });
+      highlightNonceRef.current += 1;
+      const target = highlightFromQaCitation(
+        resolved,
+        highlightNonceRef.current,
+      );
+
+      if (resolved.document_id === detail.document.id) {
+        if (resolved.document_version_id !== activeVersion.id) {
+          const matchedVersion = detail.versions.find(
+            (v) => v.id === resolved.document_version_id,
+          );
+          if (!matchedVersion) {
+            setToast(
+              locale === "vi"
+                ? `Nguồn thuộc phiên bản ${resolved.document_version_id} không khả dụng.`
+                : `Citation version ${resolved.document_version_id} is unavailable.`,
+            );
+            return;
+          }
+          await handleSelectVersion(matchedVersion, {
+            preserveHighlight: target,
+            targetPage: target.page_number,
+            preserveQaState: true,
+          });
+        } else {
+          setCurrentPage(target.page_number);
+          setHighlight(target);
+        }
+        setMobileTab("original");
+        if (
+          typeof window !== "undefined" &&
+          window.innerWidth >= 768 &&
+          window.innerWidth < 1280
+        ) {
+          setRightPanel("closed");
+        }
+        return;
+      }
+
+      // Cross-document citation from multi-PDF / library chat -> open target PDF at exact version/page/spans!
+      await handleOpenResolvedHit(resolved);
+    },
+    [
+      activeVersion,
+      currentPage,
+      detail,
+      handleOpenResolvedHit,
+      handleSelectVersion,
+      highlight,
+      locale,
+    ],
+  );
 
   const handleVisionContentUpdated = useCallback(() => {
     setVisionUpdateNonce((n) => n + 1);
@@ -1265,6 +1442,94 @@ export function ReaderWorkspace({
       </div>
     );
   }
+
+  const renderAssistantContent = () =>
+    chatV1Enabled ? (
+      <ChatSurface
+        mode="compact"
+        notebooks={libraryNotebooks}
+        documents={libraryDocuments}
+        quota={quota}
+        readerContext={{
+          documentId: detail.document.id,
+          documentTitle: detail.document.title,
+          documentVersionId: activeVersion.id,
+          notebookId: detail.document.notebook_id,
+          notebookTitle: detail.notebook?.title,
+          currentPage,
+          selectionCount: qaSelection.length,
+          onRequestSelectionPicker: () => {
+            setQaScope("selection");
+            chatStore.setScope(
+              {
+                type: "selection",
+                document_version_id: activeVersion.id,
+                selection: qaSelection.map((entry) => ({
+                  block_id: entry.block_id,
+                  source_sentence_id: entry.source_sentence_id ?? null,
+                })),
+              },
+              qaSelection.length > 0
+                ? locale === "vi"
+                  ? `${qaSelection.length} đoạn đã chọn`
+                  : `${qaSelection.length} selected spans`
+                : locale === "vi"
+                  ? "Chọn đoạn ở cột Bản dịch"
+                  : "Pick spans in Translation",
+            );
+          },
+        }}
+        onExpandToFullTab={handleExpandChatToFullTab}
+        onOpenCitationHit={(mid, cid, hit) =>
+          void handleOpenChatCitationHit(mid, cid, hit)
+        }
+      />
+    ) : (
+      <AssistantPanel
+        activeTab={qaActiveTab}
+        onActiveTabChange={setQaActiveTab}
+        activeVersion={activeVersion}
+        currentPage={currentPage}
+        citations={citations}
+        extractedPages={extractedPages}
+        verifiedCitation={verifiedCitation}
+        models={models}
+        selectedModel={selectedModel}
+        quota={quota}
+        draftPrompt={qaDraftPrompt}
+        onDraftPromptChange={setQaDraftPrompt}
+        qaScope={qaScope}
+        onQaScopeChange={handleQaScopeChange}
+        qaSelection={qaSelection}
+        onToggleSelectionEntry={handleToggleQaSelection}
+        onSelectRowEntries={handleSelectRowEntries}
+        onClearSelection={() => setQaSelection([])}
+        selectionLostNotice={qaSelectionLostNotice}
+        onAcknowledgeSelectionLost={handleAcknowledgeSelectionLost}
+        qaTurns={qaTurns}
+        qaSubmitting={qaSubmitting}
+        qaRefreshingAnswerId={qaRefreshingAnswerId}
+        resolvingCitationKey={resolvingCitationKey}
+        qaError={qaError}
+        pendingRetry={qaPendingRetry}
+        verifiedQaCitation={verifiedQaCitation}
+        previousReadingLocation={previousReadingLocation}
+        onReturnPreviousLocation={() => void handleReturnPreviousLocation()}
+        onSelectModel={setSelectedModel}
+        onInspectCitation={(c) => void handleInspectCitation(c)}
+        onSubmitQa={(promptText) => void executeQaSubmit(promptText)}
+        onRetryQa={() => {
+          if (!qaPendingRetry) return;
+          void executeQaSubmit(qaPendingRetry.prompt, qaPendingRetry);
+        }}
+        onRefreshQaAnswer={(answerId) => void handleRefreshQaAnswer(answerId)}
+        onOpenQaCitation={(answerId, citationId) =>
+          void handleOpenQaCitation(answerId, citationId)
+        }
+        onOpenVisionPanel={() => setRightPanel("vision")}
+        hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
+      />
+    );
 
   return (
     <div
@@ -1457,7 +1722,8 @@ export function ReaderWorkspace({
               onReadingAnchorChange={handleReadingAnchorChange}
               visionUpdateNonce={visionUpdateNonce}
               qaSelectionActive={
-                qaScope === "selection" &&
+                (qaScope === "selection" ||
+                  (chatV1Enabled && chatState.scope.type === "selection")) &&
                 (rightPanel === "assistant" || mobileTab === "chat")
               }
               qaSelectedKeys={qaSelectedKeys}
@@ -1473,54 +1739,7 @@ export function ReaderWorkspace({
                 mobileTab === "chat" ? "block" : "hidden"
               }`}
             >
-              <AssistantPanel
-                activeTab={qaActiveTab}
-                onActiveTabChange={setQaActiveTab}
-                activeVersion={activeVersion}
-                currentPage={currentPage}
-                citations={citations}
-                extractedPages={extractedPages}
-                verifiedCitation={verifiedCitation}
-                models={models}
-                selectedModel={selectedModel}
-                quota={quota}
-                draftPrompt={qaDraftPrompt}
-                onDraftPromptChange={setQaDraftPrompt}
-                qaScope={qaScope}
-                onQaScopeChange={handleQaScopeChange}
-                qaSelection={qaSelection}
-                onToggleSelectionEntry={handleToggleQaSelection}
-                onSelectRowEntries={handleSelectRowEntries}
-                onClearSelection={() => setQaSelection([])}
-                selectionLostNotice={qaSelectionLostNotice}
-                onAcknowledgeSelectionLost={handleAcknowledgeSelectionLost}
-                qaTurns={qaTurns}
-                qaSubmitting={qaSubmitting}
-                qaRefreshingAnswerId={qaRefreshingAnswerId}
-                resolvingCitationKey={resolvingCitationKey}
-                qaError={qaError}
-                pendingRetry={qaPendingRetry}
-                verifiedQaCitation={verifiedQaCitation}
-                previousReadingLocation={previousReadingLocation}
-                onReturnPreviousLocation={() =>
-                  void handleReturnPreviousLocation()
-                }
-                onSelectModel={setSelectedModel}
-                onInspectCitation={(c) => void handleInspectCitation(c)}
-                onSubmitQa={(promptText) => void executeQaSubmit(promptText)}
-                onRetryQa={() => {
-                  if (!qaPendingRetry) return;
-                  void executeQaSubmit(qaPendingRetry.prompt, qaPendingRetry);
-                }}
-                onRefreshQaAnswer={(answerId) =>
-                  void handleRefreshQaAnswer(answerId)
-                }
-                onOpenQaCitation={(answerId, citationId) =>
-                  void handleOpenQaCitation(answerId, citationId)
-                }
-                onOpenVisionPanel={() => setRightPanel("vision")}
-                hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
-              />
+              {renderAssistantContent()}
             </div>
           ) : null}
 
@@ -1570,54 +1789,7 @@ export function ReaderWorkspace({
                   }}
                 />
               ) : (
-                <AssistantPanel
-                  activeTab={qaActiveTab}
-                  onActiveTabChange={setQaActiveTab}
-                  activeVersion={activeVersion}
-                  currentPage={currentPage}
-                  citations={citations}
-                  extractedPages={extractedPages}
-                  verifiedCitation={verifiedCitation}
-                  models={models}
-                  selectedModel={selectedModel}
-                  quota={quota}
-                  draftPrompt={qaDraftPrompt}
-                  onDraftPromptChange={setQaDraftPrompt}
-                  qaScope={qaScope}
-                  onQaScopeChange={handleQaScopeChange}
-                  qaSelection={qaSelection}
-                  onToggleSelectionEntry={handleToggleQaSelection}
-                  onSelectRowEntries={handleSelectRowEntries}
-                  onClearSelection={() => setQaSelection([])}
-                  selectionLostNotice={qaSelectionLostNotice}
-                  onAcknowledgeSelectionLost={handleAcknowledgeSelectionLost}
-                  qaTurns={qaTurns}
-                  qaSubmitting={qaSubmitting}
-                  qaRefreshingAnswerId={qaRefreshingAnswerId}
-                  resolvingCitationKey={resolvingCitationKey}
-                  qaError={qaError}
-                  pendingRetry={qaPendingRetry}
-                  verifiedQaCitation={verifiedQaCitation}
-                  previousReadingLocation={previousReadingLocation}
-                  onReturnPreviousLocation={() =>
-                    void handleReturnPreviousLocation()
-                  }
-                  onSelectModel={setSelectedModel}
-                  onInspectCitation={(c) => void handleInspectCitation(c)}
-                  onSubmitQa={(promptText) => void executeQaSubmit(promptText)}
-                  onRetryQa={() => {
-                    if (!qaPendingRetry) return;
-                    void executeQaSubmit(qaPendingRetry.prompt, qaPendingRetry);
-                  }}
-                  onRefreshQaAnswer={(answerId) =>
-                    void handleRefreshQaAnswer(answerId)
-                  }
-                  onOpenQaCitation={(answerId, citationId) =>
-                    void handleOpenQaCitation(answerId, citationId)
-                  }
-                  onOpenVisionPanel={() => setRightPanel("vision")}
-                  hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
-                />
+                renderAssistantContent()
               )}
             </aside>
           ) : null}
@@ -1675,54 +1847,7 @@ export function ReaderWorkspace({
                   }}
                 />
               ) : (
-                <AssistantPanel
-                  activeTab={qaActiveTab}
-                  onActiveTabChange={setQaActiveTab}
-                  activeVersion={activeVersion}
-                  currentPage={currentPage}
-                  citations={citations}
-                  extractedPages={extractedPages}
-                  verifiedCitation={verifiedCitation}
-                  models={models}
-                  selectedModel={selectedModel}
-                  quota={quota}
-                  draftPrompt={qaDraftPrompt}
-                  onDraftPromptChange={setQaDraftPrompt}
-                  qaScope={qaScope}
-                  onQaScopeChange={handleQaScopeChange}
-                  qaSelection={qaSelection}
-                  onToggleSelectionEntry={handleToggleQaSelection}
-                  onSelectRowEntries={handleSelectRowEntries}
-                  onClearSelection={() => setQaSelection([])}
-                  selectionLostNotice={qaSelectionLostNotice}
-                  onAcknowledgeSelectionLost={handleAcknowledgeSelectionLost}
-                  qaTurns={qaTurns}
-                  qaSubmitting={qaSubmitting}
-                  qaRefreshingAnswerId={qaRefreshingAnswerId}
-                  resolvingCitationKey={resolvingCitationKey}
-                  qaError={qaError}
-                  pendingRetry={qaPendingRetry}
-                  verifiedQaCitation={verifiedQaCitation}
-                  previousReadingLocation={previousReadingLocation}
-                  onReturnPreviousLocation={() =>
-                    void handleReturnPreviousLocation()
-                  }
-                  onSelectModel={setSelectedModel}
-                  onInspectCitation={(c) => void handleInspectCitation(c)}
-                  onSubmitQa={(promptText) => void executeQaSubmit(promptText)}
-                  onRetryQa={() => {
-                    if (!qaPendingRetry) return;
-                    void executeQaSubmit(qaPendingRetry.prompt, qaPendingRetry);
-                  }}
-                  onRefreshQaAnswer={(answerId) =>
-                    void handleRefreshQaAnswer(answerId)
-                  }
-                  onOpenQaCitation={(answerId, citationId) =>
-                    void handleOpenQaCitation(answerId, citationId)
-                  }
-                  onOpenVisionPanel={() => setRightPanel("vision")}
-                  hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
-                />
+                renderAssistantContent()
               )}
             </div>
           </Sheet>

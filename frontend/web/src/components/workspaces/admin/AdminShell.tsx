@@ -50,6 +50,11 @@ export const ADMIN_VIEWS = [
     label: "Nhật ký kiểm toán và truy cập",
     group: "Hệ thống",
   },
+  {
+    id: "feedback",
+    label: "Góp ý người dùng",
+    group: "Hệ thống",
+  },
 ];
 
 export function AdminShell({

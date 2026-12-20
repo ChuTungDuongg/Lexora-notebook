@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 
 export type UserNavSection =
   | "library"
+  | "chat"
   | "recent"
   | "stats"
   | "ai-settings"

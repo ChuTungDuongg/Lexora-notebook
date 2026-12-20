@@ -18,10 +18,47 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const FAVICON_VERSION = "lexora-1";
+
 export const metadata: Metadata = {
   title: "Lexora — Không gian đọc song ngữ & nghiên cứu có dẫn chứng",
   description:
     "Đọc tài liệu PDF song ngữ, dịch theo ngữ cảnh và hỏi đáp AI có dẫn chứng trực tiếp về đúng đoạn nguồn.",
+  icons: {
+    icon: [
+      {
+        url: `/lexora-icon.svg?v=${FAVICON_VERSION}`,
+        type: "image/svg+xml",
+      },
+      {
+        url: `/icon-32.png?v=${FAVICON_VERSION}`,
+        type: "image/png",
+        sizes: "32x32",
+      },
+      {
+        url: `/icon-16.png?v=${FAVICON_VERSION}`,
+        type: "image/png",
+        sizes: "16x16",
+      },
+      {
+        url: `/favicon.ico?v=${FAVICON_VERSION}`,
+        sizes: "any",
+      },
+    ],
+    shortcut: [
+      {
+        url: `/favicon.ico?v=${FAVICON_VERSION}`,
+        type: "image/x-icon",
+      },
+    ],
+    apple: [
+      {
+        url: `/apple-touch-icon.png?v=${FAVICON_VERSION}`,
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
 };
 
 export default function RootLayout({
