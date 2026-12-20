@@ -182,6 +182,12 @@ const EN: Record<string, string> = {
   "Quay lại vị trí trước": "Return to previous position",
   "Hỏi đáp có nguồn": "Grounded Q&A",
   "Dịch vụ thật": "Live provider",
+  "Chat AI": "AI Chat",
+  "Góp ý người dùng": "User feedback",
+  "Mã ticket": "Ticket ID",
+  "Phân loại": "Category",
+  "Nội dung góp ý": "Submitted feedback",
+  "Thời gian": "Created at",
 };
 
 export function workspaceText(locale: Locale, text: string): string {

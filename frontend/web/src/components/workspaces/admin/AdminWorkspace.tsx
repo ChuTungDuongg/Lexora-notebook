@@ -34,6 +34,7 @@ type AdminData = {
   models?: Row[];
   releases?: Row[];
   logs?: Row[];
+  items?: Row[];
 };
 const FINOPS_VIEWS: FinOpsTabId[] = [
   "finops",
@@ -75,8 +76,9 @@ const COLUMNS: Record<string, string[]> = {
     "decision",
     "reason",
   ],
+  feedback: ["ticket_id", "category", "text", "status", "created_at"],
 };
-const COLUMN_TITLES: Record<string,string>={display_name:"Họ tên",email:"Email",role:"Vai trò",status:"Trạng thái",plan_code:"Gói",user_id:"Tài khoản",scope:"Phạm vi",expires_at:"Hết hạn",grantee_user_id:"Tài khoản nhận quyền",resource_type:"Loại tài nguyên",resource_id:"Tài nguyên",revoked_at:"Thu hồi lúc"};
+const COLUMN_TITLES: Record<string,string>={display_name:"Họ tên",email:"Email",role:"Vai trò",status:"Trạng thái",plan_code:"Gói",user_id:"Tài khoản",scope:"Phạm vi",expires_at:"Hết hạn",grantee_user_id:"Tài khoản nhận quyền",resource_type:"Loại tài nguyên",resource_id:"Tài nguyên",revoked_at:"Thu hồi lúc",ticket_id:"Mã ticket",category:"Phân loại",text:"Nội dung góp ý",created_at:"Thời gian"};
 export function displayScope(scope: string): string {
   return (
     (
@@ -231,7 +233,9 @@ export function AdminWorkspace({
       ? "grants"
       : view === "audit-logs"
         ? "logs"
-        : view;
+        : view === "feedback"
+          ? "items"
+          : view;
   const rows = (data?.[key as keyof AdminData] as Row[] | undefined) ?? [];
   const filtered = Array.isArray(rows)
     ? rows.filter(
