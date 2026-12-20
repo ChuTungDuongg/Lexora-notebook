@@ -1,5 +1,21 @@
 # Lexora · Kiểm tra kỹ thuật backend
 
+## Hồi quy luồng thiếu căn cứ và mô phỏng
+
+81 kiểm thử trong `test_chat_grounded.py`, `test_chat_responses.py` và `test_chat_lesson.py` đạt với PostgreSQL thử nghiệm. Kiểm thử mới xác nhận câu hỏi làm rõ chỉ trích cụm từ xuất hiện trong yêu cầu, giữ trạng thái thiếu căn cứ và không phát dữ kiện do mô hình sinh ngoài nguồn.
+
+Trong vòng hồi quy 5 ca có 5 lần gọi Luna và 18.516 token khớp giữa provider và ledger. Cả 5 ca có đủ phản hồi và phân tích được đầu ra. Ca dùng sandbox có đúng đề xuất, thao tác xác nhận, kết quả thực thi và nội dung tải lại sau thao tác. Chrome hiển thị và tương tác được với biểu đồ sinh sau khi chạy, đạt 1/1 khối quan sát. Điểm chất lượng nội dung nằm trong [báo cáo đánh giá AI](chat-ai-evaluation.md).
+
+Lượt đủ 300 ca thu 634 phản hồi và đối soát 2.675.893 token. Chrome thao tác được với 96/96 khối đã tạo, còn một ca không sinh khối mà người dùng yêu cầu. Hành vi hiển thị theo yêu cầu vì vậy chỉ đạt 29/30 ca. Hai dấu hiệu khác được ghi riêng là 59/60 lần chọn công cụ và 44/45 thao tác sau xác nhận hoặc từ chối. Xác nhận cuối của lượt chạy bị chặn do Git HEAD thay đổi. Kết quả kiểm tra từ hồ sơ đã lưu chỉ dùng để tìm lỗi.
+
+Đợt thử đầu của bản sửa tiếp theo gặp lỗi đặt trước token ở 4/5 ca khi chạy song song. Hồ sơ lỗi được giữ nguyên. Đợt thử riêng chạy tuần tự có 9 phản hồi Luna, 40.370 token đã đối soát và đủ 5/5 ca. Đề xuất tra cứu được giữ qua các lượt và hủy thành công sau thao tác từ chối. Sơ đồ luồng hiển thị, bấm được trong Chrome. Ca giao dịch chưa xác nhận chọn đúng hành động cần kiểm tra. Chấm ngữ nghĩa của đợt này đang chờ hạn mức Codex.
+
+### Kiểm chứng dialogue-20
+
+82 kiểm thử backend đạt với PostgreSQL thử, gồm kiểm tra rằng một câu hỏi thiếu dữ kiện và chưa rõ đối tượng không tự biến thành phép so sánh. Khi người dùng yêu cầu so sánh rõ, trình kiểm chứng vẫn giữ hai số đo và trích dẫn tương ứng.
+
+Lượt mới hoàn tất 300/300 ca trên commit cố định `5302043`. Đã đối soát 634 lượt Luna và 2.752.634 token, không có giao dịch chưa rõ. Chrome hiển thị và thao tác được 98/98 khối. Các chỉ tiêu quan sát gồm 30/30 ca giao diện chính, 30/30 ca bộ nhớ, 59/60 ca đủ bằng chứng bắt buộc, 56/60 ca chọn đúng hành động và 44/45 ca thực thi sau thao tác người dùng. Kết quả nội dung và bất đồng ở lượt chấm lặp được ghi riêng trong báo cáo AI.
+
 ## Quan sát trên DEV v4
 
 300 danh tính tổng hợp, 630 lượt gọi Luna, 974.713 token đầu vào gồm 691.165 token được ghi nhận từ cache, 189.423 token đầu ra. Tổng 1.164.136 token khớp sổ 630 giao dịch, không còn giao dịch chưa rõ chi phí. Thời gian 262,7 giây. Mã ứng viên không thay đổi trong lượt chạy. Lượt này dùng trần 1.500.000 token. Trọng tài dùng quota ChatGPT riêng, không gọi Luna để chấm.

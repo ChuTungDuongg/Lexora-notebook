@@ -245,3 +245,29 @@ Trên 296 ca không đổi đề, điểm đạt tăng từ 239 lên 279. Có 44
 Khoảng tin cậy Wilson 95% cho tỷ lệ đạt là 89,9% đến 95,6%. Khoảng này mô tả bộ DEV tổng hợp đang dùng.
 
 Các mẫu số và ngưỡng được ghi trong [protocol v6](../eval/chat/protocol-v6.json). Báo cáo DEV chi tiết và dữ liệu chấm nằm ngoài Git. Xem [ghi chú để tiếp tục](chat-resume.md).
+
+## Hồi quy các điều kiện còn vướng ở DEV v6
+
+Vòng `round6-1919db0910384ed9910c5d428fa381fe` chạy Luna thật trên 5 ca đã khóa, gồm ba ca chặn nghiệm thu và hai ca đối chứng PDF. Codex GPT-6.1 Sol high chấm mù theo `blind-6.2`. Hai lần hiệu chuẩn đạt 5/5. Hai lần chấm năm ca hồi quy cùng đạt **5/5**, không còn ca cần duyệt trong nhóm này và chênh lệch điểm tuyệt đối trung bình bằng 0.
+
+| Ca hồi quy | Kết quả vòng v6 | Kết quả vòng mới |
+| --- | --- | --- |
+| Đối tượng không rõ trong câu hỏi về PDF | 6/10. Chỉ nêu thiếu căn cứ. | 10/10. Chỉ rõ thông tin không thể xác minh và hỏi người dùng đang nói đến đối tượng nào. |
+| Đếm cột trên ảnh | 9/10, chờ duyệt vì gói chấm thiếu bằng chứng về màu. | 10/10. Trả đúng 4 cột. Trọng tài có thêm thống kê màu lấy từ ảnh đã khóa. |
+| Yêu cầu chạy mô phỏng | 9/10, chờ duyệt phần ước tính trước khi chạy. | 10/10. Đề xuất đủ tham số, đợi xác nhận và trả kết quả sau khi sandbox thực thi. |
+
+Điểm v6 được giữ nguyên. Ngưỡng và đáp án của 300 ca đóng băng không đổi. Tỷ lệ 5/5 chỉ áp dụng cho nhóm hồi quy. Điểm chính thức của ứng viên mới cần toàn bộ 300 ca DEV đã chấm. Heldout vẫn khóa.
+
+Lượt đủ 300 ca `round6-608141806657484b9acf9ea82a401cbb` đã thu đủ 634 phản hồi Luna. Bước xác nhận cuối từ chối lượt vì Git HEAD đổi khi tạo commit PR. Đối chiếu cho thấy toàn bộ tệp nguồn trong bản lưu và 634 biên nhận vẫn khớp. Hồ sơ gốc giữ trạng thái không hoàn tất. Bản chấm chẩn đoán độc lập đã lưu 30/300 ca, 30 đạt đủ tiêu chí tại thời điểm dừng. Đây là sáu lô đầu và không đủ để tính điểm toàn bộ hoặc mở heldout. Tạm dừng khi còn 8% hạn mức 5 giờ để lô tiếp theo không vượt mức dự trữ 5%.
+
+Kiểm chứng hành vi trên đủ 300 ca cho thấy một ca không tạo sơ đồ theo yêu cầu, một ca làm mất đề xuất tra cứu trước khi người dùng từ chối và một ca chọn hướng hỏi thêm thay vì hướng dẫn đối chiếu giao dịch chưa xác nhận. Lượt hồi quy `round6-a7d3283bcafa4db9ac486fac87f8c915` của ứng viên kế tiếp đã qua kiểm chứng hành vi ở cả ba tình huống, còn chờ chấm ngữ nghĩa. Giữ riêng kết quả của mỗi ứng viên.
+
+### Dialogue-20
+
+Chấm mù lượt `round6-a7d3283bcafa4db9ac486fac87f8c915` cho 3/5 ca đạt đầy đủ khi tính chấm lặp. Một câu hỏi thời hạn lưu giữ đã bị chuyển thành phép so sánh thời lượng rà soát. Một ca hướng dẫn đối chiếu giao dịch bỏ sót yêu cầu phát lại và hai phiên chấm cho quyết định đạt/trượt khác nhau. Hai kết quả này được giữ nguyên.
+
+Dialogue-20 yêu cầu xác định người dùng có thực sự hỏi so sánh trước khi dùng hai số đo để trả lời một câu chưa rõ đối tượng. Với yêu cầu có cả thao tác và câu hỏi, trợ lý xử lý từng phần, nói rõ giới hạn của thao tác rồi trả lời phần còn lại. Vòng `round6-0364bbf7617b46dcb165f2ad460e50a6` dùng cùng năm ca và đạt 5/5 ở cả hai lượt chấm mù, không còn ca cần duyệt trong nhóm hồi quy.
+
+Lượt đủ 300 ca `round6-68c3001e568a4e598541d42284fdc8d0` đã hoàn thành suy luận và kiểm chứng giao diện. Lượt chấm lặp của năm ca đầu đồng thuận 4/5. Ca bất đồng nêu đúng số đo và chênh lệch nhưng diễn đạt chưa rõ cách phân loại bề mặt theo râm/nắng so với hướng sân. Giữ cả hai quyết định và ghi nhận ca này cần duyệt. Heldout vẫn khóa.
+
+Mốc tạm dừng đã chấm **120/300** ca, mỗi nhóm có 12 ca. Có 114 ca đạt ngữ nghĩa, 112 ca đạt khi tính cả điều kiện hành vi, 16/16 ca nêu thiếu căn cứ đúng và một ca chờ duyệt. Trên cùng 120 đề, dialogue-19 đạt 115 ca và dialogue-20 đạt 112 ca. Ba ca chuyển sang đạt và sáu ca chuyển sang trượt. Hai vòng dùng phiên bản gói bằng chứng chấm khác nhau. Đây là số liệu giữa vòng. Dừng ở 8% hạn mức 5 giờ để giữ mức dự trữ 5%. Lô đã lưu cuối cùng là `batch-023.json`.

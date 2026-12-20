@@ -86,3 +86,29 @@ File tổng hợp máy đọc ở checkpoint `resume-20261220-113429.json`. Báo
 Giữ DEV v6 làm mốc cố định. Với vòng sau, ưu tiên phân tích các ca ảnh thiếu căn cứ đưa cho trọng tài, quy tắc phân biệt ước tính và thực thi, việc giữ đề xuất hợp lệ qua lượt nối tiếp và các lỗi còn ghi trong báo cáo. Mọi sửa đổi bộ đề, rubric và gói bằng chứng cần được khóa trước lần suy luận mới. Chỉ đánh giá heldout theo điều kiện của chủ dự án sau khi các gate đều đạt cùng lúc.
 
 Nhánh bàn giao là `codex/chat-26`, gồm backend, đánh giá và giao diện từ `codex/neon-26`. PR hướng vào `main` ở dạng draft. Mở [báo cáo backend](chat-backend-test-report.md) để xem các kiểm thử cục bộ độc lập với điểm AI.
+
+## Vòng hồi quy điều kiện nghiệm thu
+
+Phát triển trên `codex/dev-eval-gates` từ `main` sau PR #12. Ứng viên nhắc rõ phần PDF thiếu dữ kiện và hỏi lại đối tượng bằng cụm từ đã xuất hiện trong câu hỏi. Với yêu cầu chạy mô phỏng, trợ lý đề xuất tham số và đợi xác nhận trước khi đưa kết quả. Câu hỏi chỉ yêu cầu đếm vật thể nhận câu trả lời tập trung vào đối tượng được hỏi.
+
+Vòng mới giữ nguyên 300 câu hỏi, đáp án đã khóa và ngưỡng của `chat-6-dev.1`. Rubric `blind-6.2` gửi thêm phân bố màu theo số điểm ảnh của PNG gốc và phân biệt ước tính thủ công với kết quả có thực thi. Các điểm v6 đã ghi vẫn dùng `blind-6.1`. Tập `gate_regression` gồm ba ca chặn lần trước và hai ca đối chứng PDF trên DEV. Tập này chỉ dùng để phát hiện hồi quy.
+
+Lượt hồi quy lưu tại `$env:USERPROFILE/.lexora-eval/chat-6-dev/round6-1919db0910384ed9910c5d428fa381fe`. Dùng `--judge-revision 6.2` trước `infer`, `seal` hoặc `report` khi tiếp tục. Chạy lại bộ đầy đủ bằng `infer --cohort full` với cùng frontend và trần trong ngân sách đã duyệt. Chạy `--render-only` với `display.json` của đúng lượt, lưu `browser.log`, dùng `seal` rồi mới chạy `report` theo từng lô. Các bước chấm tiếp tục lưu checkpoint sau mỗi lô. Xem [hướng dẫn kiểm chứng giao diện](chat-evaluation.md).
+
+Nếu checkout Windows báo `Snapshot mismatch` khi kiểm lineage, đối chiếu SHA-256 của `eval/chat/protocol-v5.json` và `eval/chat/judge-v5.json` với manifest v5. Hai tệp tiền nhiệm trong bản lưu dùng CRLF. Có thể khôi phục đúng byte CRLF trên cây làm việc thử để đọc lại snapshot, giữ nguyên manifest, dữ liệu đề và các tệp đã commit.
+
+Heldout chỉ được mở sau khi đủ 300 ca DEV của cùng ứng viên đã chấm, không còn ca cần duyệt và toàn bộ ngưỡng đạt đồng thời. Chỉ sau bước đó mới đóng băng ứng viên, lưu mã định danh và chạy heldout một lần.
+
+### Điểm dừng của PR #13
+
+Lượt `round6-608141806657484b9acf9ea82a401cbb` bị chặn ở xác nhận cuối do commit PR đã đổi Git HEAD giữa lúc suy luận. Mã nguồn, các tệp giao diện và biên nhận của 634 lượt gọi khớp khi đối chiếu lại. Giữ nguyên `transport.json` và chỉ dùng `diagnostic-replay.py` trong thư mục lượt để chấm chẩn đoán. Tệp `resume-pr13.json` lưu cây làm việc, đến lô chấm nào và cách tiếp tục. Đã lưu đủ `batch-000.json` đến `batch-005.json` cùng một lô chấm lặp. Lô tiếp theo dừng ở mức dự trữ hạn mức. Luồng này không cấp kết quả nghiệm thu.
+
+Ứng viên kế tiếp được thử ở `C:/Users/ADMIN/Lexora-DEV-90-Followup`. Lượt `round6-a7d3283bcafa4db9ac486fac87f8c915` đã lưu quan sát trình duyệt và vẫn chờ Codex Judge. Cấu hình cohort lưu cùng thư mục DEV gốc dưới tên `observations-6.4-gate-followup.json`. Giữ nguyên bản đã đóng băng trong quá trình chạy lượt chính thức. Chỉ tạo commit mới sau khi runner đã lưu xác nhận cuối, vì fingerprint hiện bao gồm Git HEAD.
+
+### Checkpoint dialogue-20
+
+Giữ `5302043` làm commit ứng viên. Lượt hồi quy `round6-0364bbf7617b46dcb165f2ad460e50a6` đạt 5/5 ở hai lượt chấm. Lượt đầy đủ `round6-68c3001e568a4e598541d42284fdc8d0` đã lưu `transport.json` với `complete=true` và `observations.json` cho 98 khối. Đã lưu 120/300 ca chấm, 112 ca đạt. Lô kế tiếp là `batch-024.json`. Có thể tiếp tục chấm từ dữ liệu đã lưu mà không khởi động lại PostgreSQL. Quota được kiểm trước lô mới. Mã `0743297e` có bất đồng chấm lặp. Giữ cả hai phán quyết và không mở heldout.
+
+```powershell
+python -m scripts.chat_benchmark --judge-revision 6.2 report --dev round6-68c3001e568a4e598541d42284fdc8d0 --batches 36
+```
