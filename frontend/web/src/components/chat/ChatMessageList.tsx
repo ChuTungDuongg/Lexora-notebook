@@ -32,27 +32,38 @@ import {
   type ChatRun,
 } from "@/lib/chat-api";
 import type { ChatRunActivity } from "@/lib/chat-activity";
-import type {
-  ChatDraftQuote,
-  ChatErrorBanner,
-  ChatPendingDecisionRetry,
+import {
+  isLocalOutgoingMessage,
+  type ChatDraftQuote,
+  type ChatErrorBanner,
+  type ChatPendingDecisionRetry,
+  type ChatPracticeItemState,
 } from "@/lib/chat-store";
 import { useLocale } from "@/lib/i18n";
 import { cn, formatTimestamp } from "@/lib/utils";
 import { ChatAttachmentImage } from "./ChatAttachmentImage";
+import { ChatBlockRenderer } from "./ChatBlockRenderer";
 import {
-  ChatBlockRenderer,
-  formatCompactCitationDisplay,
-} from "./ChatBlockRenderer";
-import {
-  ChatMarkdown,
-  extractRenderedMarkdownCitationIds,
-} from "./ChatMarkdown";
+  ChatCitationSourcesAccordion,
+  buildCompactCitationIndex,
+} from "./ChatCitationChip";
+import { parseFlashcardBlock } from "./ChatFlashcard";
+import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatProposalCard } from "./ChatProposalCard";
+import { parseQuickCheckBlock } from "./ChatQuickCheck";
 import {
   ChatCompletedActivitySummary,
   ChatLiveActivityCard,
 } from "./ChatRunActivity";
+
+function formatRunReason(reason: string, vi: boolean): string {
+  if (reason === "OUTPUT_TRUNCATED") {
+    return vi
+      ? "Câu trả lời vượt quá giới hạn độ dài nên bị cắt ngắn. Hãy chia nhỏ câu hỏi hoặc yêu cầu tóm tắt ngắn gọn hơn."
+      : "The response exceeded the output length limit and was truncated. Try breaking your request into smaller parts or asking for a shorter reply.";
+  }
+  return reason;
+}
 
 interface SelectionPopupState {
   messageId: string;
@@ -75,6 +86,9 @@ export function ChatMessageList({
   runsById,
   runActivity,
   runActivityByRunId,
+  practiceStateByKey,
+  onPracticeItemStateChange,
+  onResetPracticeItems,
   submitting,
   decidingActionId,
   pendingDecisionRetry,
@@ -107,6 +121,12 @@ export function ChatMessageList({
   runsById?: Record<string, ChatRun>;
   runActivity?: ChatRunActivity | null;
   runActivityByRunId?: Record<string, ChatRunActivity>;
+  practiceStateByKey?: Record<string, ChatPracticeItemState>;
+  onPracticeItemStateChange?: (
+    key: string,
+    patch: Partial<ChatPracticeItemState>,
+  ) => void;
+  onResetPracticeItems?: (keys: string[]) => void;
   submitting: boolean;
   decidingActionId: string | null;
   pendingDecisionRetry: ChatPendingDecisionRetry | null;
@@ -420,7 +440,7 @@ export function ChatMessageList({
         data-testid="chat-message-scroll"
         className={cn(
           "h-full overflow-y-auto",
-          compact ? "px-3.5 py-4" : "px-4 py-6 sm:px-6",
+          compact ? "px-3 py-3" : "px-4 py-6 sm:px-6",
         )}
       >
         <div
@@ -491,18 +511,39 @@ export function ChatMessageList({
             /* Clean, Calm Empty State */
             <div
               data-testid="chat-empty-state"
-              className="my-auto flex flex-col items-center justify-center gap-5 py-8 text-center"
+              className={cn(
+                "my-auto flex flex-col items-center justify-center text-center",
+                compact ? "gap-3 py-4" : "gap-5 py-8",
+              )}
             >
-              <div className="space-y-2">
-                <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-                  <Sparkles className="h-5 w-5" aria-hidden="true" />
+              <div className={compact ? "space-y-1.5" : "space-y-2"}>
+                <div
+                  className={cn(
+                    "mx-auto inline-flex items-center justify-center rounded-2xl bg-primary-soft text-primary",
+                    compact ? "h-9 w-9" : "h-11 w-11",
+                  )}
+                >
+                  <Sparkles
+                    className={compact ? "h-4 w-4" : "h-5 w-5"}
+                    aria-hidden="true"
+                  />
                 </div>
-                <h2 className="text-lg font-semibold tracking-tight text-ink sm:text-xl">
+                <h2
+                  className={cn(
+                    "font-semibold tracking-tight text-ink",
+                    compact ? "text-sm" : "text-lg sm:text-xl",
+                  )}
+                >
                   {vi
                     ? "Bạn muốn tìm hiểu điều gì hôm nay?"
                     : "What would you like to explore today?"}
                 </h2>
-                <p className="mx-auto max-w-md text-xs leading-relaxed text-ink-muted sm:text-sm">
+                <p
+                  className={cn(
+                    "mx-auto max-w-md leading-relaxed text-ink-muted",
+                    compact ? "text-[11.5px]" : "text-xs sm:text-sm",
+                  )}
+                >
                   {vi
                     ? "Đặt câu hỏi trực tiếp hoặc chọn nguồn PDF bên dưới để nhận câu trả lời kèm dẫn chứng xác minh."
                     : "Ask directly or select PDF sources below for answers grounded in verified citations."}
@@ -511,8 +552,8 @@ export function ChatMessageList({
 
               <div
                 className={cn(
-                  "grid w-full gap-2",
-                  compact ? "grid-cols-1" : "max-w-xl sm:grid-cols-2",
+                  "grid w-full gap-1.5",
+                  compact ? "grid-cols-1" : "max-w-xl gap-2 sm:grid-cols-2",
                 )}
               >
                 {quickPrompts.map((item) => (
@@ -521,7 +562,10 @@ export function ChatMessageList({
                     type="button"
                     data-testid="chat-quick-prompt"
                     onClick={() => onQuickPrompt(item.prompt)}
-                    className="rounded-xl border border-border bg-surface px-3.5 py-2.5 text-left text-xs font-medium text-ink transition-colors hover:border-primary/45 hover:bg-primary-soft/35 focus-visible:outline-2 focus-visible:outline-primary"
+                    className={cn(
+                      "rounded-xl border border-border bg-surface text-left text-xs font-medium text-ink transition-colors hover:border-primary/45 hover:bg-primary-soft/35 focus-visible:outline-2 focus-visible:outline-primary",
+                      compact ? "px-3 py-2" : "px-3.5 py-2.5",
+                    )}
                   >
                     {item.label}
                   </button>
@@ -533,7 +577,8 @@ export function ChatMessageList({
             <div className="space-y-6 pb-4" aria-live="polite">
               {messages.map((msg) => {
                 const isUser = msg.role === "user";
-                const isEditing = editingMsgId === msg.id;
+                const isLocalOutgoing = isUser && isLocalOutgoingMessage(msg);
+                const isEditing = !isLocalOutgoing && editingMsgId === msg.id;
 
                 if (isUser) {
                   return (
@@ -541,6 +586,8 @@ export function ChatMessageList({
                       key={msg.id}
                       data-testid="chat-message-user"
                       data-message-id={msg.id}
+                      data-local-outgoing={isLocalOutgoing ? "true" : undefined}
+                      data-run-id={msg.run_id ?? undefined}
                       className="group flex flex-col items-end gap-1.5"
                     >
                       {msg.attachment_ids.length > 0 ? (
@@ -609,7 +656,8 @@ export function ChatMessageList({
                               <span>{vi ? "Chép" : "Copy"}</span>
                             </button>
                           ) : null}
-                          {capabilities.features.branching === true ? (
+                          {!isLocalOutgoing &&
+                          capabilities.features.branching === true ? (
                             <button
                               type="button"
                               data-testid="chat-edit-branch-btn"
@@ -647,66 +695,74 @@ export function ChatMessageList({
                     ? runActivityByRunId[msg.run_id]
                     : null;
 
-                // Omit redundant footer pills for citations that already have a working
-                // clickable inline [N] or block citation button, while keeping fallback
-                // footer chips for non-rendered citations with their stable original numbers.
-                const indexedCitations = msg.citations.map((cit, idx) => ({
-                  cit,
-                  number: idx + 1,
-                }));
-                let footerCitations = indexedCitations;
-                if (indexedCitations.length > 0) {
-                  const validIds = new Set(msg.citations.map((c) => c.id));
-                  const renderedInlineIds = new Set<string>();
-                  if (hasBlocks) {
-                    for (const block of msg.blocks) {
-                      if (block.kind === "text") {
-                        const textBody = block.text ?? block.fallback ?? "";
-                        const hasInlineRefs = /\[\d{1,3}\]/.test(textBody);
-                        if (hasInlineRefs) {
-                          for (const id of extractRenderedMarkdownCitationIds(
-                            textBody,
-                            msg.citations,
-                          )) {
-                            renderedInlineIds.add(id);
-                          }
-                        } else {
-                          for (const id of block.citation_ids ?? []) {
-                            if (validIds.has(id)) renderedInlineIds.add(id);
-                          }
-                        }
-                      } else {
-                        for (const id of block.citation_ids ?? []) {
-                          if (validIds.has(id)) renderedInlineIds.add(id);
-                        }
-                        if (
-                          block.kind !== "interactive_lesson" &&
-                          block.kind !== "quick_check" &&
-                          block.kind !== "parameter_chart" &&
-                          block.kind !== "process" &&
-                          block.kind !== "pyramid"
-                        ) {
-                          for (const id of extractRenderedMarkdownCitationIds(
-                            block.text || block.fallback || "",
-                            msg.citations,
-                          )) {
-                            renderedInlineIds.add(id);
-                          }
-                        }
-                      }
-                    }
-                  } else {
-                    for (const id of extractRenderedMarkdownCitationIds(
-                      msg.text,
-                      msg.citations,
-                    )) {
-                      renderedInlineIds.add(id);
+                // Deduplicate citations strictly by identical locator (version + page + label)
+                // and present them in a collapsed-by-default "N nguồn tham khảo ⌄" summary.
+                const compactCitationIndex = buildCompactCitationIndex(
+                  msg.citations,
+                );
+                const uniqueCitationEntries = compactCitationIndex.unique;
+
+                const msgRev = msg.revision || 1;
+                const practiceKeyFor = (blockId: string) =>
+                  `${msg.id}:${msgRev}:${blockId}`;
+
+                // Message-scoped active learning progress (only shown when >= 2 valid items)
+                const quickCheckSummary = (() => {
+                  if (!hasBlocks) return null;
+                  const items = msg.blocks
+                    .filter((b) => b.kind === "quick_check")
+                    .map((b) => ({ block: b, parsed: parseQuickCheckBlock(b) }))
+                    .filter((x) => x.parsed !== null);
+                  if (items.length < 2) return null;
+                  let attempted = 0;
+                  let correct = 0;
+                  const wrongKeys: string[] = [];
+                  for (const { block, parsed } of items) {
+                    const key = practiceKeyFor(block.block_id);
+                    const st = practiceStateByKey?.[key];
+                    const choice = st?.selectedChoice;
+                    if (
+                      typeof choice === "number" &&
+                      choice >= 0 &&
+                      choice < parsed!.answers.length
+                    ) {
+                      attempted += 1;
+                      if (choice === parsed!.correct) correct += 1;
+                      else wrongKeys.push(key);
                     }
                   }
-                  footerCitations = indexedCitations.filter(
-                    ({ cit }) => !renderedInlineIds.has(cit.id),
-                  );
-                }
+                  return {
+                    total: items.length,
+                    attempted,
+                    correct,
+                    wrongKeys,
+                  };
+                })();
+
+                const flashcardSummary = (() => {
+                  if (!hasBlocks) return null;
+                  const items = msg.blocks
+                    .filter((b) => b.kind === "flashcard")
+                    .map((b) => ({ block: b, parsed: parseFlashcardBlock(b) }))
+                    .filter((x) => x.parsed !== null);
+                  if (items.length < 2) return null;
+                  let revealed = 0;
+                  let known = 0;
+                  const againKeys: string[] = [];
+                  for (const { block } of items) {
+                    const key = practiceKeyFor(block.block_id);
+                    const st = practiceStateByKey?.[key];
+                    if (st?.revealed) revealed += 1;
+                    if (st?.selfGrade === "known") known += 1;
+                    else if (st?.selfGrade === "again") againKeys.push(key);
+                  }
+                  return {
+                    total: items.length,
+                    revealed,
+                    known,
+                    againKeys,
+                  };
+                })();
 
                 return (
                   <article
@@ -725,19 +781,128 @@ export function ChatMessageList({
                       />
                     ) : null}
 
+                    {quickCheckSummary ? (
+                      <div
+                        data-testid="practice-progress-bar"
+                        data-practice-kind="quick_check"
+                        data-attempted={quickCheckSummary.attempted}
+                        data-correct={quickCheckSummary.correct}
+                        data-total={quickCheckSummary.total}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span className="font-semibold text-ink">
+                            {vi
+                              ? `Tiến độ: ${quickCheckSummary.attempted}/${quickCheckSummary.total} đã thử · ${quickCheckSummary.correct}/${quickCheckSummary.total} đúng`
+                              : `Progress: ${quickCheckSummary.attempted}/${quickCheckSummary.total} attempted · ${quickCheckSummary.correct}/${quickCheckSummary.total} correct`}
+                          </span>
+                          <div
+                            aria-hidden="true"
+                            className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-border sm:block"
+                          >
+                            <div
+                              className="h-full rounded-full bg-primary transition-all"
+                              style={{
+                                width: `${Math.round((quickCheckSummary.correct / quickCheckSummary.total) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                        {quickCheckSummary.wrongKeys.length > 0 && onResetPracticeItems ? (
+                          <button
+                            type="button"
+                            data-testid="practice-retry-wrong-btn"
+                            onClick={() =>
+                              onResetPracticeItems(quickCheckSummary.wrongKeys)
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-warning/45 bg-warning-bg px-2.5 py-1 text-[11px] font-semibold text-warning transition-colors hover:border-warning"
+                          >
+                            <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>
+                              {vi
+                                ? `Thử lại câu sai (${quickCheckSummary.wrongKeys.length})`
+                                : `Retry wrong (${quickCheckSummary.wrongKeys.length})`}
+                            </span>
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {flashcardSummary ? (
+                      <div
+                        data-testid="practice-progress-bar"
+                        data-practice-kind="flashcard"
+                        data-revealed={flashcardSummary.revealed}
+                        data-known={flashcardSummary.known}
+                        data-total={flashcardSummary.total}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span className="font-semibold text-ink">
+                            {vi
+                              ? `Thẻ ghi nhớ: ${flashcardSummary.revealed}/${flashcardSummary.total} đã lật · ${flashcardSummary.known}/${flashcardSummary.total} đã nhớ`
+                              : `Flashcards: ${flashcardSummary.revealed}/${flashcardSummary.total} revealed · ${flashcardSummary.known}/${flashcardSummary.total} known`}
+                          </span>
+                          <div
+                            aria-hidden="true"
+                            className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-border sm:block"
+                          >
+                            <div
+                              className="h-full rounded-full bg-primary transition-all"
+                              style={{
+                                width: `${Math.round((flashcardSummary.known / flashcardSummary.total) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                        {flashcardSummary.againKeys.length > 0 && onResetPracticeItems ? (
+                          <button
+                            type="button"
+                            data-testid="practice-retry-wrong-btn"
+                            onClick={() =>
+                              onResetPracticeItems(flashcardSummary.againKeys)
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-warning/45 bg-warning-bg px-2.5 py-1 text-[11px] font-semibold text-warning transition-colors hover:border-warning"
+                          >
+                            <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>
+                              {vi
+                                ? `Ôn lại thẻ chưa nhớ (${flashcardSummary.againKeys.length})`
+                                : `Review missed (${flashcardSummary.againKeys.length})`}
+                            </span>
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     <div className="space-y-3">
                       {hasBlocks ? (
-                        msg.blocks.map((block) => (
+                        msg.blocks.map((block) => {
+                          const pKey = practiceKeyFor(block.block_id);
+                          return (
                           <ChatBlockRenderer
                             key={block.block_id}
                             messageId={msg.id}
-                            messageRevision={msg.revision || 1}
+                            messageRevision={msgRev}
                             block={block}
                             citations={msg.citations}
                             resolvingCitationKey={resolvingCitationKey}
                             activeCitationId={activeCitationId}
                             onOpenCitation={(cid) => onOpenCitation(msg.id, cid)}
                             compact={compact}
+                            practiceItemState={
+                              block.kind === "quick_check" ||
+                              block.kind === "flashcard"
+                                ? (practiceStateByKey?.[pKey] ?? null)
+                                : undefined
+                            }
+                            onPracticeItemStateChange={
+                              (block.kind === "quick_check" ||
+                                block.kind === "flashcard") &&
+                              onPracticeItemStateChange
+                                ? (patch) => onPracticeItemStateChange(pKey, patch)
+                                : undefined
+                            }
                             onAskAboutVisual={(
                               blockId,
                               messageRev,
@@ -760,7 +925,8 @@ export function ChatMessageList({
                               });
                             }}
                           />
-                        ))
+                          );
+                        })
                       ) : (
                         <ChatMarkdown
                           content={msg.text}
@@ -773,63 +939,17 @@ export function ChatMessageList({
                       )}
                     </div>
 
-                    {/* Citations Footer Strip */}
-                    {footerCitations.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {footerCitations.map(({ cit, number }) => {
-                          const key = `${msg.id}:${cit.id}`;
-                          const isResolving = resolvingCitationKey === key;
-                          const display = formatCompactCitationDisplay(cit, vi);
-                          return (
-                            <button
-                              key={cit.id}
-                              type="button"
-                              disabled={Boolean(resolvingCitationKey)}
-                              data-testid="chat-citation-pill"
-                              data-citation-id={cit.id}
-                              data-citation-index={number}
-                              title={display.hoverTitle}
-                              aria-label={
-                                vi
-                                  ? `Mở nguồn [${number}]: ${display.hoverTitle}`
-                                  : `Open source [${number}]: ${display.hoverTitle}`
-                              }
-                              onClick={() => onOpenCitation(msg.id, cit.id)}
-                              className={cn(
-                                "inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition-colors",
-                                activeCitationId === cit.id
-                                  ? "border-primary bg-primary-soft font-semibold text-primary"
-                                  : "border-border bg-surface text-ink-secondary hover:border-primary/45 hover:text-ink",
-                              )}
-                            >
-                              <span className="shrink-0 font-mono font-semibold text-primary">
-                                [{number}]
-                              </span>
-                              {display.pageTag ? (
-                                <span className="shrink-0 font-mono font-semibold text-ink">
-                                  {display.pageTag}
-                                </span>
-                              ) : null}
-                              {display.titleText ? (
-                                <span
-                                  className={cn(
-                                    "min-w-0 truncate",
-                                    compact ? "max-w-[160px]" : "max-w-[220px]",
-                                  )}
-                                >
-                                  {display.titleText}
-                                </span>
-                              ) : null}
-                              {isResolving ? (
-                                <Loader2
-                                  className="h-3 w-3 shrink-0 animate-spin text-primary"
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
+                    {/* Collapsible Sources Summary (default collapsed; deduplicated by locator) */}
+                    {uniqueCitationEntries.length > 0 ? (
+                      <ChatCitationSourcesAccordion
+                        messageId={msg.id}
+                        entries={uniqueCitationEntries}
+                        resolvingCitationKey={resolvingCitationKey}
+                        activeCitationId={activeCitationId}
+                        onOpenCitation={onOpenCitation}
+                        compact={compact}
+                        vi={vi}
+                      />
                     ) : null}
 
                     {/* Multi-step Research Calls Summary (if run has usage.calls) */}
@@ -1127,7 +1247,7 @@ export function ChatMessageList({
                   className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning-bg p-3 text-xs text-warning"
                 >
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <p className="text-ink">{activeRun.reason}</p>
+                  <p className="text-ink">{formatRunReason(activeRun.reason, vi)}</p>
                 </div>
               ) : null}
 
@@ -1138,7 +1258,7 @@ export function ChatMessageList({
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <p className="text-ink">{activeRun.reason}</p>
+                    <p className="text-ink">{formatRunReason(activeRun.reason, vi)}</p>
                   </div>
                   {!messages.some((m) => m.run_id === activeRun.run_id)
                     ? renderResearchCallsCard(activeRun)

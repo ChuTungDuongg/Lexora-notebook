@@ -34,6 +34,8 @@ export interface ChatFeatureFlags {
   read_link: boolean;
   regenerate?: boolean;
   branching?: boolean;
+  quick_check_choices?: boolean;
+  knowledge_scope?: boolean;
 }
 
 export interface ChatLimits {
@@ -154,7 +156,15 @@ export interface ChatParameterChartTimeControls {
 
 export interface ChatMessageBlock {
   block_id: string;
-  kind: "text" | "parameter_chart" | "process" | "pyramid" | string;
+  kind:
+    | "text"
+    | "parameter_chart"
+    | "process"
+    | "pyramid"
+    | "interactive_lesson"
+    | "quick_check"
+    | "flashcard"
+    | string;
   schema_version: number;
   text?: string;
   fallback: string;
@@ -298,6 +308,8 @@ export interface CreateTurnFeedbackPayload {
 }
 
 export type ChatVisualRequest = "parameter_chart" | "process" | "pyramid";
+
+export type ChatKnowledgeScope = "auto" | "documents";
 
 export type ChatAnalysisTask =
   | "compare_metrics"
@@ -664,6 +676,7 @@ export interface CreateChatTurnPayload {
   attachment_ids?: string[];
   external_search?: boolean;
   research_query?: string;
+  knowledge_scope?: "documents";
   feedback?: CreateTurnFeedbackPayload;
   visual?: ChatVisualRequest;
   analysis?: ChatAnalysisPayload;
@@ -889,6 +902,48 @@ export async function deleteChatConversation(
           options.idempotencyKey || generateChatIdempotencyKey("conv_del"),
       },
       body: JSON.stringify(payload),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+      skipWorkspaceNotify: true,
+    },
+  );
+}
+
+export interface ChatQuickCheckChoicesResponse {
+  choices: Record<string, number>;
+}
+
+export interface ChatQuickCheckChoiceResult {
+  choice: number;
+  passed: boolean;
+}
+
+export async function fetchChatQuickCheckChoices(
+  conversationId: string,
+  messageId: string,
+  signal?: AbortSignal,
+): Promise<ChatQuickCheckChoicesResponse> {
+  return apiFetch<ChatQuickCheckChoicesResponse>(
+    `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/quick-check-choices`,
+    { signal, skipWorkspaceNotify: true },
+  );
+}
+
+export async function saveChatQuickCheckChoice(
+  conversationId: string,
+  messageId: string,
+  blockId: string,
+  payload: { choice: number },
+  options: {
+    csrfToken?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ChatQuickCheckChoiceResult> {
+  return apiFetch<ChatQuickCheckChoiceResult>(
+    `/api/chat/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/quick-check-choices/${encodeURIComponent(blockId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ choice: payload.choice }),
       csrfToken: options.csrfToken,
       signal: options.signal,
       skipWorkspaceNotify: true,

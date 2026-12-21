@@ -1,10 +1,15 @@
 "use client";
 
 import { Fragment, useState, type ReactNode } from "react";
-import { Check, Copy, Loader2 } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import type { ChatCitation } from "@/lib/chat-api";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import {
+  ChatCitationChip,
+  buildCompactCitationIndex,
+  type IndexedCitationEntry,
+} from "./ChatCitationChip";
 
 const MAX_CODE_BLOCK_CHARS = 12_000;
 const MAX_MATH_CHARS = 2_000;
@@ -97,11 +102,6 @@ function CodeBlock({
       ) : null}
     </div>
   );
-}
-
-interface CitationIndexEntry {
-  index: number;
-  citation: ChatCitation;
 }
 
 const INLINE_TOKEN_PATTERN_SOURCE =
@@ -222,7 +222,7 @@ function renderInlineTokens(
   text: string,
   options: {
     messageId?: string;
-    citationByIndex: Map<number, CitationIndexEntry>;
+    citationByOriginalNumber: Map<number, IndexedCitationEntry>;
     resolvingCitationKey?: string | null;
     activeCitationId?: string | null;
     onOpenCitation?: (citationId: string) => void;
@@ -258,7 +258,7 @@ function renderInlineTokens(
       nodes.push(
         <span
           key={`m-${keyCounter}`}
-          className="inline-block rounded bg-canvas px-1.5 py-0.5 font-mono text-[0.9em] italic text-ink"
+          className="inline-block max-w-full overflow-x-auto align-bottom rounded bg-canvas px-1.5 py-0.5 font-mono text-[0.9em] italic text-ink"
           aria-label={expr}
         >
           {expr}
@@ -302,41 +302,20 @@ function renderInlineTokens(
       );
     } else if (match[4] !== undefined) {
       const num = Number.parseInt(match[4], 10);
-      const entry = options.citationByIndex.get(num);
+      const entry = options.citationByOriginalNumber.get(num);
       if (entry && options.onOpenCitation) {
-        const resolveKey = options.messageId
-          ? `${options.messageId}:${entry.citation.id}`
-          : entry.citation.id;
-        const isResolving = options.resolvingCitationKey === resolveKey;
-        const isActive = options.activeCitationId === entry.citation.id;
         nodes.push(
-          <button
+          <ChatCitationChip
             key={`cit-${keyCounter}`}
-            type="button"
-            disabled={Boolean(options.resolvingCitationKey)}
-            data-testid="chat-inline-citation-btn"
-            data-citation-id={entry.citation.id}
-            data-citation-index={entry.index}
-            aria-label={
-              options.vi
-                ? `Mở nguồn [${entry.index}]: ${entry.citation.label}`
-                : `Open source [${entry.index}]: ${entry.citation.label}`
-            }
-            title={entry.citation.label}
-            onClick={() => options.onOpenCitation?.(entry.citation.id)}
-            className={cn(
-              "mx-0.5 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded px-1 align-baseline font-mono text-[10.5px] font-semibold leading-none transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60",
-              isActive
-                ? "bg-primary text-on-primary"
-                : "bg-primary-soft text-primary hover:bg-primary hover:text-on-primary",
-            )}
-          >
-            {isResolving ? (
-              <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
-            ) : (
-              `[${entry.index}]`
-            )}
-          </button>,
+            number={entry.number}
+            citation={entry.citation}
+            messageId={options.messageId}
+            resolvingCitationKey={options.resolvingCitationKey}
+            activeCitationId={options.activeCitationId}
+            onOpenCitation={options.onOpenCitation}
+            vi={options.vi}
+            testId="chat-inline-citation-btn"
+          />,
         );
       } else {
         nodes.push(token);
@@ -397,14 +376,12 @@ export function ChatMarkdown({
   const { locale } = useLocale();
   const vi = locale === "vi";
 
-  const citationByIndex = new Map<number, CitationIndexEntry>();
-  citations.forEach((cit, idx) => {
-    citationByIndex.set(idx + 1, { index: idx + 1, citation: cit });
-  });
+  const { byOriginalNumber: citationByOriginalNumber } =
+    buildCompactCitationIndex(citations);
 
   const inlineOpts = {
     messageId,
-    citationByIndex,
+    citationByOriginalNumber,
     resolvingCitationKey,
     activeCitationId,
     onOpenCitation,
@@ -464,11 +441,18 @@ export function ChatMarkdown({
       blocks.push(
         <div
           key={`math-${i}`}
-          className="my-2.5 overflow-x-auto rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-center font-mono text-xs text-ink"
+          className="my-2.5 max-w-full overflow-x-auto rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-center font-mono text-xs text-ink"
         >
-          {expr}
+          <span className="inline-block whitespace-pre">{expr}</span>
         </div>,
       );
+      continue;
+    }
+
+    // Horizontal rule --- or ***
+    if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) {
+      blocks.push(<hr key={`hr-${i}`} className="my-3 border-border" />);
+      i += 1;
       continue;
     }
 
@@ -530,13 +514,16 @@ export function ChatMarkdown({
       blocks.push(
         <div
           key={`tbl-${i}`}
-          className="my-2.5 overflow-x-auto rounded-xl border border-border bg-surface"
+          className="my-2.5 max-w-full overflow-x-auto rounded-xl border border-border bg-surface"
         >
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="w-full min-w-max border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-surface-muted text-ink-secondary">
                 {headers.map((h, idx) => (
-                  <th key={idx} className="px-3 py-2 font-semibold">
+                  <th
+                    key={idx}
+                    className="max-w-[240px] whitespace-normal break-words px-3 py-2 font-semibold"
+                  >
                     {renderInlineTokens(h, inlineOpts)}
                   </th>
                 ))}
@@ -546,7 +533,10 @@ export function ChatMarkdown({
               {rows.map((row, rIdx) => (
                 <tr key={rIdx} className="hover:bg-canvas/40">
                   {headers.map((_, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-ink">
+                    <td
+                      key={cIdx}
+                      className="max-w-[260px] whitespace-normal break-words px-3 py-2 align-top text-ink"
+                    >
                       {renderInlineTokens(row[cIdx] ?? "", inlineOpts)}
                     </td>
                   ))}
@@ -654,5 +644,9 @@ export function ChatMarkdown({
     );
   }
 
-  return <div className={cn("text-[14px] text-ink", className)}>{blocks}</div>;
+  return (
+    <div className={cn("min-w-0 break-words text-[14px] text-ink", className)}>
+      {blocks}
+    </div>
+  );
 }

@@ -1,0 +1,100 @@
+{
+  "dataset": "reader-50.v1",
+  "count": 50,
+  "heldout": "OWNER_EMBARGO",
+  "files": {
+    "inputs.json": "e2e7e5d7d4dcaa629c73e3792808a9747ba9c1e3ad5ae462c2367d4a61ac5d3c",
+    "oracle.json": "2f4c76b7142b6dceccc1db19f6fe06345d35147fd558f1b1a0515a80da2e5f32",
+    "fixtures.json": "ed9b29471ba9b62e5f4c180a07d80fad054783bea4c9aa9f86367e5848e6922a",
+    "smoke-10.json": "c2a30e881a2894e7dc82a9c9cb75c2a396c074af4270b2a16ec69bba440760d6",
+    "schemas.json": "b6cd1a4afc8206627903a85d77ed5adcc9dd5f57d105c809e87b189b5d4fa148",
+    "rubric.json": "8eb72dc80db5abac2b838a8f1b26ccf180b27bd25f5d85ac1f85984ef10aaa57",
+    "calibration.json": "13221a26ba41e859ff4dbed10412ad6be61da39d2f05f46ea4ed0fc40762dfa5"
+  },
+  "assets": {
+    "light": {
+      "path": "sample.pdf",
+      "kind": "project_sample",
+      "language": "en",
+      "layout": "three pages, two columns, diagrams",
+      "source": "Lexora project sample",
+      "permission": "Existing repository evaluation sample",
+      "version": 1,
+      "sha256": "ec947e3a357e01a08af9357c26c8735a93666d31751f0bf200961a40522095da",
+      "pages": 3,
+      "extraction": "text",
+      "translation": "case-specific, must be provisioned and verified before live",
+      "real_world_status": "PROJECT_SAMPLE"
+    },
+    "market": {
+      "path": "docs/samples/market-days.pdf",
+      "kind": "project_sample",
+      "language": "en",
+      "layout": "single page, table",
+      "source": "Lexora project sample",
+      "permission": "Existing repository evaluation sample",
+      "version": 1,
+      "sha256": "f0686180a0683c93c15ddf3e056130e772669ad943a3f4b8a829d56cf46acebe",
+      "pages": 1,
+      "extraction": "text",
+      "translation": "case-specific, must be provisioned and verified before live",
+      "real_world_status": "PROJECT_SAMPLE"
+    },
+    "water": {
+      "path": "eval/reader/v1/assets/water.pdf",
+      "kind": "synthetic_replacement",
+      "language": "vi",
+      "layout": "nine pages, repeated header, table",
+      "source": "Original authored evaluation fixture",
+      "permission": "Original fictional source for this evaluation",
+      "version": 1,
+      "sha256": "63f408b20e6558c7ccce18dbe9fdb895b17012edf3dfc69e2eb255b45091e34c",
+      "pages": 9,
+      "extraction": "text",
+      "translation": "case-specific, must be provisioned and verified before live",
+      "real_world_status": "BLOCKED_ASSET"
+    },
+    "survey": {
+      "path": "eval/reader/v1/assets/survey.pdf",
+      "kind": "synthetic_replacement",
+      "language": "en",
+      "layout": "six pages, two columns, table",
+      "source": "Original authored evaluation fixture",
+      "permission": "Original fictional source for this evaluation",
+      "version": 1,
+      "sha256": "4bb4388950d7268aaef002536dc857fb10b4b919f1fb79fe54a092aacd130614",
+      "pages": 6,
+      "extraction": "text",
+      "translation": "case-specific, must be provisioned and verified before live",
+      "real_world_status": "BLOCKED_ASSET"
+    },
+    "lab": {
+      "path": "eval/reader/v1/assets/lab.pdf",
+      "kind": "synthetic_replacement",
+      "language": "vi",
+      "layout": "six pages, step-by-step text, table",
+      "source": "Original authored evaluation fixture",
+      "permission": "Original fictional source for this evaluation",
+      "version": 1,
+      "sha256": "f3c25b1b470816c55fb77e864fbb14dc2434889c0e5fe881ce2bd9d8b6de2b47",
+      "pages": 6,
+      "extraction": "text",
+      "translation": "case-specific, must be provisioned and verified before live",
+      "real_world_status": "BLOCKED_ASSET"
+    },
+    "lab2": {
+      "path": "eval/reader/v1/assets/lab2.pdf",
+      "kind": "synthetic_replacement",
+      "language": "vi",
+      "layout": "version 2, revised results",
+      "source": "Original authored evaluation fixture",
+      "permission": "Original fictional source for this evaluation",
+      "version": 2,
+      "sha256": "b6c121230e6545c875e34fe3863f9b2d81c61314028b67e3f38ba80eae0878bb",
+      "pages": 6,
+      "extraction": "text",
+      "translation": "case-specific, must be provisioned and verified before live",
+      "real_world_status": "BLOCKED_ASSET"
+    }
+  }
+}

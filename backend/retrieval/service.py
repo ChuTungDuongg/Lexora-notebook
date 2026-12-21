@@ -167,7 +167,7 @@ class Retrieval:
         if words and versions:
             for name, terms in (
                 ("A", direct_terms(words) if mode == "D" else words),
-                ("B", expand(words)),
+                ("B", expand(words, preserve_accents=self.settings.chat_reader_rc2)),
                 ("C", words),
             ):
                 if mode not in (name, "D") or not terms:

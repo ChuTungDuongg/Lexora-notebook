@@ -1,0 +1,1007 @@
+{
+  "inputs": {
+    "$defs": {
+      "Case": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^R1-[TSPVCBA][0-9]{2}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "asset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset"
+          },
+          "locale": {
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "setup": {
+            "$ref": "#/$defs/Setup"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/$defs/InputTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "asset",
+          "locale",
+          "tags",
+          "setup",
+          "turns"
+        ],
+        "title": "Case",
+        "type": "object"
+      },
+      "InputTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vi",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Locale"
+          }
+        },
+        "required": [
+          "query",
+          "scope"
+        ],
+        "title": "InputTurn",
+        "type": "object"
+      },
+      "Scope": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "document",
+              "page",
+              "selection"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Anchor"
+          }
+        },
+        "required": [
+          "type",
+          "asset"
+        ],
+        "title": "Scope",
+        "type": "object"
+      },
+      "Setup": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "reader",
+              "missing_credentials"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "translation": {
+            "enum": [
+              "saved",
+              "absent",
+              "any"
+            ],
+            "title": "Translation",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "translation"
+        ],
+        "title": "Setup",
+        "type": "object"
+      }
+    },
+    "items": {
+      "$ref": "#/$defs/Case"
+    },
+    "type": "array"
+  },
+  "oracle": {
+    "$defs": {
+      "Budget": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "minimum": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "minimum": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "minimum": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "Budget",
+        "type": "object"
+      },
+      "Checks": {
+        "additionalProperties": false,
+        "properties": {
+          "cite": {
+            "title": "Cite",
+            "type": "boolean"
+          },
+          "language": {
+            "title": "Language",
+            "type": "boolean"
+          },
+          "plain_explanation": {
+            "title": "Plain Explanation",
+            "type": "boolean"
+          },
+          "blocks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Blocks",
+            "type": "object"
+          },
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cite",
+          "language",
+          "plain_explanation",
+          "blocks",
+          "actions"
+        ],
+        "title": "Checks",
+        "type": "object"
+      },
+      "Evidence": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "page": {
+            "minimum": 1,
+            "title": "Page",
+            "type": "integer"
+          },
+          "anchor": {
+            "title": "Anchor",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset",
+          "page",
+          "anchor",
+          "required"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "Oracle": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "behavior": {
+            "title": "Behavior",
+            "type": "string"
+          },
+          "avoid": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid",
+            "type": "array"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/$defs/Evidence"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "critical": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Critical",
+            "type": "array"
+          },
+          "not_applicable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Applicable",
+            "type": "array"
+          },
+          "summary_sections": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Summary Sections",
+            "type": "array"
+          },
+          "minimum_fact_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Fact Coverage"
+          },
+          "checks": {
+            "$ref": "#/$defs/Checks"
+          },
+          "budget": {
+            "$ref": "#/$defs/Budget"
+          }
+        },
+        "required": [
+          "id",
+          "behavior",
+          "avoid",
+          "facts",
+          "critical",
+          "not_applicable",
+          "summary_sections",
+          "minimum_fact_coverage",
+          "checks",
+          "budget"
+        ],
+        "title": "Oracle",
+        "type": "object"
+      }
+    },
+    "items": {
+      "$ref": "#/$defs/Oracle"
+    },
+    "type": "array"
+  },
+  "observation": {
+    "$defs": {
+      "Action": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "expected": {
+            "default": "",
+            "title": "Expected",
+            "type": "string"
+          },
+          "actual": {
+            "default": "",
+            "title": "Actual",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "passed"
+        ],
+        "title": "Action",
+        "type": "object"
+      },
+      "Block": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 30,
+            "minimum": 1,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "Block",
+        "type": "object"
+      },
+      "Citation": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Asset"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Anchor"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opened"
+        ],
+        "title": "Citation",
+        "type": "object"
+      },
+      "ObservedScope": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "none",
+              "document",
+              "page",
+              "selection",
+              "document_versions",
+              "notebook",
+              "library",
+              "owned_library"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "asset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Asset"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Anchor"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ObservedScope",
+        "type": "object"
+      },
+      "RenderedTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "turn_id": {
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/$defs/ObservedScope"
+          },
+          "rendered_text": {
+            "title": "Rendered Text",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/$defs/Block"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/$defs/Action"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/$defs/Citation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "browser_errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Browser Errors",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "turn_id",
+          "run_id",
+          "conversation_id",
+          "status",
+          "scope",
+          "rendered_text",
+          "blocks",
+          "actions",
+          "citations",
+          "browser_errors"
+        ],
+        "title": "RenderedTurn",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "schema": {
+        "const": "reader-observation.v1",
+        "title": "Schema",
+        "type": "string"
+      },
+      "case_id": {
+        "title": "Case Id",
+        "type": "string"
+      },
+      "fingerprint": {
+        "title": "Fingerprint",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "offline",
+          "replay",
+          "live_api",
+          "live_reader"
+        ],
+        "title": "Kind",
+        "type": "string"
+      },
+      "turns": {
+        "items": {
+          "$ref": "#/$defs/RenderedTurn"
+        },
+        "title": "Turns",
+        "type": "array"
+      }
+    },
+    "required": [
+      "schema",
+      "case_id",
+      "fingerprint",
+      "kind",
+      "turns"
+    ],
+    "title": "Observation",
+    "type": "object"
+  },
+  "receipt": {
+    "$defs": {
+      "Attempt": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "input_tokens": {
+            "minimum": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "minimum": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "provider_tokens": {
+            "minimum": 0,
+            "title": "Provider Tokens",
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cached Input Tokens"
+          }
+        },
+        "required": [
+          "id",
+          "operation_id",
+          "status",
+          "input_tokens",
+          "output_tokens",
+          "provider_tokens"
+        ],
+        "title": "Attempt",
+        "type": "object"
+      },
+      "Block": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 30,
+            "minimum": 1,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "Block",
+        "type": "object"
+      },
+      "Citation": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Asset"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Anchor"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opened"
+        ],
+        "title": "Citation",
+        "type": "object"
+      },
+      "ReceiptTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "turn_id": {
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "standard",
+              "multi_agent"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "application_cache": {
+            "title": "Application Cache",
+            "type": "boolean"
+          },
+          "wall_ms": {
+            "minimum": 0,
+            "title": "Wall Ms",
+            "type": "integer"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/$defs/Attempt"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "delivered_blocks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/Block"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delivered Blocks"
+          },
+          "source_citations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/Citation"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Citations"
+          }
+        },
+        "required": [
+          "index",
+          "turn_id",
+          "run_id",
+          "conversation_id",
+          "scope",
+          "status",
+          "mode",
+          "provider",
+          "model",
+          "simulated",
+          "application_cache",
+          "wall_ms",
+          "attempts"
+        ],
+        "title": "ReceiptTurn",
+        "type": "object"
+      },
+      "Scope": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "document",
+              "page",
+              "selection"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Anchor"
+          }
+        },
+        "required": [
+          "type",
+          "asset"
+        ],
+        "title": "Scope",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "schema": {
+        "const": "reader-receipt.v1",
+        "title": "Schema",
+        "type": "string"
+      },
+      "case_id": {
+        "title": "Case Id",
+        "type": "string"
+      },
+      "fingerprint": {
+        "title": "Fingerprint",
+        "type": "string"
+      },
+      "provenance": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "title": "Provenance",
+        "type": "object"
+      },
+      "turns": {
+        "items": {
+          "$ref": "#/$defs/ReceiptTurn"
+        },
+        "title": "Turns",
+        "type": "array"
+      }
+    },
+    "required": [
+      "schema",
+      "case_id",
+      "fingerprint",
+      "provenance",
+      "turns"
+    ],
+    "title": "Receipt",
+    "type": "object"
+  }
+}

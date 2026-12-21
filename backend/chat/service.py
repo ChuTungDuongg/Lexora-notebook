@@ -9,15 +9,28 @@ from typing import Any, TypedDict
 import psycopg
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
 from backend.ai.repository import LedgerError
 from backend.ai.responses import Outcome
 from backend.qa.evidence import digest
 from backend.vision.service import budget
 
-from .content import PROMPT_VERSION, ChatProvider, calculation, image_payload, payload, plain, verify
-from .context import build, remember_units, retrieve
-from .practice import aligned
+from . import composition
+from .content import (
+    PROMPT_VERSION,
+    STRUCTURED_OUTPUT,
+    ChatProvider,
+    calculation,
+    image_payload,
+    payload,
+    plain,
+    verify,
+    wants_source_process,
+)
+from .context import build, reading_task, remember_units, retrieval_continuity, retrieve
+from .overview import sections
+from .practice import aligned, practice_request
 from .proposals import proposal, validate_bound
 from .review import aggregate, prepare, reserve_step
 from .schemas import LIMITS, RESEARCH_LIMIT, Turn
@@ -112,6 +125,8 @@ class Chat:
             external_search=self.settings.chat_research in ("crossref", "fixture"),
             feedback=True,
             interactive=True,
+            quick_check_choices=self.settings.chat_reader_rc2 and self.settings.chat_grounded_composition,
+            knowledge_scope=self.settings.chat_reader_rc2 and self.settings.chat_grounded_composition,
             evidence=True,
             analysis=sandbox,
             temporary=True,
@@ -130,6 +145,8 @@ class Chat:
             values.pop("confirm_images")
         if not t.analysis:
             values.pop("analysis")  # Keep fingerprints of v1.1 requests stable.
+        if t.knowledge_scope == "auto":
+            values.pop("knowledge_scope")
         path = "turn:" + cid
         with self.db.connect() as c:
             conversation(c, ctx, cid, now)
@@ -156,7 +173,41 @@ class Chat:
             raise fail("IMAGE_UNAVAILABLE", 503)
         if t.attachment_ids and not mock and not t.confirm_images:
             raise fail("IMAGE_CONFIRMATION_REQUIRED", 409)
-        units, coverage = retrieve(self.search, ctx, t)
+        if t.knowledge_scope != "auto" and not self.features()["knowledge_scope"]:
+            raise fail("KNOWLEDGE_SCOPE_UNAVAILABLE", 422)
+        if t.knowledge_scope == "research" and not t.external_search:
+            raise fail("RESEARCH_QUERY_REQUIRED", 422)
+        process = wants_source_process(t.text, t.visual)
+        rc2 = self.settings.chat_reader_rc2 and t.visual in (None, "process", "pyramid")
+        compose = (
+            self.settings.chat_grounded_composition
+            and not mock
+            and t.scope.type in ("document", "document_versions", "page", "selection")
+            and t.mode == "standard"
+            and not (t.attachment_ids or t.feedback or t.analysis or t.external_search)
+            and (rc2 or not t.visual and practice_request(t.text) is None and not process)
+        )
+        if t.knowledge_scope == "documents" and not compose:
+            raise fail("DOCUMENT_SCOPE_REQUIRED", 422)
+        continuity = None
+        if compose and rc2 and t.parent_message_id:
+            with self.db.connect() as c:
+                conv = conversation(c, ctx, cid, now)
+                if conv["last_message_id"] == t.parent_message_id and not conv["active_run_id"]:
+                    continuity = retrieval_continuity(c, self.search, ctx, cid, t)
+        units, coverage = retrieve(
+            self.search,
+            ctx,
+            t,
+            read_small_page=compose or process and self.settings.chat_grounded_composition,
+            read_small_document=compose,
+            rc2=compose and rc2,
+            continuity=continuity,
+        )
+        if compose:
+            coverage["grounded_composition"] = True
+            if rc2:
+                coverage["reader_rc2"] = True
         with self.db.transaction() as c:
             rid, old = claim(c, ctx, key, path, values, now)
             if old:
@@ -240,7 +291,18 @@ class Chat:
                 return rid, b""
             remember_units(c, self.search, ctx, r, units)
             data, revision = build(c, self.search, ctx, r, self.settings.chat_memory_limit)
-            if data["scoped"] and not data["sources"]:
+            if data.get("summary_sections"):
+                summary_context = [
+                    sorted(
+                        {(data["locations"][key]["document"], data["locations"][key]["page"]) for key in keys}
+                    )
+                    for keys in data["summary_sections"]
+                ]
+                c.execute(
+                    "UPDATE chat_runs SET coverage=coverage||%s WHERE id=%s",
+                    (Jsonb({"summary_context": summary_context}), rid),
+                )
+            if data["scoped"] and not data["sources"] and not (compose and rc2 and t.knowledge_scope == "auto"):
                 complete(
                     c,
                     r,
@@ -252,8 +314,23 @@ class Chat:
                 return rid, None
             if data["sources"]:
                 event(c, rid, "sources.ready")
+            if compose and rc2:
+                c.execute(
+                    "UPDATE chat_runs SET coverage=coverage||%s WHERE id=%s",
+                    (Jsonb({"response_diagnostics": {"sent_source_ids": list(data["sources"])}}), rid),
+                )
             multi = t.mode == "multi_agent"
-            body = prepare(model, data) if multi else payload(model, data)
+            if compose:
+                if rc2:
+                    data["scope"] = t.scope.type
+                    data["knowledge_scope"] = t.knowledge_scope
+                practice = practice_request(t.text) if rc2 else None
+                output = STRUCTURED_OUTPUT
+                if practice and practice[1] > 1:
+                    output = min(9600, output + 900 * practice[1])
+                body = composition.request(model, data, output, rc2=rc2)
+            else:
+                body = prepare(model, data) if multi else payload(model, data)
             if len(body) > 64000:
                 raise fail("CONTEXT_LIMIT", 422)
             # Reserve the exact server-selected ceiling, including larger structured replies.
@@ -302,9 +379,10 @@ class Chat:
             if reused:
                 raise fail("IDEMPOTENCY_CONFLICT", 409)
             c.execute("UPDATE ai_operations SET is_simulated=%s WHERE id=%s", (int(mock), op["id"]))
+            prompt_version = "reader-rc2.1.1" if compose and rc2 else PROMPT_VERSION
             c.execute(
                 "INSERT INTO chat_meter(operation_id,model,prompt_version,run_id) VALUES(%s,%s,%s,%s)",
-                (op["id"], model, "review-1" if multi else PROMPT_VERSION, rid),
+                (op["id"], model, "review-1" if multi else prompt_version, rid),
             )
             c.execute(
                 "UPDATE chat_runs SET operation_id=%s,memory_revision=%s WHERE id=%s",
@@ -350,7 +428,7 @@ class Chat:
                 billing_status=billing,
                 reason=r["reason"],
                 is_simulated=r["simulated"],
-                coverage=r["coverage"],
+                coverage={k: v for k, v in r["coverage"].items() if k != "response_diagnostics"},
                 operation_id=r["operation_id"],
                 approval=approval,
                 usage=aggregate(c, rid, ctx.user.id)
@@ -494,7 +572,15 @@ class Chat:
             return {"phase": "done"}
 
         def dispatch(state: State) -> State:
-            self.dispatch(ctx, rid, body)
+            requested = json.loads(body)
+            shape = requested.get("text", {}).get("format", {}).get("name")
+            properties = requested.get("text", {}).get("format", {}).get("schema", {}).get("properties", {})
+            sent = (
+                set(json.loads(requested["input"])["sources"])
+                if shape == "grounded_composition" or "practice_items" in properties
+                else None
+            )
+            self.dispatch(ctx, rid, body, allowed=sent)
             return {"phase": "done"}
 
         try:
@@ -634,12 +720,13 @@ class Chat:
         try:
             result = self.gateway.answer_question(self.provider, body, attempt)
         except Exception:
-            result = Outcome(None)
+            result = Outcome(None, issue="PROVIDER_ERROR")
         elapsed = int((time.monotonic() - start) * 1000)
+        output_limit = json.loads(body)["max_output_tokens"]
         try:
-            return self.finish(ctx, rid, oid, attempt, result, elapsed, step, allowed) or []
+            return self.finish(ctx, rid, oid, attempt, result, elapsed, step, allowed, output_limit) or []
         except psycopg.Error:
-            return self.finish(ctx, rid, oid, attempt, result, elapsed, step, allowed) or []
+            return self.finish(ctx, rid, oid, attempt, result, elapsed, step, allowed, output_limit) or []
 
     def finish(
         self,
@@ -651,6 +738,7 @@ class Chat:
         elapsed: int,
         step: int,
         allowed: set[str] | None,
+        output_limit: int | None = None,
     ) -> list[str] | None:
         now = self.now()
         with self.db.transaction() as c:
@@ -662,6 +750,17 @@ class Chat:
                 raise fail()
             if op["status"] not in ("dispatched", "unknown"):
                 return None
+            diagnostics: Row = dict(row["coverage"].get("response_diagnostics", {})) if row else {}
+
+            def save_diagnostics() -> None:
+                if diagnostics:
+                    if output_limit is not None:
+                        diagnostics["max_output_tokens"] = output_limit
+                    c.execute(
+                        "UPDATE chat_runs SET coverage=coverage||%s WHERE id=%s",
+                        (Jsonb({"response_diagnostics": diagnostics}), rid),
+                    )
+
             use = result.usage
             if not use:
                 if result.rejected:
@@ -669,6 +768,8 @@ class Chat:
                 else:
                     unknown(c, oid, now)
                 if row:
+                    diagnostics["category"] = result.issue or "PROVIDER_ERROR"
+                    save_diagnostics()
                     complete(
                         c,
                         dict(row),
@@ -693,6 +794,16 @@ class Chat:
             if op["cancel_requested_at"]:
                 complete(c, dict(row), now, "cancelled")
                 return None
+            if result.issue:
+                diagnostics["category"] = result.issue
+                save_diagnostics()
+                reason = (
+                    "OUTPUT_TRUNCATED"
+                    if row["coverage"].get("reader_rc2") and result.issue == "OUTPUT_TRUNCATED"
+                    else "INVALID_RESPONSE"
+                )
+                complete(c, dict(row), now, "failed", reason=reason)
+                return None
             try:
                 live(c, ctx, now)
                 conversation(c, ctx, row["conversation_id"], now)
@@ -702,11 +813,57 @@ class Chat:
                 return None
             if allowed is not None:
                 hits = {k: h for k, h in hits.items() if k in allowed}
+            if row["coverage"].get("grounded_composition"):
+                reader_rc2 = bool(row["coverage"].get("reader_rc2"))
+                question = (
+                    one(c, "SELECT body FROM chat_messages WHERE run_id=%s AND role='user'", (rid,))["body"]
+                    if reader_rc2 else ""
+                )
+                try:
+                    state, blocks = composition.validate_blocks(
+                        result.output, hits, diagnostics, rc2=reader_rc2,
+                        requested_visual=row["options"].get("visual"), question=question,
+                        knowledge_scope=row["options"].get("knowledge_scope", "auto"),
+                    )
+                except ValueError as exc:
+                    diagnostics["category"] = (
+                        "SCHEMA_VALIDATION_FAILED"
+                        if isinstance(exc, ValidationError)
+                        and not any(
+                            item["type"] == "json_invalid"
+                            for item in exc.errors(include_input=False, include_context=False)
+                        )
+                        else "STRUCTURED_OUTPUT_INVALID"
+                    )
+                    save_diagnostics()
+                    complete(c, dict(row), now, "failed", reason="INVALID_RESPONSE")
+                else:
+                    if row["coverage"].get("reader_rc2"):
+                        diagnostics["delivered_kinds"] = [block["kind"] for block in blocks]
+                    save_diagnostics()
+                    complete(c, dict(row), now, state, blocks)
+                return None
             scoped = row["scope"]["type"] != "none"
             question = (
                 one(c, "SELECT body FROM chat_messages WHERE run_id=%s AND role='user'", (rid,))["body"]
                 if scoped
                 else ""
+            )
+            task = reading_task(row, question) if not step else {}
+            teaching, summary = task.get("teaching"), task.get("summary")
+            translations = (
+                aligned(
+                    c,
+                    ctx.user.id,
+                    hits,
+                    whole_blocks=(
+                        summary == "vi"
+                        or teaching == "vi"
+                        or practice_request(question) is not None
+                    ),
+                )
+                if scoped and not step
+                else {}
             )
             state, blocks = verify(
                 result.output,
@@ -715,9 +872,16 @@ class Chat:
                 row["options"].get("visual"),
                 question=question,
                 allow_lesson=not step and not row["options"].get("attachment_ids"),
-                translations=aligned(c, ctx.user.id, hits) if scoped and not step else {},
+                translations=translations,
+                summary=summary,
+                summary_sections=sections(hits, row["coverage"].get("summary_boundaries", {}))
+                if summary
+                else None,
+                teaching=teaching if not row["simulated"] else None,
                 order=row["scope"].get("ids") if row["scope"]["type"] == "document_versions" else None,
+                diagnostics=diagnostics,
             )
+            save_diagnostics()
             if state != "failed" and not step:
                 response = json.loads(result.output)
                 suggestion = response.get("next_action")

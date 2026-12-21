@@ -478,7 +478,7 @@ class TranslationService:
                     """SELECT DISTINCT ON (b.page_number,b.block_index,b.id)
                     t.block_id,b.page_number,b.text source_text,t.target_text,b.normalized_bbox_json bbox,
                     j.is_simulated,j.model,j.source_language,j.target_language,j.context,j.prompt_version,
-                    t.edited_at,t.sentences_json,t.job_id
+                    t.edited_at,t.original_target_text,t.edit_revision,t.sentences_json,t.job_id
                     FROM translated_blocks t JOIN translation_jobs j ON j.id=t.job_id
                     JOIN document_blocks b ON b.id=t.block_id
                     WHERE j.owner_id=%s AND j.document_version_id=%s AND j.model=%s
@@ -519,6 +519,65 @@ class TranslationService:
                 )
             ]
         return dict(job=self.public_job(job) if job else None, blocks=blocks, needs_ocr_pages=ocr)
+
+    def edit_block(self, user, version_id, block_id, job_id, revision, text=None, *, request=None):
+        version = self.gateway._authorize_document_version(user, version_id, owner_only=True, request=request)
+        if text is not None:
+            text = text.strip()
+            if not text:
+                reject("EMPTY_TRANSLATION_TEXT", "Nội dung hiệu đính không được để trống.", 422)
+            if any(ord(c) < 32 and c not in "\t\n\r" for c in text):
+                reject("INVALID_TRANSLATION_TEXT", "Nội dung chứa ký tự điều khiển không được hỗ trợ.", 422)
+        with self.db.connect() as c:
+            page = c.execute(
+                "SELECT page_number FROM document_blocks WHERE id=%s AND document_version_id=%s AND owner_id=%s",
+                (block_id, version_id, version["owner_id"]),
+            ).fetchone()
+        if not page:
+            reject("RESOURCE_NOT_FOUND", "Không tìm thấy đoạn dịch.", 404)
+        data = self.read(user, version_id, job_id=job_id, page_number=page["page_number"])
+        selected = data["job"]
+        if not selected or selected["is_simulated"] or selected["status"] not in ("completed", "partial"):
+            reject("TRANSLATION_NOT_READY", "Cần bản dịch thật đã lưu để hiệu đính.")
+        block = next((item for item in data["blocks"] if item["block_id"] == block_id), None)
+        if not block:
+            reject("RESOURCE_NOT_FOUND", "Không tìm thấy đoạn dịch.", 404)
+        with self.db.transaction() as c:
+            row = c.execute(
+                """SELECT b.target_text,b.original_target_text,b.edit_revision,b.edited_at,b.sentences_json
+                   FROM translated_blocks b
+                   JOIN translation_jobs j ON j.id=b.job_id
+                   JOIN document_versions v ON v.id=j.document_version_id AND v.owner_id=j.owner_id
+                   JOIN documents d ON d.id=v.document_id AND d.owner_id=v.owner_id
+                   WHERE b.job_id=%s AND b.block_id=%s AND b.document_version_id=%s
+                     AND j.owner_id=%s AND j.document_version_id=%s AND j.is_simulated=0
+                     AND j.status IN ('completed','partial') AND d.status='ready' AND v.status='ready'
+                   FOR UPDATE OF b,d,v""",
+                (block["job_id"], block_id, version_id, user.id, version_id),
+            ).fetchone()
+            if not row:
+                reject("RESOURCE_NOT_FOUND", "Không tìm thấy đoạn dịch.", 404)
+            if revision is not None and revision != row["edit_revision"]:
+                reject("TRANSLATION_EDIT_CONFLICT", "Đoạn dịch đã thay đổi. Hãy tải lại trước khi lưu.")
+            original = row["original_target_text"]
+            if original is None:
+                if row["edited_at"] is not None:
+                    reject("ORIGINAL_TRANSLATION_UNAVAILABLE", "Không có bản dịch máy để khôi phục đoạn này.")
+                original = row["target_text"]
+            target = original if text is None else text
+            edited_at = int(time.time()) if target != original else None
+            changed = target != row["target_text"]
+            revision = row["edit_revision"] + int(changed)
+            backup = original if edited_at is not None else None
+            if changed:
+                c.execute(
+                    """UPDATE translated_blocks
+                       SET target_text=%s,original_target_text=%s,edited_at=%s,edit_revision=%s
+                       WHERE job_id=%s AND block_id=%s""",
+                    (target, backup, edited_at, revision, block["job_id"], block_id),
+                )
+            return dict(block, target_text=target, original_target_text=backup, edited_at=edited_at,
+                        edit_revision=revision, sentences=[] if edited_at is not None else json.loads(row["sentences_json"]))
 
     def control(self, user, job_id, action):
         with self.db.connect() as conn:

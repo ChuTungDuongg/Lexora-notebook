@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -19,6 +19,7 @@ import type {
   UserQuotaResponse,
 } from "@/lib/api";
 import type { ChatAnalysisPayload, ChatMessage } from "@/lib/chat-api";
+import { isLocalOutgoingMessage } from "@/lib/chat-store";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "./ChatComposer";
@@ -42,6 +43,7 @@ export function ChatSurface({
   onOpenSidebar,
   onConversationCreated,
   onOpenAccountQuota,
+  panelControls,
 }: {
   mode: "full" | "compact";
   notebooks: NotebookItem[];
@@ -61,6 +63,7 @@ export function ChatSurface({
   onOpenSidebar?: () => void;
   onConversationCreated?: (conversationId: string) => void;
   onOpenAccountQuota?: () => void;
+  panelControls?: ReactNode;
 }) {
   const { locale } = useLocale();
   const vi = locale === "vi";
@@ -195,7 +198,10 @@ export function ChatSurface({
     }
     if (!userMsg && idx > 0) {
       for (let i = idx - 1; i >= 0; i -= 1) {
-        if (state.messages[i].role === "user") {
+        if (
+          state.messages[i].role === "user" &&
+          !isLocalOutgoingMessage(state.messages[i])
+        ) {
           userMsg = state.messages[i];
           break;
         }
@@ -214,6 +220,7 @@ export function ChatSurface({
     userMessage: ChatMessage,
     nextText: string,
   ) => {
+    if (isLocalOutgoingMessage(userMessage)) return;
     await store.sendTurn({
       text: nextText,
       parentMessageId: userMessage.parent_message_id,
@@ -232,6 +239,33 @@ export function ChatSurface({
     }
   };
 
+  const headerTitle =
+    state.activeConversation?.title ||
+    (state.temporaryMode
+      ? vi
+        ? "Chat tạm"
+        : "Temporary chat"
+      : vi
+        ? "Chat AI"
+        : "AI Chat");
+
+  const isCurrentDocScope = Boolean(
+    readerContext &&
+      state.scope.type === "document" &&
+      state.scope.document_version_id === readerContext.documentVersionId,
+  );
+  const isCurrentPageScope = Boolean(
+    readerContext &&
+      state.scope.type === "page" &&
+      state.scope.document_version_id === readerContext.documentVersionId &&
+      state.scope.page_number === readerContext.currentPage,
+  );
+  const isCurrentSelectionScope = Boolean(
+    readerContext &&
+      state.scope.type === "selection" &&
+      state.scope.document_version_id === readerContext.documentVersionId,
+  );
+
   return (
     <div
       data-testid={compact ? "chat-surface-compact" : "chat-surface-full"}
@@ -240,11 +274,16 @@ export function ChatSurface({
       {/* Top Context / Action Bar */}
       <div
         className={cn(
-          "flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface/90 backdrop-blur-xs",
-          compact ? "px-3 py-2" : "px-4 py-2.5 sm:px-6",
+          "flex shrink-0 items-center justify-between border-b border-border bg-surface/90 backdrop-blur-xs",
+          compact ? "gap-1.5 px-2.5 py-2" : "gap-2 px-4 py-2.5 sm:px-6",
         )}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 items-center",
+            compact ? "gap-1.5" : "gap-2",
+          )}
+        >
           {!compact && sidebarCollapsed && onOpenSidebar ? (
             <button
               type="button"
@@ -272,40 +311,64 @@ export function ChatSurface({
             </button>
           ) : null}
 
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {compact ? (
               <Sparkles
                 className="h-3.5 w-3.5 shrink-0 text-primary"
                 aria-hidden="true"
               />
             ) : null}
-            <h1 className="truncate text-xs font-semibold text-ink sm:text-sm">
-              {state.activeConversation?.title ||
-                (state.temporaryMode
-                  ? vi
-                    ? "Chat tạm"
-                    : "Temporary chat"
-                  : vi
-                    ? "Chat AI"
-                    : "AI Chat")}
+            <h1
+              title={headerTitle}
+              data-testid="chat-header-title"
+              className={cn(
+                "min-w-0 truncate font-semibold text-ink",
+                compact ? "text-xs" : "text-xs sm:text-sm",
+              )}
+            >
+              {headerTitle}
             </h1>
           </div>
 
           {state.temporaryMode || state.activeConversation?.temporary ? (
-            <Badge tone="warning">
-              <Clock className="mr-1 inline h-3 w-3" aria-hidden="true" />
+            <Badge
+              tone="warning"
+              className="shrink-0 whitespace-nowrap"
+              style={{
+                whiteSpace: "nowrap",
+                overflowWrap: "normal",
+                flexShrink: 0,
+                ...(compact ? { padding: "2px 7px", fontSize: "10px" } : {}),
+              }}
+            >
+              <Clock className="mr-1 inline h-3 w-3 shrink-0" aria-hidden="true" />
               {vi ? "Tạm" : "Temp"}
             </Badge>
           ) : null}
 
           {isSimulated ? (
-            <Badge tone="warning" data-testid="chat-simulated-badge">
+            <Badge
+              tone="warning"
+              data-testid="chat-simulated-badge"
+              className="shrink-0 whitespace-nowrap"
+              style={{
+                whiteSpace: "nowrap",
+                overflowWrap: "normal",
+                flexShrink: 0,
+                ...(compact ? { padding: "2px 7px", fontSize: "10px" } : {}),
+              }}
+            >
               {vi ? "Mô phỏng" : "Mock"}
             </Badge>
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div
+          className={cn(
+            "flex shrink-0 items-center",
+            compact ? "gap-1" : "gap-1.5",
+          )}
+        >
           {/* Context meter ONLY when server provides real usage fields */}
           {contextPct !== null ? (
             <span
@@ -356,12 +419,13 @@ export function ChatSurface({
                   title={vi ? "Mở rộng thành tab lớn" : "Expand to full tab"}
                   aria-label={vi ? "Mở rộng thành tab lớn" : "Expand to full tab"}
                   onClick={onExpandToFullTab}
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-primary/35 bg-primary-soft/60 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary-soft"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary-soft/60 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary-soft"
                 >
-                  <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                  <Maximize2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>{vi ? "Mở rộng" : "Expand"}</span>
                 </button>
               ) : null}
+              {panelControls}
             </>
           ) : onOpenRightDrawer ? (
             <button
@@ -405,10 +469,18 @@ export function ChatSurface({
 
       {/* Reader compact scope shortcut strip */}
       {compact && readerContext ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-canvas/40 px-3 py-1.5 text-[11px]">
-          <BookOpen className="h-3 w-3 text-primary" aria-hidden="true" />
+        <div
+          role="group"
+          aria-label={vi ? "Phạm vi tài liệu đang đọc" : "Active document scope"}
+          data-testid="reader-chat-scope-strip"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-canvas/40 px-2.5 py-1.5 text-[11px]"
+        >
+          <BookOpen className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
           <button
             type="button"
+            data-testid="reader-scope-document"
+            aria-pressed={isCurrentDocScope}
+            title={readerContext.documentTitle}
             onClick={() =>
               store.setScope(
                 {
@@ -419,8 +491,8 @@ export function ChatSurface({
               )
             }
             className={cn(
-              "rounded-full px-2 py-0.5 font-medium transition-colors",
-              state.scope.type === "document"
+              "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-medium transition-colors",
+              isCurrentDocScope
                 ? "bg-primary-soft text-primary"
                 : "text-ink-muted hover:text-ink",
             )}
@@ -429,6 +501,8 @@ export function ChatSurface({
           </button>
           <button
             type="button"
+            data-testid="reader-scope-page"
+            aria-pressed={isCurrentPageScope}
             onClick={() =>
               store.setScope(
                 {
@@ -442,8 +516,8 @@ export function ChatSurface({
               )
             }
             className={cn(
-              "rounded-full px-2 py-0.5 font-medium transition-colors",
-              state.scope.type === "page"
+              "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-medium transition-colors",
+              isCurrentPageScope
                 ? "bg-primary-soft text-primary"
                 : "text-ink-muted hover:text-ink",
             )}
@@ -455,10 +529,12 @@ export function ChatSurface({
           {readerContext.onRequestSelectionPicker ? (
             <button
               type="button"
+              data-testid="reader-scope-selection"
+              aria-pressed={isCurrentSelectionScope}
               onClick={readerContext.onRequestSelectionPicker}
               className={cn(
-                "rounded-full px-2 py-0.5 font-medium transition-colors",
-                state.scope.type === "selection"
+                "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-medium transition-colors",
+                isCurrentSelectionScope
                   ? "bg-primary-soft text-primary"
                   : "text-ink-muted hover:text-ink",
               )}
@@ -488,6 +564,11 @@ export function ChatSurface({
         runsById={state.runsById}
         runActivity={state.runActivity}
         runActivityByRunId={state.runActivityByRunId}
+        practiceStateByKey={state.practiceStateByKey}
+        onPracticeItemStateChange={(key, patch) =>
+          store.setPracticeItemState(key, patch)
+        }
+        onResetPracticeItems={(keys) => store.resetPracticeItems(keys)}
         submitting={state.submitting}
         decidingActionId={state.decidingActionId}
         pendingDecisionRetry={state.pendingDecisionRetry}
@@ -540,6 +621,8 @@ export function ChatSurface({
         onExternalSearchChange={(v) => store.setExternalSearch(v)}
         researchQuery={state.researchQuery}
         onResearchQueryChange={(q) => store.setResearchQuery(q)}
+        knowledgeScope={state.knowledgeScope}
+        onKnowledgeScopeChange={(ks) => store.setKnowledgeScope(ks)}
         temporaryMode={state.temporaryMode}
         onTemporaryModeChange={(v) => store.setTemporaryMode(v)}
         requestedVisual={state.requestedVisual}

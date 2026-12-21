@@ -660,6 +660,42 @@ export function documentVersionContentUrl(
   return download ? `${base}?download=1` : base;
 }
 
+export type TranslationExportFormat = "vi" | "bilingual";
+
+export function documentTranslationExportUrl(
+  versionId: string,
+  params: { format: TranslationExportFormat; jobId?: string | null },
+): string {
+  const sp = new URLSearchParams({ format: params.format });
+  if (params.jobId) sp.set("job_id", params.jobId);
+  return `/api/document-versions/${encodeURIComponent(versionId)}/translation/export?${sp.toString()}`;
+}
+
+export async function fetchDocumentTranslationExportPdf(
+  versionId: string,
+  params: { format: TranslationExportFormat; jobId?: string | null },
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await fetch(
+    documentTranslationExportUrl(versionId, params),
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/pdf, application/json" },
+      signal,
+    },
+  );
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  const blob = await response.blob();
+  if (!blob.size) {
+    throw new ApiError(502, "EMPTY_EXPORT_PDF", "Tệp PDF xuất ra bị trống.");
+  }
+  return blob;
+}
+
 export async function fetchProtectedPdfBytes(
   versionId: string,
   signal?: AbortSignal,
@@ -790,6 +826,8 @@ export interface TranslationBlock {
   page_number: number;
   source_text: string;
   target_text: string;
+  original_target_text?: string | null;
+  edit_revision?: number;
   bbox: number[];
   is_simulated: boolean | number;
   edited_at?: number | null;
@@ -802,6 +840,8 @@ export interface DocumentTranslation {
   job: TranslationJob | null;
   blocks: TranslationBlock[];
   needs_ocr_pages: number[];
+  export_supported?: boolean;
+  proofreading_supported?: boolean;
 }
 
 export async function estimateUploadTranslation(
@@ -833,6 +873,54 @@ export async function fetchDocumentTranslation(
   return apiFetch<DocumentTranslation>(
     `/api/document-versions/${encodeURIComponent(versionId)}/translation${qs ? `?${qs}` : ""}`,
     { signal },
+  );
+}
+
+export async function updateTranslationBlock(
+  versionId: string,
+  blockId: string,
+  payload: {
+    target_text: string;
+    job_id: string;
+    edit_revision: number;
+  },
+  options: { csrfToken?: string; signal?: AbortSignal } = {},
+): Promise<TranslationBlock> {
+  return apiFetch<TranslationBlock>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/translation/blocks/${encodeURIComponent(blockId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        target_text: payload.target_text,
+        job_id: payload.job_id,
+        edit_revision: payload.edit_revision,
+      }),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+    },
+  );
+}
+
+export async function revertTranslationBlock(
+  versionId: string,
+  blockId: string,
+  payload: {
+    job_id: string;
+    edit_revision: number;
+  },
+  options: { csrfToken?: string; signal?: AbortSignal } = {},
+): Promise<TranslationBlock> {
+  return apiFetch<TranslationBlock>(
+    `/api/document-versions/${encodeURIComponent(versionId)}/translation/blocks/${encodeURIComponent(blockId)}/revert`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        job_id: payload.job_id,
+        edit_revision: payload.edit_revision,
+      }),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+    },
   );
 }
 

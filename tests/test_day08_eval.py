@@ -4,6 +4,14 @@ import shutil
 import pytest
 
 from backend.retrieval.keywords import direct_terms, expand, fuse, tokens
+
+
+def test_rc2_expansion_preserves_vietnamese_diacritics():
+    for word, wrong in (("tim", "violet"), ("bạn", "sold"), ("gia", "price"),
+                        ("đồ", "red"), ("ống", "bees")):
+        assert wrong not in expand(tokens(word), preserve_accents=True)
+    assert expand(tokens("tím"), preserve_accents=True) == ["violet"]
+    assert "wavelength" in expand(tokens("buoc song in a vacuum"), preserve_accents=True)
 from scripts.day08_labels import ROOT, load, metrics, validate
 
 

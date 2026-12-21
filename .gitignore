@@ -21,6 +21,10 @@ output/
 *.pdf
 !sample.pdf
 !docs/samples/market-days.pdf
+!eval/reader/v1/assets/lab.pdf
+!eval/reader/v1/assets/lab2.pdf
+!eval/reader/v1/assets/survey.pdf
+!eval/reader/v1/assets/water.pdf
 docs/REA.md
 docs/Giao-dien.png
 docs/Hien-thi.png

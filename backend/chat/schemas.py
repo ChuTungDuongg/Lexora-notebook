@@ -107,6 +107,7 @@ class Turn(Strict):
     attachment_ids: list[Identifier] = Field(default_factory=list, max_length=4)
     confirm_images: bool = False
     external_search: bool = False
+    knowledge_scope: Literal["auto", "documents", "research"] = "auto"
     research_query: str | None = Field(default=None, max_length=120)
     feedback: Feedback | None = None
     visual: Literal["process", "pyramid", "parameter_chart"] | None = None
@@ -155,6 +156,7 @@ class Turn(Strict):
                 or self.scope.type != "none"
                 or self.annotations
                 or self.attachment_ids
+                or self.knowledge_scope == "documents"
             ):
                 raise ValueError("Provide a separate research query")
             self.research_query = keywords(self.research_query)

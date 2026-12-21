@@ -9,7 +9,7 @@ from test_chat import URL, send, start, write
 from test_chat import client as client
 
 from backend.ai.responses import Outcome, Usage
-from backend.chat.content import annotation, payload, safe_block, verify
+from backend.chat.content import annotation, payload, safe_block, teaching_overview_language, verify
 from backend.chat.lesson import Lesson, pipeline
 from backend.chat.proposals import proposal
 from scripts.chat_trace import capture, confirmation
@@ -492,3 +492,72 @@ def test_choice_text_visible_before_selection_and_legacy_markers_are_not_answers
     ]
     assert schema["$defs"]["QuickCheck"]["properties"]["answers"]["items"]["$ref"].endswith("/OfferedChoice")
     assert schema["$defs"]["Quiz"]["properties"]["answers"]["items"]["$ref"].endswith("/Answer")
+
+
+def test_scoped_vietnamese_teaching_is_bound_to_authorized_complete_sentences():
+    source = "Ice melt supplied the stream. The glacier shrank by 5 m."
+    hits = {"source": {"excerpt": source}}
+    request = json.loads(
+        payload("test", dict(scoped=True, sources={"source": source}, images=[], teaching="vi"))
+    )
+    assert request["text"]["format"]["schema"]["properties"]["teaching_points"]["maxItems"] >= 4
+    assert teaching_overview_language("Hãy giải thích đoạn này cho người mới bằng tiếng Việt") == "vi"
+    assert teaching_overview_language("Giải thích công thức tính lãi kép") is None
+
+    def response(passage, translation):
+        return json.dumps(
+            dict(
+                route="sources",
+                text="unused",
+                citations=["source"],
+                next_action="teach",
+                language="vi",
+                teaching_points=[dict(source="source", passage=passage, vietnamese=translation)],
+            )
+        )
+
+    state, blocks = verify(
+        response("Ice melt supplied the stream.", "Nước băng tan chảy vào dòng suối."),
+        hits,
+        True,
+        None,
+        teaching="vi",
+    )
+    assert state == "completed"
+    assert blocks[0]["text"] == "Nước băng tan chảy vào dòng suối."
+    assert blocks[0]["citation_ids"] == ["source"]
+    for passage, translation in (
+        ("The glacier shrank by 5 m.", "Sông băng ngắn đi 9 m."),
+        ("It melted five years earlier.", "Băng tan sớm hơn năm năm."),
+    ):
+        state, blocks = verify(response(passage, translation), hits, True, None, teaching="vi")
+        assert state == "insufficient_evidence"
+        assert not any(block["citation_ids"] for block in blocks)
+
+
+def test_scoped_process_preserves_order_and_citations():
+    query = "Vẽ sơ đồ quy trình và giải thích từng bước."
+    hits = {"ref": {"excerpt": "Gấp giấy lọc, đặt phễu, rót nước vào cốc."}}
+    data = dict(scoped=True, question=query, images=[], sources={"ref": hits["ref"]["excerpt"]})
+    schema = json.loads(payload("test", data))["text"]["format"]["schema"]
+    assert "source_process" in schema["required"]
+    raw = dict(route="sources", text="", citations=["ref"], language="vi")
+    steps = ["Gấp giấy lọc", "đặt phễu", "rót nước vào cốc"]
+    state, blocks = verify(
+        json.dumps(dict(raw, source_process={"source": "ref", "steps": steps})),
+        hits,
+        True,
+        None,
+        question=query,
+    )
+    assert state == "completed" and blocks[1]["kind"] == "process"
+    assert blocks[1]["citation_ids"] == ["ref"] and safe_block(blocks[1]) == blocks[1]
+    _, rejected = verify(
+        json.dumps(dict(raw, source_process={"source": "ref", "steps": steps[::-1]})),
+        hits,
+        True,
+        None,
+        question=query,
+    )
+    assert all(block["kind"] == "text" for block in rejected)
+    assert "chưa xác minh được trình tự" in rejected[-1]["text"]

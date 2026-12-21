@@ -1,19 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
+  BookMarked,
+  Check,
   CheckCircle2,
+  Copy,
   FileImage,
   FileText,
   Info,
   Languages,
   Loader2,
   Pause,
+  Pencil,
   Play,
   RotateCw,
   SlidersHorizontal,
+  Sparkles,
   Square,
+  X,
 } from "lucide-react";
 import { Badge, Button, Dialog, LoadingState } from "@/components/ui";
 import {
@@ -50,6 +56,9 @@ import {
   type LayoutPageImageState,
   TranslationLayoutPage,
 } from "./TranslationLayoutPage";
+import { TranslationEditDialog } from "./TranslationEditDialog";
+import type { GlossaryDraftPrefill } from "./GlossarySheet";
+import type { TranslationDownloadStatus } from "./ReaderDownloadMenu";
 
 const LAYOUT_RENDER_WIDTH = 1600;
 const IDLE_PAGE_IMAGE: LayoutPageImageState = { status: "idle" };
@@ -116,6 +125,10 @@ export function TranslationPanel({
   qaSelectionActive = false,
   qaSelectedKeys,
   onToggleQaSelection,
+  panelControls,
+  onAskAiWithSelection,
+  onAddToGlossary,
+  onTranslationStatusChange,
 }: {
   visible?: boolean;
   versionId: string;
@@ -138,6 +151,10 @@ export function TranslationPanel({
   qaSelectionActive?: boolean;
   qaSelectedKeys?: Set<string>;
   onToggleQaSelection?: (entry: QaSelectionEntry) => void;
+  panelControls?: ReactNode;
+  onAskAiWithSelection?: (excerpt: string) => void;
+  onAddToGlossary?: (prefill: GlossaryDraftPrefill) => void;
+  onTranslationStatusChange?: (status: TranslationDownloadStatus) => void;
 }) {
   const { locale } = useLocale();
   const t = (text: string) => workspaceText(locale, text);
@@ -175,6 +192,17 @@ export function TranslationPanel({
     key: string;
     pages: Record<number, LayoutPageImageState>;
   }>({ key: "", pages: {} });
+  const [editDialogBlockId, setEditDialogBlockId] = useState<string | null>(
+    null,
+  );
+  const [selectionMenu, setSelectionMenu] = useState<{
+    text: string;
+    blockId: string | null;
+    sourceTerm: string;
+    context: string;
+    alignmentReliable: boolean;
+  } | null>(null);
+  const [copiedSelection, setCopiedSelection] = useState(false);
 
   const idempotencyRef = useRef("");
   const highlightNonceRef = useRef(0);
@@ -234,6 +262,18 @@ export function TranslationPanel({
         if (!signal?.aborted) {
           setData(res);
           onActiveChange(!!res.job && !TERMINAL.includes(res.job.status));
+          onTranslationStatusChange?.({
+            ready: Boolean(
+              res.job &&
+                !res.job.is_simulated &&
+                (res.job.status === "completed" ||
+                  res.job.status === "partial"),
+            ),
+            status: res.job?.status ?? null,
+            jobId: res.job?.id ?? null,
+            isSimulated: Boolean(res.job?.is_simulated),
+            hasBlocks: (res.blocks?.length ?? 0) > 0,
+          });
           setLoading(false);
         }
         return res;
@@ -258,7 +298,14 @@ export function TranslationPanel({
         return null;
       }
     },
-    [versionId, onAccessError, onActiveChange, locale, releaseLayoutResources],
+    [
+      versionId,
+      onAccessError,
+      onActiveChange,
+      onTranslationStatusChange,
+      locale,
+      releaseLayoutResources,
+    ],
   );
 
   const refresh = useCallback(
@@ -560,6 +607,9 @@ export function TranslationPanel({
       !isSimulated &&
       (job.status === "completed" || job.status === "partial"),
   );
+  const proofreadingEnabled = Boolean(
+    data?.proofreading_supported && jobId && isRealFinished,
+  );
   const canUseLayout = Boolean(isRealFinished && pageGroups.length > 0);
   const effectiveViewMode: "layout" | "text" = !canUseLayout
     ? "text"
@@ -735,6 +785,49 @@ export function TranslationPanel({
     [activeLayoutKey, locale],
   );
 
+  const handleBlockProofreadUpdated = useCallback(
+    (updatedBlock: TranslationBlock) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          blocks: prev.blocks.map((block) =>
+            block.block_id === updatedBlock.block_id ? updatedBlock : block,
+          ),
+        };
+      });
+
+      if (!activeLayoutKey) return;
+      const pageNumber = updatedBlock.page_number;
+      const entryKey = `${activeLayoutKey}:${pageNumber}`;
+      const prevController = layoutControllersRef.current.get(entryKey);
+      if (prevController) {
+        prevController.abort();
+        layoutControllersRef.current.delete(entryKey);
+      }
+      const prevUrl = layoutObjectUrlsRef.current.get(entryKey);
+      if (prevUrl) {
+        URL.revokeObjectURL(prevUrl);
+        layoutObjectUrlsRef.current.delete(entryKey);
+      }
+      layoutRequestedRef.current.delete(entryKey);
+
+      if (effectiveViewMode === "layout" && visible) {
+        requestLayoutPage(pageNumber, true);
+      } else {
+        setLayoutCache((prev) => {
+          if (prev.key !== activeLayoutKey || !(pageNumber in prev.pages)) {
+            return prev;
+          }
+          const nextPages = { ...prev.pages };
+          delete nextPages[pageNumber];
+          return { key: prev.key, pages: nextPages };
+        });
+      }
+    },
+    [activeLayoutKey, effectiveViewMode, requestLayoutPage, visible],
+  );
+
   // Lazy-load translated PDF layout PNGs only for pages near the scroll viewport or currentPage.
   useEffect(() => {
     if (
@@ -846,7 +939,7 @@ export function TranslationPanel({
       lastAnchorRef.current = {
         pageNumber,
         pageRatio: ratio,
-        blockId: effectiveViewMode === "text" ? (blockId ?? null) : null,
+        blockId: blockId ?? null,
       };
       return true;
     },
@@ -1137,6 +1230,100 @@ export function TranslationPanel({
     );
   };
 
+  const handleOpenEditCurrentPage = () => {
+    const blocks = data?.blocks ?? [];
+    if (!blocks.length) return;
+    if (
+      activeHighlight?.block_id &&
+      blocks.some((b) => b.block_id === activeHighlight.block_id)
+    ) {
+      setEditDialogBlockId(activeHighlight.block_id);
+      return;
+    }
+    const pageBlock =
+      blocks.find((b) => b.page_number === currentPage) ?? blocks[0];
+    setEditDialogBlockId(pageBlock.block_id);
+  };
+
+  const handleTranslationTextMouseUp = () => {
+    if (effectiveViewMode !== "text") return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      setSelectionMenu(null);
+      return;
+    }
+    const selectedText = sel.toString().trim();
+    if (!selectedText || selectedText.length < 2) {
+      setSelectionMenu(null);
+      return;
+    }
+    const anchorEl =
+      sel.anchorNode instanceof Element
+        ? sel.anchorNode
+        : sel.anchorNode?.parentElement;
+    const blockEl = anchorEl?.closest<HTMLElement>("[data-translation-block]");
+    const blockId = blockEl?.dataset.translationBlock ?? null;
+    const sentenceEl = anchorEl?.closest<HTMLElement>(
+      "[data-source-sentence-id]",
+    );
+    const sentenceId = sentenceEl?.dataset.sourceSentenceId ?? null;
+    const matchedBlock = blockId
+      ? (data?.blocks.find((b) => b.block_id === blockId) ?? null)
+      : null;
+
+    let sourceTerm = "";
+    let alignmentReliable = false;
+    let context = "";
+    if (matchedBlock) {
+      context = matchedBlock.source_text.slice(0, 180);
+      if (sentenceId && matchedBlock.edited_at == null) {
+        const sent = matchedBlock.sentences?.find(
+          (s) => s.source_sentence_id === sentenceId,
+        );
+        if (sent && sent.precision === "sentence" && sent.source_text.length <= 120) {
+          sourceTerm = sent.source_text.trim();
+          alignmentReliable = true;
+        }
+      } else if (
+        matchedBlock.edited_at == null &&
+        matchedBlock.source_text.length <= 100
+      ) {
+        sourceTerm = matchedBlock.source_text.trim();
+        alignmentReliable = true;
+      }
+    }
+
+    setSelectionMenu({
+      text: selectedText,
+      blockId,
+      sourceTerm,
+      context,
+      alignmentReliable,
+    });
+  };
+
+  const scopeCountSummary = useMemo(() => {
+    if (scope === "selection") {
+      return locale === "vi"
+        ? `${selectedBlocks.length} đoạn đã chọn`
+        : `${selectedBlocks.length} selected blocks`;
+    }
+    if (scope === "page") {
+      return locale === "vi"
+        ? `Trang ${currentPage} (${currentBlocks.length} đoạn)`
+        : `Page ${currentPage} (${currentBlocks.length} blocks)`;
+    }
+    const totalBlocks = pages.reduce((acc, p) => acc + p.blocks.length, 0);
+    return locale === "vi"
+      ? `${totalPageCount} trang · ${totalBlocks} đoạn`
+      : `${totalPageCount} pages · ${totalBlocks} blocks`;
+  }, [currentBlocks.length, currentPage, locale, pages, scope, selectedBlocks.length, totalPageCount]);
+
+  const editedBlockCount = useMemo(
+    () => (data?.blocks ?? []).filter((b) => b.edited_at != null).length,
+    [data?.blocks],
+  );
+
   return (
     <section
       aria-label={t("Bản dịch đã lưu")}
@@ -1149,29 +1336,52 @@ export function TranslationPanel({
         }`}
       >
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-6 items-center rounded-md bg-primary-soft px-2 font-mono text-[11px] font-bold text-primary">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-primary-soft px-2 font-mono text-[11px] font-bold text-primary">
               VI
             </span>
-            <h2 className="text-sm font-semibold text-ink">
+            <h2 className="whitespace-nowrap text-sm font-semibold text-ink">
               {locale === "vi" ? "Tiếng Việt" : "Vietnamese"}
             </h2>
             {isSimulated ? (
-              <Badge tone="warning">
+              <Badge
+                tone="warning"
+                className="shrink-0 whitespace-nowrap"
+                style={{ whiteSpace: "nowrap", overflowWrap: "normal", flexShrink: 0 }}
+              >
                 {locale === "vi" ? "Mô phỏng" : "Mock"}
               </Badge>
             ) : !job ? (
-              <Badge tone="default">{t("Chưa dịch")}</Badge>
+              <Badge
+                tone="default"
+                className="shrink-0 whitespace-nowrap"
+                style={{ whiteSpace: "nowrap", overflowWrap: "normal", flexShrink: 0 }}
+              >
+                {t("Chưa dịch")}
+              </Badge>
             ) : job.status === "partial" ? (
-              <Badge tone="warning">
+              <Badge
+                tone="warning"
+                className="shrink-0 whitespace-nowrap"
+                style={{ whiteSpace: "nowrap", overflowWrap: "normal", flexShrink: 0 }}
+              >
                 {locale === "vi" ? "Một phần" : "Partial"}
               </Badge>
             ) : !compactCompletedHeader ? (
-              <Badge tone="default">{t("Provider thật")}</Badge>
+              <Badge
+                tone="default"
+                className="shrink-0 whitespace-nowrap"
+                style={{ whiteSpace: "nowrap", overflowWrap: "normal", flexShrink: 0 }}
+              >
+                {t("Provider thật")}
+              </Badge>
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          {panelControls}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
             {canUseLayout ? (
               <div
                 role="group"
@@ -1188,13 +1398,13 @@ export function TranslationPanel({
                   data-testid="translation-mode-layout"
                   aria-pressed={effectiveViewMode === "layout"}
                   onClick={() => handleSetViewMode("layout")}
-                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 transition-colors ${
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 transition-colors ${
                     effectiveViewMode === "layout"
                       ? "bg-surface font-semibold text-primary shadow-2xs"
                       : "text-ink-secondary hover:text-ink"
                   }`}
                 >
-                  <FileImage className="h-3 w-3" aria-hidden="true" />
+                  <FileImage className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>{locale === "vi" ? "Bố cục PDF" : "PDF layout"}</span>
                 </button>
                 <button
@@ -1202,33 +1412,56 @@ export function TranslationPanel({
                   data-testid="translation-mode-text"
                   aria-pressed={effectiveViewMode === "text"}
                   onClick={() => handleSetViewMode("text")}
-                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 transition-colors ${
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 transition-colors ${
                     effectiveViewMode === "text"
                       ? "bg-surface font-semibold text-primary shadow-2xs"
                       : "text-ink-secondary hover:text-ink"
                   }`}
                 >
-                  <FileText className="h-3 w-3" aria-hidden="true" />
+                  <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>{locale === "vi" ? "Văn bản" : "Text"}</span>
                 </button>
               </div>
             ) : null}
 
             {compactCompletedHeader ? (
-              <button
-                type="button"
-                disabled={busy || (!!job && !TERMINAL.includes(job.status))}
-                onClick={openConfirmDialog}
-                aria-label={t("Tùy chọn dịch")}
-                title={t("Tùy chọn dịch")}
-                data-testid="reader-open-translate-btn"
-                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-2 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:bg-canvas hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">
-                  {locale === "vi" ? "Tùy chọn" : "Options"}
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleOpenEditCurrentPage}
+                  aria-label={
+                    locale === "vi"
+                      ? "Hiệu đính bản dịch"
+                      : "Edit translation"
+                  }
+                  title={
+                    locale === "vi"
+                      ? "Hiệu đính bản dịch"
+                      : "Edit translation"
+                  }
+                  data-testid="reader-open-edit-btn"
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-surface px-2 text-xs font-medium text-ink-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft/50 hover:text-primary"
+                >
+                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                  <span className="hidden sm:inline">
+                    {locale === "vi" ? "Hiệu đính" : "Edit"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || (!!job && !TERMINAL.includes(job.status))}
+                  onClick={openConfirmDialog}
+                  aria-label={t("Tùy chọn dịch")}
+                  title={t("Tùy chọn dịch")}
+                  data-testid="reader-open-translate-btn"
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-2 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:bg-canvas hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">
+                    {locale === "vi" ? "Tùy chọn" : "Options"}
+                  </span>
+                </button>
+              </>
             ) : (
               <>
                 <select
@@ -1335,7 +1568,6 @@ export function TranslationPanel({
               </>
             )}
           </div>
-        </div>
 
         {!compactCompletedHeader && contextPreset === "custom" ? (
           <div className="space-y-1 rounded-xl border border-border bg-canvas/50 p-2.5 text-xs">
@@ -1616,6 +1848,7 @@ export function TranslationPanel({
 
       <div
         ref={scrollRef}
+        onMouseUp={handleTranslationTextMouseUp}
         data-testid="translation-scroll-container"
         data-view-mode={effectiveViewMode}
         className={
@@ -1624,20 +1857,183 @@ export function TranslationPanel({
             : "min-h-0 flex-1 overflow-y-auto px-5 py-4 lg:px-7"
         }
       >
+        {selectionMenu && effectiveViewMode === "text" ? (
+          <div
+            role="toolbar"
+            aria-label={
+              locale === "vi"
+                ? "Thao tác với đoạn đã bôi đen"
+                : "Actions for selected text"
+            }
+            data-testid="reader-selection-menu"
+            className="sticky top-1 z-20 mb-3 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-primary/35 bg-surface px-2.5 py-1.5 text-[11px] shadow-md"
+          >
+            <span className="min-w-0 max-w-[180px] truncate text-ink-muted">
+              “{selectionMenu.text}”
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                data-testid="reader-selection-copy-btn"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard?.writeText(selectionMenu.text);
+                    setCopiedSelection(true);
+                    setTimeout(() => setCopiedSelection(false), 1400);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-canvas px-2 font-medium text-ink hover:border-primary/40 hover:text-primary"
+              >
+                {copiedSelection ? (
+                  <Check className="h-3 w-3 text-primary" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+                <span>{locale === "vi" ? "Sao chép" : "Copy"}</span>
+              </button>
+              {onAskAiWithSelection ? (
+                <button
+                  type="button"
+                  data-testid="reader-selection-ask-ai-btn"
+                  onClick={() => {
+                    onAskAiWithSelection(selectionMenu.text);
+                    setSelectionMenu(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-primary/35 bg-primary-soft px-2 font-semibold text-primary hover:bg-primary hover:text-on-primary"
+                >
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>{locale === "vi" ? "Hỏi AI" : "Ask AI"}</span>
+                </button>
+              ) : null}
+              {onAddToGlossary ? (
+                <button
+                  type="button"
+                  data-testid="reader-selection-glossary-btn"
+                  onClick={() => {
+                    onAddToGlossary({
+                      sourceTerm: selectionMenu.alignmentReliable
+                        ? selectionMenu.sourceTerm
+                        : "",
+                      targetTerm: selectionMenu.text,
+                      context: selectionMenu.context,
+                      alignmentReliable: selectionMenu.alignmentReliable,
+                    });
+                    setSelectionMenu(null);
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-canvas px-2 font-medium text-ink hover:border-primary/40 hover:text-primary"
+                >
+                  <BookMarked className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    {locale === "vi" ? "Thêm vào từ điển" : "Add to glossary"}
+                  </span>
+                </button>
+              ) : null}
+              {selectionMenu.blockId ? (
+                <button
+                  type="button"
+                  data-testid="reader-selection-edit-btn"
+                  onClick={() => {
+                    setEditDialogBlockId(selectionMenu.blockId);
+                    setSelectionMenu(null);
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-canvas px-2 font-medium text-ink hover:border-primary/40 hover:text-primary"
+                >
+                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                  <span>{locale === "vi" ? "Hiệu đính" : "Edit"}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                aria-label={locale === "vi" ? "Đóng menu chọn chữ" : "Dismiss selection menu"}
+                onClick={() => setSelectionMenu(null)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted hover:bg-canvas hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ) : null}
         {loading ? (
           <LoadingState />
         ) : !pageGroups.length ? (
-          <div className="rounded-xl border border-dashed border-border p-5 text-sm text-ink-secondary">
-            <p className="font-medium text-ink">
-              {job
-                ? t("Đang chờ kết quả dịch được lưu")
-                : t("Chưa có bản dịch đã lưu")}
-            </p>
-            <p className="mt-2 text-xs leading-relaxed">
-              {t(
-                "Bản gốc vẫn đọc được. Sau khi dịch xong, mở lại tài liệu sẽ dùng bản đã lưu và không tự tính phí lần nữa.",
-              )}
-            </p>
+          <div className="space-y-3">
+            <div className="rounded-xl border border-dashed border-border p-5 text-sm text-ink-secondary">
+              <p className="font-medium text-ink">
+                {job
+                  ? t("Đang chờ kết quả dịch được lưu")
+                  : t("Chưa có bản dịch đã lưu")}
+              </p>
+              <p className="mt-2 text-xs leading-relaxed">
+                {t(
+                  "Bản gốc vẫn đọc được. Sau khi dịch xong, mở lại tài liệu sẽ dùng bản đã lưu và không tự tính phí lần nữa.",
+                )}
+              </p>
+            </div>
+
+            {qaSelectionActive && onToggleQaSelection && currentBlocks.length > 0 ? (
+              <div
+                data-translation-page={currentPage}
+                data-testid="untranslated-qa-selection-list"
+                className="space-y-2 rounded-xl border border-primary/30 bg-canvas/50 p-3.5"
+              >
+                <p className="text-xs font-semibold text-primary">
+                  {locale === "vi"
+                    ? `Chọn đoạn từ văn bản gốc · Trang ${currentPage}`
+                    : `Select passages from source text · Page ${currentPage}`}
+                </p>
+                <div className="space-y-2">
+                  {currentBlocks.map((b) => {
+                    const entry: QaSelectionEntry = {
+                      block_id: b.id,
+                      source_sentence_id: null,
+                      page_number: currentPage,
+                      preview: b.text.slice(0, 72),
+                      kind: "block",
+                    };
+                    const picked = Boolean(
+                      qaSelectedKeys?.has(qaSelectionKey(entry)),
+                    );
+                    return (
+                      <div
+                        key={b.id}
+                        data-translation-block={b.id}
+                        className="space-y-1.5 rounded-lg border border-border bg-surface p-2.5"
+                      >
+                        <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink">
+                          {b.text}
+                        </p>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            aria-pressed={picked}
+                            data-testid="translation-qa-select-btn"
+                            data-block-id={b.id}
+                            data-page-number={currentPage}
+                            onClick={() => onToggleQaSelection(entry)}
+                            className={`rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                              picked
+                                ? "border-primary bg-primary-soft text-primary"
+                                : "border-border bg-surface text-ink-muted hover:border-primary/40 hover:text-primary"
+                            }`}
+                          >
+                            {picked
+                              ? locale === "vi"
+                                ? "Đã chọn hỏi đáp ✓"
+                                : "Selected for Q&A ✓"
+                              : locale === "vi"
+                                ? "+ Chọn cho Hỏi đáp"
+                                : "+ Select for Q&A"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : effectiveViewMode === "layout" ? (
           <div className="mx-auto flex flex-col items-center gap-6">
@@ -1806,6 +2202,11 @@ export function TranslationPanel({
                                           type="button"
                                           aria-pressed={picked}
                                           data-testid="translation-qa-select-btn"
+                                          data-block-id={sentence.block_id}
+                                          data-source-sentence-id={
+                                            sentence.source_sentence_id
+                                          }
+                                          data-page-number={sentence.page_number}
                                           onClick={() =>
                                             onToggleQaSelection(entry)
                                           }
@@ -1886,6 +2287,8 @@ export function TranslationPanel({
                                   type="button"
                                   aria-pressed={picked}
                                   data-testid="translation-qa-select-btn"
+                                  data-block-id={block.block_id}
+                                  data-page-number={block.page_number}
                                   onClick={() => onToggleQaSelection(entry)}
                                   className={`rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
                                     picked
@@ -2126,6 +2529,55 @@ export function TranslationPanel({
             </p>
           ) : null}
 
+          {/* Scope, Model, Glossary & Manual-Edit Preservation Summary */}
+          <div
+            data-testid="confirm-translation-summary"
+            className="space-y-2 rounded-xl border border-border bg-canvas/60 px-3.5 py-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <span className="text-ink-muted">
+                {locale === "vi" ? "Phạm vi áp dụng" : "Target scope"}
+              </span>
+              <span className="font-medium text-ink">{scopeCountSummary}</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <span className="text-ink-muted">
+                {locale === "vi" ? "Từ điển / ngữ cảnh" : "Glossary / context"}
+              </span>
+              <span className="font-medium text-ink">
+                {formatContextLabel(
+                  estimate?.effective_context ?? resolvedContext,
+                  locale,
+                )}
+                {estimate?.glossary_version
+                  ? ` · ${estimate.glossary_version}`
+                  : ""}
+              </span>
+            </div>
+            <div className="border-t border-border/70 pt-2">
+              <label className="flex items-start gap-2 text-[11.5px] text-ink-muted">
+                <input
+                  type="checkbox"
+                  data-testid="confirm-overwrite-manual-edits"
+                  checked={false}
+                  disabled
+                  readOnly
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded accent-primary disabled:opacity-50"
+                />
+                <span className="leading-snug">
+                  <strong className="font-medium text-ink-secondary">
+                    {locale === "vi"
+                      ? "Ghi đè các đoạn đã hiệu đính"
+                      : "Overwrite manually edited blocks"}
+                  </strong>{" "}
+                  {locale === "vi"
+                    ? `(Mặc định tắt — giữ nguyên ${editedBlockCount > 0 ? `${editedBlockCount} đoạn đã sửa tay` : "các đoạn sửa tay"}. Nếu bật sau này, bản dịch mới sẽ thay thế nội dung sửa tay trong phạm vi chọn. Tạm khóa chờ backend hỗ trợ tham số overwrite_manual_edits.)`
+                    : `(Off by default — preserves ${editedBlockCount > 0 ? `${editedBlockCount} manual edits` : "manual edits"}. When enabled, new machine translations would replace manual edits in scope. Disabled until backend supports overwrite_manual_edits.)`}
+                </span>
+              </label>
+            </div>
+          </div>
+
           {!contextValid ? (
             <p role="alert" className="text-xs text-danger">
               {customValidation.error}
@@ -2336,6 +2788,22 @@ export function TranslationPanel({
           </div>
         </div>
       </Dialog>
+
+      {editDialogBlockId && data?.blocks.length ? (
+        <TranslationEditDialog
+          key={editDialogBlockId}
+          open={Boolean(editDialogBlockId)}
+          blocks={data.blocks}
+          initialBlockId={editDialogBlockId}
+          locale={locale}
+          versionId={versionId}
+          jobId={jobId}
+          csrfToken={csrfToken}
+          backendPersistenceReady={proofreadingEnabled}
+          onBlockUpdated={handleBlockProofreadUpdated}
+          onClose={() => setEditDialogBlockId(null)}
+        />
+      ) : null}
     </section>
   );
 }

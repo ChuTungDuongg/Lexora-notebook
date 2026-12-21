@@ -33,11 +33,60 @@ class TranslationRequest(BaseModel):
     estimate_id: str | None = None
 
 
+class TranslationEditSelector(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: str | None = Field(default=None, min_length=1, max_length=240)
+    edit_revision: int | None = Field(default=None, ge=0, le=2_147_483_647, strict=True)
+
+
+class TranslationEdit(TranslationEditSelector):
+    target_text: str = Field(min_length=1, max_length=12_000)
+
+
 @translation_router.get("/document-versions/{version_id}/translation")
 def read(
     version_id: str, request: Request, ctx: AuthCtxDep, context: str | None = None, job_id: str | None = None
 ):
-    return request.app.state.translation.read(ctx.user, version_id, context, job_id)
+    return {**request.app.state.translation.read(ctx.user, version_id, context, job_id),
+            "export_supported": True, "proofreading_supported": True}
+
+
+@translation_router.patch(
+    "/document-versions/{version_id}/translation/blocks/{block_id}", dependencies=[Depends(verify_csrf)]
+)
+def update_block(version_id: str, block_id: str, request: Request, ctx: AuthCtxDep, body: TranslationEdit):
+    authorize(request, ctx, request.app.state.db)
+    return request.app.state.translation.edit_block(
+        ctx.user, version_id, block_id, body.job_id, body.edit_revision, body.target_text, request=request
+    )
+
+
+@translation_router.post(
+    "/document-versions/{version_id}/translation/blocks/{block_id}/revert", dependencies=[Depends(verify_csrf)]
+)
+def restore_block(
+    version_id: str, block_id: str, request: Request, ctx: AuthCtxDep, body: TranslationEditSelector | None = None,
+):
+    authorize(request, ctx, request.app.state.db)
+    selection = body or TranslationEditSelector()
+    return request.app.state.translation.edit_block(
+        ctx.user, version_id, block_id, selection.job_id, selection.edit_revision, request=request
+    )
+
+
+@translation_router.get(
+    "/document-versions/{version_id}/translation/export",
+    responses={200: {"content": {"application/pdf": {}}}},
+    response_class=Response,
+)
+def translation_export(
+    version_id: str, request: Request, ctx: AuthCtxDep,
+    format: Literal["vi", "bilingual"],
+    job_id: Annotated[str | None, Query(min_length=1, max_length=240)] = None,
+) -> Response:
+    from .layout import export_pdf
+
+    return export_pdf(request, ctx, version_id, job_id, paired=format == "bilingual")
 
 
 @translation_router.get(

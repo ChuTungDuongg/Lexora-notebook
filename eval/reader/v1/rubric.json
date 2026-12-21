@@ -1,0 +1,45 @@
+{
+  "version": "reader-rubric.v1",
+  "minimum": 80,
+  "minimum_core": 3,
+  "weights": {
+    "intent": 20,
+    "accuracy": 20,
+    "completion": 20,
+    "teaching": 15,
+    "context": 10,
+    "initiative": 5,
+    "language": 5,
+    "interaction": 5
+  },
+  "core": [
+    "intent",
+    "accuracy",
+    "completion"
+  ],
+  "scale": {
+    "0": "Sai hoặc thiếu",
+    "1": "Chưa dùng được",
+    "2": "Đáp ứng một phần",
+    "3": "Đủ dùng",
+    "4": "Đầy đủ, rõ ràng"
+  },
+  "repeat": [
+    "R1-T01",
+    "R1-S01",
+    "R1-P01",
+    "R1-V01",
+    "R1-A02"
+  ],
+  "groups": {
+    "teaching": 10,
+    "summary": 8,
+    "practice": 8,
+    "visual": 8,
+    "context": 6,
+    "bilingual": 5,
+    "ambiguity": 5
+  },
+  "minimum_total": 45,
+  "minimum_group": 0.8
+}

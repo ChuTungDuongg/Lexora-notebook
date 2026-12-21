@@ -8,7 +8,6 @@ import {
   Expand,
   GitBranch,
   GitCommitHorizontal,
-  Loader2,
   MessageSquarePlus,
   Pencil,
   RotateCcw,
@@ -24,9 +23,15 @@ import type {
   ChatProcessTransition,
   ChatVisualItem,
 } from "@/lib/chat-api";
+import type { ChatPracticeItemState } from "@/lib/chat-store";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { ChatFlashcard } from "./ChatFlashcard";
 import { ChatInteractiveLesson } from "./ChatInteractiveLesson";
+import {
+  ChatCitationChip,
+  buildCompactCitationIndex,
+} from "./ChatCitationChip";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatQuickCheck } from "./ChatQuickCheck";
 
@@ -1976,7 +1981,8 @@ export function ChatBlockRenderer({
   activeCitationId,
   onOpenCitation,
   onAskAboutVisual,
-  compact = false,
+  practiceItemState,
+  onPracticeItemStateChange,
 }: {
   messageId: string;
   messageRevision: number;
@@ -1992,81 +1998,46 @@ export function ChatBlockRenderer({
     displayLabel: string,
     displayExcerpt: string,
   ) => void;
+  practiceItemState?: ChatPracticeItemState | null;
+  onPracticeItemStateChange?: (patch: Partial<ChatPracticeItemState>) => void;
   compact?: boolean;
 }) {
   const { locale } = useLocale();
   const vi = locale === "vi";
 
-  const citationIndexById = useMemo(() => {
-    const map = new Map<string, { index: number; citation: ChatCitation }>();
-    citations.forEach((c, idx) => {
-      map.set(c.id, { index: idx + 1, citation: c });
-    });
-    return map;
-  }, [citations]);
+  const citationIndex = useMemo(
+    () => buildCompactCitationIndex(citations),
+    [citations],
+  );
 
   const blockCitationEntries = useMemo(() => {
-    const ids = [...new Set(block.citation_ids ?? [])];
-    return ids
-      .map((id) => citationIndexById.get(id))
-      .filter((v): v is { index: number; citation: ChatCitation } => Boolean(v))
-      .sort((a, b) => a.index - b.index);
-  }, [block.citation_ids, citationIndexById]);
+    const seenNumbers = new Set<number>();
+    const entries = [];
+    for (const id of block.citation_ids ?? []) {
+      const entry = citationIndex.byId.get(id);
+      if (!entry || seenNumbers.has(entry.number)) continue;
+      seenNumbers.add(entry.number);
+      entries.push(entry);
+    }
+    return entries.sort((a, b) => a.number - b.number);
+  }, [block.citation_ids, citationIndex]);
 
   const citationChips =
     blockCitationEntries.length > 0 ? (
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
-        {blockCitationEntries.map(({ index, citation }) => {
-          const resolveKey = `${messageId}:${citation.id}`;
-          const isResolving = resolvingCitationKey === resolveKey;
-          const isActive = activeCitationId === citation.id;
-          const display = formatCompactCitationDisplay(citation, vi);
-          return (
-            <button
-              key={citation.id}
-              type="button"
-              disabled={Boolean(resolvingCitationKey)}
-              data-testid="chat-block-citation-btn"
-              data-citation-id={citation.id}
-              data-citation-index={index}
-              aria-label={
-                vi
-                  ? `Mở nguồn [${index}]: ${display.hoverTitle}`
-                  : `Open source [${index}]: ${display.hoverTitle}`
-              }
-              title={display.hoverTitle}
-              onClick={() => onOpenCitation?.(citation.id)}
-              className={cn(
-                "inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded px-1.5 font-mono text-[10.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60",
-                isActive
-                  ? "bg-primary text-on-primary"
-                  : "bg-primary-soft text-primary hover:bg-primary hover:text-on-primary",
-              )}
-            >
-              {isResolving ? (
-                <Loader2
-                  className="h-2.5 w-2.5 shrink-0 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : (
-                <span className="shrink-0">[{index}]</span>
-              )}
-              {display.pageTag ? (
-                <span className="shrink-0">{display.pageTag}</span>
-              ) : null}
-              {display.titleText ? (
-                <span
-                  className={cn(
-                    "min-w-0 truncate font-sans font-medium",
-                    compact ? "max-w-[160px]" : "max-w-[220px]",
-                  )}
-                >
-                  {display.titleText}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+        {blockCitationEntries.map(({ number, citation }) => (
+          <ChatCitationChip
+            key={citation.id}
+            number={number}
+            citation={citation}
+            messageId={messageId}
+            resolvingCitationKey={resolvingCitationKey}
+            activeCitationId={activeCitationId}
+            onOpenCitation={onOpenCitation}
+            vi={vi}
+            testId="chat-block-citation-btn"
+          />
+        ))}
       </div>
     ) : null;
 
@@ -2103,6 +2074,30 @@ export function ChatBlockRenderer({
           key={`${messageId}:${messageRevision}:${block.block_id}`}
           block={block}
           messageRevision={messageRevision}
+          itemState={practiceItemState}
+          onItemStateChange={onPracticeItemStateChange}
+          onAskAboutVisual={onAskAboutVisual}
+        />
+        {citationChips}
+      </div>
+    );
+  }
+
+  // Compact inline flashcard block (schema_version = 1)
+  if (block.kind === "flashcard") {
+    return (
+      <div
+        data-block-id={block.block_id}
+        data-message-id={messageId}
+        data-message-revision={messageRevision}
+        className="space-y-1.5"
+      >
+        <ChatFlashcard
+          key={`${messageId}:${messageRevision}:${block.block_id}`}
+          block={block}
+          messageRevision={messageRevision}
+          itemState={practiceItemState}
+          onItemStateChange={onPracticeItemStateChange}
           onAskAboutVisual={onAskAboutVisual}
         />
         {citationChips}

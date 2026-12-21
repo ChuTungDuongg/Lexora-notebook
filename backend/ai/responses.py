@@ -2,6 +2,9 @@
 
 import http.client
 from dataclasses import dataclass
+from typing import Literal
+
+ProviderIssue = Literal["OUTPUT_TRUNCATED", "STRUCTURED_OUTPUT_INVALID", "PROVIDER_ERROR"]
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class Outcome:
     usage: Usage | None
     output: str = ""
     rejected: bool = False
+    issue: ProviderIssue | None = None
 
 
 def post_response(key: str, body: bytes, request_id: str) -> tuple[int, bytes]:

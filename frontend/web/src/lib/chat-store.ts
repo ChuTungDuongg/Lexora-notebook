@@ -16,6 +16,7 @@ import {
   type ChatCapabilitiesResponse,
   type ChatConversation,
   type ChatEvidenceItem,
+  type ChatKnowledgeScope,
   type ChatMemoryState,
   type ChatMessage,
   type ChatMessageProposal,
@@ -45,6 +46,7 @@ import {
   fetchChatEvidence,
   fetchChatMemory,
   fetchChatMessages,
+  fetchChatQuickCheckChoices,
   fetchChatRun,
   generateChatIdempotencyKey,
   generateChatStudy,
@@ -60,6 +62,7 @@ import {
   readChatRunEventBatch,
   resolveChatCitation,
   saveChatEvidence,
+  saveChatQuickCheckChoice,
   uploadChatAttachment,
 } from "./chat-api";
 import type { PdfHighlightTarget } from "./translation-context";
@@ -117,6 +120,13 @@ export interface ChatReaderReturnState {
   highlight: PdfHighlightTarget | null;
 }
 
+export interface ChatPracticeItemState {
+  selectedChoice?: number | null;
+  showHint?: boolean;
+  revealed?: boolean;
+  selfGrade?: "again" | "known" | null;
+}
+
 export interface ChatErrorBanner {
   code?: string;
   status?: number;
@@ -164,6 +174,7 @@ export interface ChatStoreSnapshot {
   selectedMode: "standard" | "multi_agent" | "analysis";
   externalSearch: boolean;
   researchQuery: string;
+  knowledgeScope: ChatKnowledgeScope;
   temporaryMode: boolean;
   requestedVisual: ChatVisualRequest | null;
   scope: ChatScope;
@@ -198,6 +209,91 @@ export interface ChatStoreSnapshot {
 
   // Reader <-> Full Chat handoff
   readerReturn: ChatReaderReturnState | null;
+
+  // Active learning progress (in-memory only: survives sidebar toggle & Expand/Return, resets on reload)
+  practiceStateByKey: Record<string, ChatPracticeItemState>;
+}
+
+const READER_RETURN_STORAGE_KEY = "lexora_chat_reader_return_v1";
+
+function clearStoredReaderReturn() {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(READER_RETURN_STORAGE_KEY);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+function writeStoredReaderReturn(
+  userId: string | null,
+  anchor: ChatReaderReturnState | null,
+) {
+  if (typeof window === "undefined") return;
+  if (!userId || !anchor) {
+    clearStoredReaderReturn();
+    return;
+  }
+  try {
+    // Store ONLY lightweight navigation IDs (no PDF text/highlights/tokens).
+    window.sessionStorage.setItem(
+      READER_RETURN_STORAGE_KEY,
+      JSON.stringify({
+        userId,
+        notebookId: anchor.notebookId,
+        documentId: anchor.documentId,
+        documentVersionId: anchor.documentVersionId,
+        ...(anchor.documentTitle ? { documentTitle: anchor.documentTitle } : {}),
+        pageNumber: anchor.pageNumber,
+        zoom: anchor.zoom,
+      }),
+    );
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+function readStoredReaderReturn(userId: string): ChatReaderReturnState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(READER_RETURN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || parsed.userId !== userId) {
+      clearStoredReaderReturn();
+      return null;
+    }
+    if (
+      typeof parsed.notebookId !== "string" ||
+      !parsed.notebookId ||
+      typeof parsed.documentId !== "string" ||
+      !parsed.documentId ||
+      typeof parsed.documentVersionId !== "string" ||
+      !parsed.documentVersionId ||
+      typeof parsed.pageNumber !== "number" ||
+      !Number.isInteger(parsed.pageNumber) ||
+      parsed.pageNumber < 1 ||
+      typeof parsed.zoom !== "number" ||
+      !Number.isFinite(parsed.zoom)
+    ) {
+      clearStoredReaderReturn();
+      return null;
+    }
+    return {
+      notebookId: parsed.notebookId,
+      documentId: parsed.documentId,
+      documentVersionId: parsed.documentVersionId,
+      ...(typeof parsed.documentTitle === "string"
+        ? { documentTitle: parsed.documentTitle }
+        : {}),
+      pageNumber: parsed.pageNumber,
+      zoom: parsed.zoom,
+      highlight: null,
+    };
+  } catch {
+    clearStoredReaderReturn();
+    return null;
+  }
 }
 
 function createInitialSnapshot(): ChatStoreSnapshot {
@@ -237,6 +333,7 @@ function createInitialSnapshot(): ChatStoreSnapshot {
     selectedMode: "standard",
     externalSearch: false,
     researchQuery: "",
+    knowledgeScope: "auto",
     temporaryMode: false,
     requestedVisual: null,
     scope: { type: "none" },
@@ -266,6 +363,7 @@ function createInitialSnapshot(): ChatStoreSnapshot {
     evidenceError: null,
 
     readerReturn: null,
+    practiceStateByKey: {},
   };
 }
 
@@ -422,6 +520,75 @@ function applyAllowlistedRunEvent(
   };
 }
 
+export const LOCAL_OUTGOING_MESSAGE_PREFIX = "local_outgoing_";
+
+export function isLocalOutgoingMessage(
+  message: Pick<ChatMessage, "id">,
+): boolean {
+  return message.id.startsWith(LOCAL_OUTGOING_MESSAGE_PREFIX);
+}
+
+interface PendingLocalOutgoing {
+  localId: string;
+  userId: string;
+  conversationId: string;
+  idempotencyKey: string;
+  runId: string | null;
+  runMessageId: string | null;
+  userMessageId: string | null;
+  knownServerMessageIds: Set<string>;
+  message: ChatMessage;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function matchesAuthoritativeMessages(
+  serverMessages: ChatMessage[],
+  pending: PendingLocalOutgoing,
+): boolean {
+  const expectedText = normalizeNfcTrim(pending.message.text);
+  const expectedAttachments = pending.message.attachment_ids;
+  const expectedParentId = pending.message.parent_message_id;
+
+  for (const msg of serverMessages) {
+    if (pending.runId && msg.run_id === pending.runId) {
+      return true;
+    }
+    if (msg.role !== "user") continue;
+    if (pending.userMessageId && msg.id === pending.userMessageId) {
+      return true;
+    }
+    if (pending.runMessageId && msg.id === pending.runMessageId) {
+      return true;
+    }
+    if (pending.knownServerMessageIds.has(msg.id)) {
+      continue;
+    }
+    if (pending.runId && msg.run_id && msg.run_id !== pending.runId) {
+      continue;
+    }
+    const sameText = normalizeNfcTrim(msg.text) === expectedText;
+    const sameAttachments = sameStringArray(
+      msg.attachment_ids,
+      expectedAttachments,
+    );
+    const parentCompatible =
+      expectedParentId === null ||
+      msg.parent_message_id === null ||
+      msg.parent_message_id === expectedParentId;
+    if (sameText && sameAttachments && parentCompatible) {
+      return true;
+    }
+  }
+  return false;
+}
+
 type Listener = () => void;
 
 export class ChatStoreController {
@@ -429,6 +596,8 @@ export class ChatStoreController {
   private listeners = new Set<Listener>();
   private csrfToken = "";
   private epoch = 0;
+  private conversationEpoch = 0;
+  private localOutgoingByConv = new Map<string, PendingLocalOutgoing>();
 
   private capabilitiesAbort: AbortController | null = null;
   private listAbort: AbortController | null = null;
@@ -477,17 +646,29 @@ export class ChatStoreController {
   bindSession(userId: string, csrfToken: string) {
     this.csrfToken = csrfToken;
     if (this.state.userId === userId) return;
-    this.wipeAll();
-    this.setState({ userId });
+    // Only restore a same-user Reader return anchor on cold load / page reload (never across accounts).
+    const restoredReaderReturn =
+      this.state.userId === null ? readStoredReaderReturn(userId) : null;
+    this.wipeAll({ keepSessionReaderReturn: Boolean(restoredReaderReturn) });
+    this.setState({
+      userId,
+      ...(restoredReaderReturn ? { readerReturn: restoredReaderReturn } : {}),
+    });
     void this.loadCapabilities();
   }
 
-  wipeAll() {
+  wipeAll(options: { keepSessionReaderReturn?: boolean } = {}) {
+    if (!options.keepSessionReaderReturn) {
+      clearStoredReaderReturn();
+    }
     this.epoch += 1;
+    this.conversationEpoch += 1;
+    this.localOutgoingByConv.clear();
     this.capabilitiesAbort?.abort();
     this.listAbort?.abort();
     this.messagesAbort?.abort();
     this.turnAbort?.abort();
+    this.turnAbort = null;
     this.runWatchAbort?.abort();
     this.citationAbort?.abort();
     this.memoryAbort?.abort();
@@ -522,6 +703,109 @@ export class ChatStoreController {
       ...this.state.runsById,
       [run.run_id]: run,
     };
+  }
+
+  private localOutgoingKey(userId: string, conversationId: string): string {
+    return `${userId}:${conversationId}`;
+  }
+
+  private setLocalOutgoing(entry: PendingLocalOutgoing) {
+    this.localOutgoingByConv.set(
+      this.localOutgoingKey(entry.userId, entry.conversationId),
+      entry,
+    );
+  }
+
+  private removeLocalOutgoingIfMatches(
+    userId: string,
+    conversationId: string,
+    localId: string,
+  ) {
+    const key = this.localOutgoingKey(userId, conversationId);
+    const existing = this.localOutgoingByConv.get(key);
+    if (existing && existing.localId === localId) {
+      this.localOutgoingByConv.delete(key);
+    }
+  }
+
+  private dropUnacceptedLocalOutgoing(conversationId: string | null) {
+    const userId = this.state.userId;
+    if (!userId || !conversationId) return;
+    const key = this.localOutgoingKey(userId, conversationId);
+    const existing = this.localOutgoingByConv.get(key);
+    if (existing && existing.runId === null) {
+      this.localOutgoingByConv.delete(key);
+    }
+  }
+
+  private deleteLocalOutgoing(conversationId: string | null) {
+    const userId = this.state.userId;
+    if (!userId || !conversationId) return;
+    this.localOutgoingByConv.delete(
+      this.localOutgoingKey(userId, conversationId),
+    );
+  }
+
+  private deleteLocalOutgoingForRun(conversationId: string, runId: string) {
+    const userId = this.state.userId;
+    if (!userId) return;
+    const key = this.localOutgoingKey(userId, conversationId);
+    const existing = this.localOutgoingByConv.get(key);
+    if (existing && existing.runId === runId) {
+      this.localOutgoingByConv.delete(key);
+    }
+  }
+
+  private mergeLocalOutgoingIntoMessages(
+    messages: ChatMessage[],
+    entry: PendingLocalOutgoing,
+  ): ChatMessage[] {
+    const serverOnly = messages.filter((m) => !isLocalOutgoingMessage(m));
+    if (matchesAuthoritativeMessages(serverOnly, entry)) {
+      this.removeLocalOutgoingIfMatches(
+        entry.userId,
+        entry.conversationId,
+        entry.localId,
+      );
+      return serverOnly;
+    }
+    return [...serverOnly, entry.message];
+  }
+
+  private reconcileServerMessages(
+    userId: string,
+    conversationId: string,
+    serverMessages: ChatMessage[],
+    conversation: ChatConversation,
+    options: { settledRunId?: string | null } = {},
+  ): ChatMessage[] {
+    const key = this.localOutgoingKey(userId, conversationId);
+    const pending = this.localOutgoingByConv.get(key);
+    if (!pending) return serverMessages;
+
+    if (matchesAuthoritativeMessages(serverMessages, pending)) {
+      this.localOutgoingByConv.delete(key);
+      return serverMessages;
+    }
+
+    if (options.settledRunId && pending.runId === options.settledRunId) {
+      this.localOutgoingByConv.delete(key);
+      return serverMessages;
+    }
+
+    const runStillLive =
+      pending.runId === null ||
+      conversation.active_run_id === pending.runId ||
+      (this.state.activeConversationId === conversationId &&
+        this.state.activeRun?.run_id === pending.runId &&
+        !isTerminalRunStatus(this.state.activeRun.status));
+
+    if (runStillLive) {
+      return [...serverMessages, pending.message];
+    }
+
+    this.localOutgoingByConv.delete(key);
+    return serverMessages;
   }
 
   private handleAuthFailure(err: ApiError): boolean {
@@ -608,6 +892,17 @@ export class ChatStoreController {
         nextVisual = null;
       }
 
+      let nextKnowledgeScope = this.state.knowledgeScope;
+      if (
+        nextKnowledgeScope === "documents" &&
+        (!caps.features.knowledge_scope ||
+          nextMode !== "standard" ||
+          nextExternalSearch ||
+          this.state.scope.type === "none")
+      ) {
+        nextKnowledgeScope = "auto";
+      }
+
       // If attachments or model image capability was revoked, clear pending images.
       let nextAttachments = this.state.attachments;
       if (
@@ -628,6 +923,7 @@ export class ChatStoreController {
         selectedReasoning: nextReasoning,
         selectedMode: nextMode,
         externalSearch: nextExternalSearch,
+        knowledgeScope: nextKnowledgeScope,
         temporaryMode: nextTemporary,
         requestedVisual: nextVisual,
         attachments: nextAttachments,
@@ -716,8 +1012,13 @@ export class ChatStoreController {
   startNewConversation(
     options: { temporary?: boolean; preserveScope?: boolean } = {},
   ) {
+    this.conversationEpoch += 1;
     this.stopRunWatch();
     this.messagesAbort?.abort();
+    this.turnAbort?.abort();
+    this.turnAbort = null;
+    this.submittingLock = false;
+    this.dropUnacceptedLocalOutgoing(this.state.activeConversationId);
     const canTemp = Boolean(this.state.capabilities?.features.temporary);
     const temporary = Boolean(options.temporary && canTemp);
     // Clear draft if switching out of a temporary conversation.
@@ -741,13 +1042,16 @@ export class ChatStoreController {
       progressLabel: null,
       streamingText: "",
       lastEventId: 0,
+      submitting: false,
       temporaryMode: temporary,
       pendingTurnRetry: null,
       pendingDecisionRetry: null,
       error: null,
       verifiedCitation: null,
       quotes: [],
-      ...(shouldClearScope ? { scope: { type: "none" }, scopeLabel: null } : {}),
+      ...(shouldClearScope
+        ? { scope: { type: "none" }, scopeLabel: null, knowledgeScope: "auto" }
+        : {}),
       ...(shouldClearDraft ? { draftText: "" } : {}),
     });
   }
@@ -759,6 +1063,7 @@ export class ChatStoreController {
       return;
     }
     const ep = this.epoch;
+    const openUserId = this.state.userId;
     this.stopRunWatch();
     this.messagesAbort?.abort();
     // Abort any in-flight uploads targeting the prior conversation so images never cross-contaminate!
@@ -767,6 +1072,13 @@ export class ChatStoreController {
     const wasTemporary = Boolean(this.state.activeConversation?.temporary);
     const switchingConversation =
       this.state.activeConversationId !== conversationId;
+    if (switchingConversation) {
+      this.conversationEpoch += 1;
+      this.turnAbort?.abort();
+      this.turnAbort = null;
+      this.submittingLock = false;
+      this.dropUnacceptedLocalOutgoing(this.state.activeConversationId);
+    }
     const scopeVersionAtStart = this.scopeChangeVersion;
     const controller = new AbortController();
     this.messagesAbort = controller;
@@ -781,7 +1093,7 @@ export class ChatStoreController {
       messagesNextCursor: null,
       activeRun: null,
       runActivity: switchingConversation ? null : this.state.runActivity,
-      ...(switchingConversation ? { runActivityByRunId: {} } : {}),
+      ...(switchingConversation ? { runActivityByRunId: {}, submitting: false } : {}),
       progressLabel: null,
       streamingText: "",
       lastEventId: switchingConversation ? 0 : this.state.lastEventId,
@@ -791,7 +1103,7 @@ export class ChatStoreController {
       verifiedCitation: null,
       temporaryMode: false,
       ...(switchingConversation
-        ? { scope: { type: "none" }, scopeLabel: null }
+        ? { scope: { type: "none" }, scopeLabel: null, knowledgeScope: "auto" }
         : {}),
       ...(switchingConversation || wasTemporary ? { quotes: [] } : {}),
       ...(wasTemporary ? { draftText: "" } : {}),
@@ -806,12 +1118,21 @@ export class ChatStoreController {
       if (
         controller.signal.aborted ||
         ep !== this.epoch ||
+        this.state.userId !== openUserId ||
         this.state.activeConversationId !== conversationId
       ) {
         return;
       }
       const normalized = normalizeMessages(res.items);
       const restoredScope = extractLastUserScope(normalized);
+      const reconciledMessages = openUserId
+        ? this.reconcileServerMessages(
+            openUserId,
+            res.conversation.id,
+            normalized,
+            res.conversation,
+          )
+        : normalized;
       const canRestoreScope =
         this.scopeChangeVersion === scopeVersionAtStart &&
         (switchingConversation ||
@@ -822,7 +1143,7 @@ export class ChatStoreController {
         activeConversationId: res.conversation.id,
         activeConversation: res.conversation,
         temporaryMode: Boolean(res.conversation.temporary),
-        messages: normalized,
+        messages: reconciledMessages,
         messagesNextCursor: res.next_cursor ?? null,
         messagesLoading: false,
         ...(canRestoreScope
@@ -839,12 +1160,18 @@ export class ChatStoreController {
           res.conversation.id,
         );
       }
+      void this.hydrateQuickCheckChoices(
+        res.conversation.id,
+        reconciledMessages,
+        controller.signal,
+      );
     } catch (err: unknown) {
       if (controller.signal.aborted || ep !== this.epoch) return;
       this.setState({ messagesLoading: false });
       if (err instanceof ApiError) {
         if (this.handleAuthFailure(err)) return;
         if (err.status === 403 || err.status === 404) {
+          this.deleteLocalOutgoing(conversationId);
           this.setState({
             activeConversation: null,
             messages: [],
@@ -872,21 +1199,34 @@ export class ChatStoreController {
     if (!convId || !cursor || this.state.loadingOlderMessages) return;
 
     const ep = this.epoch;
+    const userId = this.state.userId;
     this.setState({ loadingOlderMessages: true });
     try {
       const res = await fetchChatMessages(convId, { limit: 50, cursor });
-      if (ep !== this.epoch || this.state.activeConversationId !== convId) {
+      if (
+        ep !== this.epoch ||
+        this.state.userId !== userId ||
+        this.state.activeConversationId !== convId
+      ) {
         return;
       }
       const existingIds = new Set(this.state.messages.map((m) => m.id));
       const older = normalizeMessages(res.items).filter(
         (m) => !existingIds.has(m.id),
       );
+      const combined = [...older, ...this.state.messages];
+      const pending = userId
+        ? this.localOutgoingByConv.get(this.localOutgoingKey(userId, convId))
+        : undefined;
+      const nextMessages = pending
+        ? this.mergeLocalOutgoingIntoMessages(combined, pending)
+        : combined;
       this.setState({
-        messages: [...older, ...this.state.messages],
+        messages: nextMessages,
         messagesNextCursor: res.next_cursor ?? null,
         loadingOlderMessages: false,
       });
+      void this.hydrateQuickCheckChoices(convId, older);
     } catch (err: unknown) {
       if (ep !== this.epoch) return;
       this.setState({ loadingOlderMessages: false });
@@ -984,11 +1324,16 @@ export class ChatStoreController {
         { csrfToken: this.csrfToken },
       );
       if (ep !== this.epoch) return false;
+      this.deleteLocalOutgoing(conversationId);
       const nextList = this.state.conversations.filter(
         (c) => c.id !== conversationId,
       );
       if (this.state.activeConversationId === conversationId) {
+        this.conversationEpoch += 1;
         this.stopRunWatch();
+        this.turnAbort?.abort();
+        this.turnAbort = null;
+        this.submittingLock = false;
         this.setState({
           conversations: nextList,
           activeConversationId: null,
@@ -1000,12 +1345,14 @@ export class ChatStoreController {
           runActivityByRunId: {},
           progressLabel: null,
           streamingText: "",
+          submitting: false,
           pendingTurnRetry: null,
           pendingDecisionRetry: null,
           verifiedCitation: null,
           quotes: [],
           scope: { type: "none" },
           scopeLabel: null,
+          knowledgeScope: "auto",
         });
       } else {
         this.setState({ conversations: nextList });
@@ -1058,10 +1405,11 @@ export class ChatStoreController {
     const feats = this.state.capabilities?.features;
     if (mode === "multi_agent" && !feats?.multi_agent) return;
     if (mode === "analysis" && !feats?.analysis) return;
-    // Retain draftText and scope; clear incompatible options when opting into multi_agent.
+    // Retain draftText and scope; clear incompatible options when opting into multi_agent or analysis.
     this.setState({
       selectedMode: mode,
       error: null,
+      ...(mode !== "standard" ? { knowledgeScope: "auto" } : {}),
       ...(mode === "multi_agent"
         ? {
             externalSearch: false,
@@ -1076,8 +1424,27 @@ export class ChatStoreController {
     if (enabled && !this.state.capabilities?.features.external_search) return;
     this.setState({
       externalSearch: enabled,
-      ...(enabled ? {} : { researchQuery: "" }),
+      ...(enabled ? { knowledgeScope: "auto" } : { researchQuery: "" }),
     });
+  }
+
+  setKnowledgeScope(knowledgeScope: ChatKnowledgeScope) {
+    if (knowledgeScope === "documents") {
+      if (
+        !this.state.capabilities?.features.knowledge_scope ||
+        this.state.scope.type === "none" ||
+        this.state.selectedMode !== "standard"
+      ) {
+        return;
+      }
+      this.setState({
+        knowledgeScope: "documents",
+        externalSearch: false,
+        researchQuery: "",
+      });
+      return;
+    }
+    this.setState({ knowledgeScope: "auto" });
   }
 
   setResearchQuery(query: string) {
@@ -1104,11 +1471,192 @@ export class ChatStoreController {
     this.setState({
       scope,
       scopeLabel: label ?? null,
+      ...(scope.type === "none" && this.state.knowledgeScope === "documents"
+        ? { knowledgeScope: "auto" }
+        : {}),
     });
   }
 
   setReaderReturn(anchor: ChatReaderReturnState | null) {
+    writeStoredReaderReturn(this.state.userId, anchor);
     this.setState({ readerReturn: anchor });
+  }
+
+  setPracticeItemState(key: string, patch: Partial<ChatPracticeItemState>) {
+    const prev = this.state.practiceStateByKey[key] ?? {};
+    this.setState({
+      practiceStateByKey: {
+        ...this.state.practiceStateByKey,
+        [key]: { ...prev, ...patch },
+      },
+    });
+    if (
+      typeof patch.selectedChoice === "number" &&
+      Number.isInteger(patch.selectedChoice) &&
+      patch.selectedChoice >= 0
+    ) {
+      void this.persistQuickCheckChoice(key, patch.selectedChoice);
+    }
+  }
+
+  private async hydrateQuickCheckChoices(
+    conversationId: string,
+    messages: ChatMessage[],
+    signal?: AbortSignal,
+  ) {
+    if (this.state.capabilities?.features.quick_check_choices !== true) return;
+    if (this.state.activeConversation?.temporary) return;
+
+    const targetMessages = messages.filter(
+      (m) =>
+        m.role === "assistant" &&
+        Array.isArray(m.blocks) &&
+        m.blocks.some((b) => b.kind === "quick_check"),
+    );
+    if (!targetMessages.length) return;
+
+    const ep = this.epoch;
+    const userId = this.state.userId;
+
+    const results = await Promise.all(
+      targetMessages.map(async (msg) => {
+        try {
+          const res = await fetchChatQuickCheckChoices(
+            conversationId,
+            msg.id,
+            signal,
+          );
+          return { msg, choices: res?.choices ?? null };
+        } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            this.handleAuthFailure(err);
+          }
+          return { msg, choices: null };
+        }
+      }),
+    );
+
+    if (
+      signal?.aborted ||
+      ep !== this.epoch ||
+      this.state.userId !== userId ||
+      this.state.activeConversationId !== conversationId
+    ) {
+      return;
+    }
+
+    const next = { ...this.state.practiceStateByKey };
+    let changed = false;
+    for (const { msg, choices } of results) {
+      if (!choices || typeof choices !== "object" || Array.isArray(choices)) {
+        continue;
+      }
+      const msgRev = msg.revision || 1;
+      for (const [blockId, choice] of Object.entries(choices)) {
+        if (
+          typeof choice !== "number" ||
+          !Number.isInteger(choice) ||
+          choice < 0
+        ) {
+          continue;
+        }
+        if (
+          !msg.blocks.some(
+            (b) => b.block_id === blockId && b.kind === "quick_check",
+          )
+        ) {
+          continue;
+        }
+        const key = `${msg.id}:${msgRev}:${blockId}`;
+        const prev = next[key] ?? {};
+        if (prev.selectedChoice !== choice) {
+          next[key] = { ...prev, selectedChoice: choice };
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      this.setState({ practiceStateByKey: next });
+    }
+  }
+
+  private async persistQuickCheckChoice(key: string, choice: number) {
+    if (this.state.capabilities?.features.quick_check_choices !== true) return;
+    const convId = this.state.activeConversationId;
+    if (!convId || this.state.activeConversation?.temporary) return;
+
+    let matchedMessage: ChatMessage | null = null;
+    let matchedBlockId: string | null = null;
+    for (const msg of this.state.messages) {
+      if (msg.role !== "assistant") continue;
+      const prefix = `${msg.id}:${msg.revision || 1}:`;
+      if (!key.startsWith(prefix)) continue;
+      const blockId = key.slice(prefix.length);
+      if (
+        msg.blocks.some(
+          (b) => b.block_id === blockId && b.kind === "quick_check",
+        )
+      ) {
+        matchedMessage = msg;
+        matchedBlockId = blockId;
+        break;
+      }
+    }
+    if (!matchedMessage || !matchedBlockId) return;
+
+    const ep = this.epoch;
+    const userId = this.state.userId;
+    try {
+      const res = await saveChatQuickCheckChoice(
+        convId,
+        matchedMessage.id,
+        matchedBlockId,
+        { choice },
+        { csrfToken: this.csrfToken },
+      );
+      if (
+        ep !== this.epoch ||
+        this.state.userId !== userId ||
+        this.state.activeConversationId !== convId
+      ) {
+        return;
+      }
+      if (
+        typeof res.choice === "number" &&
+        Number.isInteger(res.choice) &&
+        res.choice >= 0
+      ) {
+        const current = this.state.practiceStateByKey[key] ?? {};
+        if (current.selectedChoice !== res.choice) {
+          this.setState({
+            practiceStateByKey: {
+              ...this.state.practiceStateByKey,
+              [key]: { ...current, selectedChoice: res.choice },
+            },
+          });
+        }
+      }
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        this.handleAuthFailure(err);
+      }
+    }
+  }
+
+  resetPracticeItems(keys: string[]) {
+    if (!keys.length) return;
+    const next = { ...this.state.practiceStateByKey };
+    let changed = false;
+    for (const k of keys) {
+      if (k in next) {
+        delete next[k];
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.setState({ practiceStateByKey: next });
+    }
   }
 
   clearError() {
@@ -1382,9 +1930,15 @@ export class ChatStoreController {
 
     const caps = this.state.capabilities;
     const ep = this.epoch;
+    const convEp = this.conversationEpoch;
 
     // If retrying a network-failed turn, strictly reuse the EXACT Idempotency-Key and body!
     if (options.retryOverride) {
+      if (
+        this.state.activeConversationId !== options.retryOverride.conversationId
+      ) {
+        return null;
+      }
       return this.dispatchTurnPayload(
         options.retryOverride.conversationId,
         options.retryOverride.payload,
@@ -1521,7 +2075,11 @@ export class ChatStoreController {
     // Build strict annotations tied strictly to messages in the active conversation.
     // Feedback, Analysis, Multi-agent, and brand-new conversations send no annotations.
     const activeMessageIds = this.state.activeConversationId
-      ? new Set(this.state.messages.map((m) => m.id))
+      ? new Set(
+          this.state.messages
+            .filter((m) => !isLocalOutgoingMessage(m))
+            .map((m) => m.id),
+        )
       : null;
     const annotations: ChatAnnotation[] =
       hasFeedback || hasAnalysis || isMultiAgent || !activeMessageIds
@@ -1559,6 +2117,13 @@ export class ChatStoreController {
       : isMultiAgent
         ? "multi_agent"
         : "standard";
+    const useKnowledgeScopeDocuments =
+      modeToUse === "standard" &&
+      !hasFeedback &&
+      !useExternalSearch &&
+      Boolean(caps.features.knowledge_scope) &&
+      this.state.knowledgeScope === "documents" &&
+      scopeToUse.type !== "none";
 
     this.submittingLock = true;
     this.setState({ submitting: true, error: null, pendingTurnRetry: null });
@@ -1573,8 +2138,11 @@ export class ChatStoreController {
           { temporary: this.state.temporaryMode && caps.features.temporary },
           { csrfToken: this.csrfToken },
         );
-        if (ep !== this.epoch) {
-          this.submittingLock = false;
+        if (
+          ep !== this.epoch ||
+          convEp !== this.conversationEpoch ||
+          this.state.activeConversationId !== null
+        ) {
           return null;
         }
         conversationId = conversation.id;
@@ -1583,8 +2151,10 @@ export class ChatStoreController {
           activeConversation: conversation,
         });
       } catch (err: unknown) {
+        if (ep !== this.epoch || convEp !== this.conversationEpoch) {
+          return null;
+        }
         this.submittingLock = false;
-        if (ep !== this.epoch) return null;
         this.setState({ submitting: false });
         if (err instanceof ApiError) {
           if (this.handleAuthFailure(err)) return null;
@@ -1620,6 +2190,9 @@ export class ChatStoreController {
       attachment_ids: readyAttachmentIds,
       external_search: useExternalSearch,
       ...(useExternalSearch ? { research_query: cleanResearchQuery } : {}),
+      ...(useKnowledgeScopeDocuments
+        ? { knowledge_scope: "documents" as const }
+        : {}),
       ...(options.feedback ? { feedback: options.feedback } : {}),
       ...(options.analysis ? { analysis: options.analysis } : {}),
       ...(options.confirmImages && readyAttachmentIds.length > 0
@@ -1696,9 +2269,64 @@ export class ChatStoreController {
     preserveDraft: boolean,
   ): Promise<ChatConversation | null> {
     if (this.submittingLock) return null;
+    const dispatchUserId = this.state.userId;
+    if (!dispatchUserId || this.state.activeConversationId !== conversationId) {
+      if (this.state.submitting) {
+        this.setState({ submitting: false });
+      }
+      return null;
+    }
+
     const ep = this.epoch;
+    const convEp = this.conversationEpoch;
     this.submittingLock = true;
-    this.setState({ submitting: true, error: null });
+
+    // Immediately append a local outgoing user bubble keyed by idempotencyKey
+    // so the user sees their sent turn right away before terminal/approval refresh.
+    const localId = `${LOCAL_OUTGOING_MESSAGE_PREFIX}${idempotencyKey}`;
+    const knownServerMessageIds = new Set(
+      this.state.messages
+        .filter((m) => !isLocalOutgoingMessage(m))
+        .map((m) => m.id),
+    );
+    const clonedScope = cloneValidChatScope(payload.scope) ?? { type: "none" };
+    const localMessage: ChatMessage = {
+      id: localId,
+      role: "user",
+      parent_message_id: payload.parent_message_id ?? null,
+      run_id: null,
+      revision: 1,
+      text: payload.text,
+      blocks: [],
+      citations: [],
+      attachment_ids: Array.isArray(payload.attachment_ids)
+        ? [...payload.attachment_ids]
+        : [],
+      scope: clonedScope,
+      created_at: Math.floor(Date.now() / 1000),
+      proposal: null,
+    };
+    const pendingEntry: PendingLocalOutgoing = {
+      localId,
+      userId: dispatchUserId,
+      conversationId,
+      idempotencyKey,
+      runId: null,
+      runMessageId: null,
+      userMessageId: null,
+      knownServerMessageIds,
+      message: localMessage,
+    };
+    this.setLocalOutgoing(pendingEntry);
+
+    this.setState({
+      submitting: true,
+      error: null,
+      messages: this.mergeLocalOutgoingIntoMessages(
+        this.state.messages,
+        pendingEntry,
+      ),
+    });
 
     this.turnAbort?.abort();
     const controller = new AbortController();
@@ -1710,7 +2338,46 @@ export class ChatStoreController {
         csrfToken: this.csrfToken,
         signal: controller.signal,
       });
-      if (controller.signal.aborted || ep !== this.epoch) return null;
+      if (
+        controller.signal.aborted ||
+        ep !== this.epoch ||
+        convEp !== this.conversationEpoch ||
+        this.state.userId !== dispatchUserId ||
+        this.state.activeConversationId !== conversationId ||
+        (run.conversation_id && run.conversation_id !== conversationId)
+      ) {
+        this.removeLocalOutgoingIfMatches(
+          dispatchUserId,
+          conversationId,
+          localId,
+        );
+        if (this.turnAbort === controller) {
+          this.turnAbort = null;
+          this.submittingLock = false;
+        }
+        return null;
+      }
+
+      const rawUserMessageId = (
+        run as ChatRun & { user_message_id?: string | null }
+      ).user_message_id;
+      const acceptedUserMessageId =
+        typeof rawUserMessageId === "string" &&
+        rawUserMessageId.trim().length > 0
+          ? rawUserMessageId
+          : null;
+      const acceptedLocalMessage: ChatMessage = {
+        ...pendingEntry.message,
+        run_id: run.run_id,
+      };
+      const acceptedEntry: PendingLocalOutgoing = {
+        ...pendingEntry,
+        runId: run.run_id,
+        runMessageId: run.message_id ?? null,
+        userMessageId: acceptedUserMessageId,
+        message: acceptedLocalMessage,
+      };
+      this.setLocalOutgoing(acceptedEntry);
 
       // Clear draft, quotes, requested visual & local attachment previews (now linked server-side).
       // Also reset multi_agent back to standard (explicit opt-in for one turn only!).
@@ -1746,6 +2413,10 @@ export class ChatStoreController {
           : null;
 
       this.setState({
+        messages: this.mergeLocalOutgoingIntoMessages(
+          this.state.messages,
+          acceptedEntry,
+        ),
         activeRun: run,
         runsById: this.recordRun(run),
         runActivity: initialActivity,
@@ -1769,47 +2440,73 @@ export class ChatStoreController {
         lastEventId: 0,
       });
 
-      this.submittingLock = false;
+      if (this.turnAbort === controller) {
+        this.turnAbort = null;
+        this.submittingLock = false;
+      }
 
       if (isTerminalRunStatus(run.status) || run.status === "awaiting_approval") {
-        await this.refreshConversationAfterRun(conversationId);
+        await this.refreshConversationAfterRun(conversationId, {
+          settledRunId: isTerminalRunStatus(run.status) ? run.run_id : null,
+        });
       } else {
         void this.watchRun(run);
       }
       return this.state.activeConversation;
     } catch (err: unknown) {
-      this.submittingLock = false;
-      if (controller.signal.aborted || ep !== this.epoch) return null;
-      this.setState({ submitting: false });
+      if (this.turnAbort === controller) {
+        this.turnAbort = null;
+        this.submittingLock = false;
+      }
+      this.removeLocalOutgoingIfMatches(dispatchUserId, conversationId, localId);
+
+      if (
+        controller.signal.aborted ||
+        ep !== this.epoch ||
+        convEp !== this.conversationEpoch ||
+        this.state.userId !== dispatchUserId
+      ) {
+        return null;
+      }
+
+      const nextMessages =
+        this.state.activeConversationId === conversationId
+          ? this.state.messages.filter((m) => m.id !== localId)
+          : this.state.messages;
+      this.setState({ submitting: false, messages: nextMessages });
 
       if (err instanceof ApiError) {
         if (this.handleAuthFailure(err)) return null;
         const retryable = err.status >= 500 || err.status === 503;
-        this.setState({
-          error: {
-            code: err.code,
-            status: err.status,
-            message: err.message,
-            retryable,
-          },
-          pendingTurnRetry: retryable
-            ? { conversationId, idempotencyKey, payload }
-            : null,
-        });
+        if (this.state.activeConversationId === conversationId) {
+          this.setState({
+            error: {
+              code: err.code,
+              status: err.status,
+              message: err.message,
+              retryable,
+            },
+            pendingTurnRetry: retryable
+              ? { conversationId, idempotencyKey, payload }
+              : null,
+          });
+        }
         if (err.status === 429) {
           this.quotaChangedHandler?.();
         }
       } else {
         // Network error / lost ACK -> keep EXACT Idempotency-Key & payload!
-        this.setState({
-          pendingTurnRetry: { conversationId, idempotencyKey, payload },
-          error: {
-            code: "NETWORK_INTERRUPTED",
-            message:
-              "Mất kết nối sau khi gửi. Hệ thống giữ nguyên khóa yêu cầu cũ — bấm «Thử lại an toàn» để tránh gửi trùng.",
-            retryable: true,
-          },
-        });
+        if (this.state.activeConversationId === conversationId) {
+          this.setState({
+            pendingTurnRetry: { conversationId, idempotencyKey, payload },
+            error: {
+              code: "NETWORK_INTERRUPTED",
+              message:
+                "Mất kết nối sau khi gửi. Hệ thống giữ nguyên khóa yêu cầu cũ — bấm «Thử lại an toàn» để tránh gửi trùng.",
+              retryable: true,
+            },
+          });
+        }
       }
       return null;
     }
@@ -1841,7 +2538,11 @@ export class ChatStoreController {
         activeRun: run,
         runsById: this.recordRun(run),
       });
-      if (!isTerminalRunStatus(run.status) && run.status !== "awaiting_approval") {
+      if (isTerminalRunStatus(run.status)) {
+        await this.refreshConversationAfterRun(conversationId, {
+          settledRunId: run.run_id,
+        });
+      } else if (run.status !== "awaiting_approval") {
         void this.watchRun(run);
       }
     } catch (err: unknown) {
@@ -2007,7 +2708,11 @@ export class ChatStoreController {
 
         if (isSettled) {
           this.stopRunWatch();
-          await this.refreshConversationAfterRun(convId);
+          await this.refreshConversationAfterRun(convId, {
+            settledRunId: isTerminalRunStatus(latest.status)
+              ? latest.run_id
+              : null,
+          });
           return;
         }
       } catch (err: unknown) {
@@ -2016,10 +2721,14 @@ export class ChatStoreController {
           if (this.handleAuthFailure(err)) return;
           if (err.status === 403 || err.status === 404) {
             this.stopRunWatch();
+            this.deleteLocalOutgoingForRun(convId, runId);
             this.setState({
               activeRun: null,
               runActivity: null,
               progressLabel: null,
+              messages: this.state.messages.filter(
+                (m) => !isLocalOutgoingMessage(m),
+              ),
               error: {
                 code: err.code,
                 status: err.status,
@@ -2050,16 +2759,28 @@ export class ChatStoreController {
     void tick();
   }
 
-  private async refreshConversationAfterRun(conversationId: string) {
+  private async refreshConversationAfterRun(
+    conversationId: string,
+    options: { settledRunId?: string | null } = {},
+  ) {
     const ep = this.epoch;
+    const userId = this.state.userId;
     try {
       const res = await fetchChatMessages(conversationId, { limit: 50 });
-      if (ep !== this.epoch) return;
+      if (ep !== this.epoch || !userId || this.state.userId !== userId) return;
       this.upsertConversationInList(res.conversation);
+      const normalized = normalizeMessages(res.items);
+      const reconciledMessages = this.reconcileServerMessages(
+        userId,
+        conversationId,
+        normalized,
+        res.conversation,
+        { settledRunId: options.settledRunId ?? null },
+      );
       if (this.state.activeConversationId === conversationId) {
         this.setState({
           activeConversation: res.conversation,
-          messages: normalizeMessages(res.items),
+          messages: reconciledMessages,
           messagesNextCursor: res.next_cursor ?? null,
           streamingText: "",
         });
@@ -2076,13 +2797,22 @@ export class ChatStoreController {
     const ep = this.epoch;
     try {
       const latest = await fetchChatRun(run.run_id);
-      if (ep !== this.epoch) return;
+      if (
+        ep !== this.epoch ||
+        this.state.activeConversationId !== latest.conversation_id
+      ) {
+        return;
+      }
       this.setState({
         activeRun: latest,
         runsById: this.recordRun(latest),
       });
       if (isTerminalRunStatus(latest.status) || latest.status === "awaiting_approval") {
-        await this.refreshConversationAfterRun(latest.conversation_id);
+        await this.refreshConversationAfterRun(latest.conversation_id, {
+          settledRunId: isTerminalRunStatus(latest.status)
+            ? latest.run_id
+            : null,
+        });
       } else {
         void this.watchRun(latest);
       }
@@ -2128,7 +2858,9 @@ export class ChatStoreController {
       });
       if (isTerminalRunStatus(updated.status)) {
         this.stopRunWatch();
-        await this.refreshConversationAfterRun(updated.conversation_id);
+        await this.refreshConversationAfterRun(updated.conversation_id, {
+          settledRunId: updated.run_id,
+        });
       } else if (updated.status !== "awaiting_approval") {
         void this.watchRun(updated);
       }
@@ -2211,7 +2943,9 @@ export class ChatStoreController {
             : {}),
       });
       if (isTerminalRunStatus(updated.status)) {
-        await this.refreshConversationAfterRun(updated.conversation_id);
+        await this.refreshConversationAfterRun(updated.conversation_id, {
+          settledRunId: updated.run_id,
+        });
       } else if (updated.status !== "awaiting_approval") {
         void this.watchRun(updated);
       }

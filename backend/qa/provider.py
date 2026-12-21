@@ -66,29 +66,43 @@ class Provider:
             reply = json.dumps(dict(status="answered", claims=[candidate]), ensure_ascii=False)
             return Outcome(Usage(len(body) // 4, len(reply.encode()) // 4), reply)
         if self.model("lexora_ai") != data["model"]:
-            return Outcome(None, rejected=True)
+            return Outcome(None, rejected=True, issue="PROVIDER_ERROR")
         ref = resolve_key_reference(self.db, self.settings)
         key = os.getenv(ref.environment_name)
         if not ref.enabled or not key:
-            return Outcome(None, rejected=True)
+            return Outcome(None, rejected=True, issue="PROVIDER_ERROR")
         status, raw = self.transport(key, body, attempt_id)
         if status != 200:
-            return Outcome(None, rejected=status in (400, 401, 403, 404, 422, 429))
-        response = json.loads(raw)
-        stats = response["usage"]
-        used = Usage(stats["input_tokens"], stats["output_tokens"])
-        if type(stats["total_tokens"]) is not int or stats["total_tokens"] != used.input + used.output:
-            return Outcome(None)
+            return Outcome(None, rejected=status in (400, 401, 403, 404, 422, 429), issue="PROVIDER_ERROR")
+        try:
+            response = json.loads(raw)
+            stats = response["usage"]
+            used = Usage(stats["input_tokens"], stats["output_tokens"])
+        except (ValueError, TypeError, KeyError):
+            return Outcome(None, issue="PROVIDER_ERROR")
+        total = stats.get("total_tokens")
+        if type(total) is not int or total != used.input + used.output:
+            return Outcome(None, issue="PROVIDER_ERROR")
         try:
             cached = (stats.get("input_tokens_details") or {}).get("cached_tokens")
             image = (stats.get("input_tokens_details") or {}).get("image_tokens")
             used = Usage(used.input, used.output, cached, image)
-            if response.get("model") != data["model"] or response.get("status") != "completed":
-                return Outcome(used)
+            if response.get("model") != data["model"]:
+                return Outcome(used, issue="PROVIDER_ERROR")
+            if response.get("status") == "incomplete":
+                details = response.get("incomplete_details")
+                issue = (
+                    "OUTPUT_TRUNCATED"
+                    if isinstance(details, dict) and details.get("reason") == "max_output_tokens"
+                    else "PROVIDER_ERROR"
+                )
+                return Outcome(used, issue=issue)
+            if response.get("status") != "completed":
+                return Outcome(used, issue="PROVIDER_ERROR")
             parts = [p for m in response["output"] if m["type"] == "message" for p in m["content"]]
             (part,) = parts
             if part["type"] == "output_text" and isinstance(part["text"], str):
                 return Outcome(used, part["text"])
         except (ValueError, TypeError, KeyError, AttributeError):
             pass
-        return Outcome(used)
+        return Outcome(used, issue="STRUCTURED_OUTPUT_INVALID")

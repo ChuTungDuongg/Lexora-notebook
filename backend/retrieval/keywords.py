@@ -131,14 +131,22 @@ def direct_terms(words: list[str]) -> list[str]:
     ]
 
 
-def expand(words: list[str]) -> list[str]:
+def expand(words: list[str], *, preserve_accents: bool = False) -> list[str]:
     terms = []
     i = 0
     while i < len(words):
         for n in range(min(4, len(words) - i), 0, -1):
-            key = fold(" ".join(words[i : i + n]))
-            if key in LEXICON:
-                terms.extend(LEXICON[key])
+            phrase = " ".join(words[i : i + n])
+            key = fold(phrase)
+            # An explicit diacritic is stronger evidence than an accentless match.
+            # Single accentless words are often also English; expand phrases or
+            # exact Vietnamese vocabulary entries on the RC2 path.
+            if preserve_accents and (phrase != key or n == 1):
+                matches = VOCAB.get(phrase, "").split()
+            else:
+                matches = LEXICON.get(key, [])
+            if matches:
+                terms.extend(matches)
                 i += n
                 break
         else:
