@@ -1983,7 +1983,6 @@ export function ChatBlockRenderer({
   onAskAboutVisual,
   practiceItemState,
   onPracticeItemStateChange,
-  compact = false,
 }: {
   messageId: string;
   messageRevision: number;

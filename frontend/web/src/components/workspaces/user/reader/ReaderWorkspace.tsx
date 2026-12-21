@@ -193,7 +193,10 @@ export function ReaderWorkspace({
   const [glossaryOpenNonce, setGlossaryOpenNonce] = useState(0);
   const [translationDownloadStatus, setTranslationDownloadStatus] =
     useState<TranslationDownloadStatus | null>(null);
-  const [exportEndpointSupported, setExportEndpointSupported] = useState(false);
+  const [exportSupportProbe, setExportSupportProbe] = useState<{
+    key: string;
+    supported: boolean;
+  } | null>(null);
   const [draggingDivider, setDraggingDivider] = useState<
     null | "split2" | "split3-left" | "split3-right"
   >(null);
@@ -420,7 +423,7 @@ export function ReaderWorkspace({
     setGlossaryOpen(false);
     setGlossaryPrefill(null);
     setTranslationDownloadStatus(null);
-    setExportEndpointSupported(false);
+    setExportSupportProbe(null);
     setVisionInventory(null);
     setVisionLoading(false);
     setVisionPromptDismissed(false);
@@ -694,14 +697,25 @@ export function ReaderWorkspace({
     };
   }, [activeVersionId, refreshVisionInventory]);
 
+  const exportSupportProbeKey =
+    activeVersionId &&
+    translationDownloadStatus?.ready &&
+    !translationDownloadStatus.isSimulated &&
+    translationDownloadStatus.jobId
+      ? `${activeVersionId}:${translationDownloadStatus.jobId}:${translationDownloadStatus.status ?? ""}`
+      : null;
+
+  const exportEndpointSupported =
+    exportSupportProbeKey !== null &&
+    exportSupportProbe?.key === exportSupportProbeKey &&
+    exportSupportProbe.supported;
+
   useEffect(() => {
     if (
+      !exportSupportProbeKey ||
       !activeVersionId ||
-      !translationDownloadStatus?.ready ||
-      translationDownloadStatus.isSimulated ||
-      !translationDownloadStatus.jobId
+      !translationDownloadStatus?.jobId
     ) {
-      setExportEndpointSupported(false);
       return;
     }
     const controller = new AbortController();
@@ -719,11 +733,17 @@ export function ReaderWorkspace({
           !Boolean(job?.is_simulated) &&
           job?.status === "completed" &&
           job?.scope === "full_document";
-        setExportEndpointSupported(isSavedRealCompletedFullDocument);
+        setExportSupportProbe({
+          key: exportSupportProbeKey,
+          supported: isSavedRealCompletedFullDocument,
+        });
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setExportEndpointSupported(false);
+          setExportSupportProbe({
+            key: exportSupportProbeKey,
+            supported: false,
+          });
         }
       });
     return () => {
@@ -731,10 +751,8 @@ export function ReaderWorkspace({
     };
   }, [
     activeVersionId,
-    translationDownloadStatus?.ready,
-    translationDownloadStatus?.isSimulated,
+    exportSupportProbeKey,
     translationDownloadStatus?.jobId,
-    translationDownloadStatus?.status,
   ]);
   const refreshProgress = useCallback(async (signal: AbortSignal) => {
     if (!activeVersionId) return;
