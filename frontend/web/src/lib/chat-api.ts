@@ -255,6 +255,26 @@ export interface ChatRunApproval {
   expires_at?: number;
 }
 
+export interface ChatRunClarificationOption {
+  id: string;
+  label: string;
+  recommended: boolean;
+}
+
+export interface ChatRunClarification {
+  id: string;
+  question: string;
+  options: ChatRunClarificationOption[];
+}
+
+export type ChatClarificationKind = "choice" | "text" | "skip";
+
+export interface SubmitChatClarificationPayload {
+  clarification_id: string;
+  kind: ChatClarificationKind;
+  value: string | null;
+}
+
 export interface ChatRunUsageCall {
   step: string;
   operation_id?: string | null;
@@ -287,6 +307,7 @@ export interface ChatRun {
   reason: string | null;
   usage: ChatRunUsage | null;
   approval: ChatRunApproval | null;
+  clarification?: ChatRunClarification | null;
   ticket_id?: string | null;
 }
 
@@ -1053,6 +1074,29 @@ export async function decideChatRunAction(
   const query = payload.decision === "approve" ? "?background=true" : "";
   return apiFetch<ChatRun>(
     `/api/chat/runs/${encodeURIComponent(runId)}/decisions${query}`,
+    {
+      method: "POST",
+      headers: {
+        "Idempotency-Key": options.idempotencyKey,
+      },
+      body: JSON.stringify(payload),
+      csrfToken: options.csrfToken,
+      signal: options.signal,
+    },
+  );
+}
+
+export async function submitChatRunClarification(
+  runId: string,
+  payload: SubmitChatClarificationPayload,
+  options: {
+    idempotencyKey: string;
+    csrfToken?: string;
+    signal?: AbortSignal;
+  },
+): Promise<ChatRun> {
+  return apiFetch<ChatRun>(
+    `/api/chat/runs/${encodeURIComponent(runId)}/clarification`,
     {
       method: "POST",
       headers: {

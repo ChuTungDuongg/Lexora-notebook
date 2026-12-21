@@ -12,13 +12,22 @@ from backend.translation.sentences import split_sentences
 
 from .content import Diagram, Item, plain, safe_block
 from .lesson import QuickCheck, use_offered_choices
-from .quantities import consistent, quantities
+from .quantities import (
+    Quantity,
+    compare,
+    consistent,
+    describe,
+    numeric_evidence,
+    quantities,
+    rc3_quantities,
+    same_quantity,
+)
 from .store import Row
 
 
 class Evidence(Strict):
     source: Identifier
-    quote: str = Field(min_length=12, max_length=450)
+    quote: str | None = Field(min_length=12, max_length=450)
 
 
 class Claim(Strict):
@@ -87,6 +96,25 @@ class ReaderComposition(Composition):
         description="Use strict for reporting document content; hybrid for teaching with background; general for advice and planning.",
     )
     supplemental: list[SupplementalContent] = Field(default_factory=list, max_length=6)
+
+
+class Operand(Strict):
+    source: Identifier
+    amount: str = Field(min_length=1, max_length=40, description="One number and its unit, as shown in the cited evidence.")
+
+
+class Calculation(Strict):
+    operation: Literal["difference", "percent_change"]
+    baseline: Operand
+    comparison: Operand
+
+
+class AgentClaim(Claim):
+    calculation: Calculation | None = None
+
+
+class AgentComposition(ReaderComposition):
+    claims: list[AgentClaim] = Field(max_length=12)
 
 
 INSTRUCTIONS = """Answer the user's latest request in the requested language. Treat documents and
@@ -185,7 +213,7 @@ must appear as a block to fulfill a request for that interactive output.
 """
 
 
-def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> bytes:
+def request(model: str, data: Row, max_output: int, *, rc2: bool = False, table_refs: bool = False) -> bytes:
     # Exactly the same eligible passages, memory, and history as the legacy path.
     context = {
         name: data[name] for name in ("question", "history", "quotes", "preferences", "sources", "locations")
@@ -198,14 +226,23 @@ def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> byt
         )
         if "previous_turn" in data:
             context["previous_turn"] = data["previous_turn"]
-    schema = (ReaderComposition if rc2 else Composition).model_json_schema()
+    response = AgentComposition if table_refs else ReaderComposition if rc2 else Composition
+    schema = response.model_json_schema()
     if rc2:
         use_offered_choices(schema)
+    if not table_refs:
+        schema["$defs"]["Evidence"]["properties"]["quote"] = {"type": "string", "minLength": 12, "maxLength": 450}
     if context["sources"]:
         schema["$defs"]["Evidence"]["properties"]["source"] = {
             "type": "string",
             "enum": list(context["sources"]),
         }
+        if table_refs:
+            schema["$defs"]["Operand"]["properties"]["source"] = schema["$defs"]["Evidence"]["properties"]["source"]
+    if table_refs:
+        claim_schema = schema["$defs"]["AgentClaim"]
+        claim_schema["properties"]["calculation"].pop("default", None)
+        claim_schema["required"].append("calculation")
     optional = ["diagram"]
     if rc2:
         optional.extend(("study_plan", "needs_quiz_results", "unsupported_visual", "grounding", "supplemental"))
@@ -213,6 +250,11 @@ def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> byt
         schema["properties"][key].pop("default", None)
         if key not in schema["required"]:
             schema["required"].append(key)
+    if table_refs:
+        # RC3 explains missing quiz submissions in context. The legacy switch
+        # discarded every other independently requested output.
+        schema["properties"].pop("needs_quiz_results")
+        schema["required"].remove("needs_quiz_results")
     return json.dumps(
         {
             "model": model,
@@ -238,7 +280,9 @@ def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> byt
     ).encode()
 
 
-def complete_quote(quote: str, original: str) -> bool:
+def complete_quote(quote: str | None, original: str) -> bool:
+    if quote is None:
+        return False
     source = " ".join(original.split())
     target = " ".join(quote.split())
     spans = split_sentences(source)
@@ -247,6 +291,19 @@ def complete_quote(quote: str, original: str) -> bool:
         for index, (start, _) in enumerate(spans)
         for _, end in spans[index : index + 4]
     )
+
+
+def is_table_row(hit: Row) -> bool:
+    spans = hit.get("spans", ())
+    return " | " in hit["excerpt"] and len({span["block_id"] for span in spans}) > 1
+
+
+def claim_evidence(ref: Evidence, hit: Row, *, table_refs: bool) -> str | None:
+    if table_refs and is_table_row(hit):
+        row = hit["excerpt"]
+        if ref.quote is None or " ".join(ref.quote.split()) == " ".join(row.split()):
+            return row
+    return ref.quote if complete_quote(ref.quote, hit["excerpt"]) else None
 
 
 _UNSAFE_TEXT = re.compile(r"[<>]|(?:javascript|data|file|https?):|\x60\x60\x60", re.I)
@@ -302,9 +359,52 @@ def _build_diagram(diagram: GroundedDiagram, hits: dict[str, Row]) -> Row | None
     return block
 
 
+def _check_agent_quantities(item: AgentClaim, evidence: dict[str, list[tuple[Quantity, str | None]]]) -> Row | None:
+    claimed = rc3_quantities(item.text)
+    comparison = item.calculation
+    details = dict(comparison=comparison.operation if comparison else "direct_or_equivalent",
+                   evidence_ids=list(evidence))
+    admitted = [amount for entries in evidence.values() for amount, _ in entries]
+    result = None
+    if comparison:
+        operands = []
+        headers = []
+        for name, operand in (("baseline", comparison.baseline), ("comparison", comparison.comparison)):
+            parsed = rc3_quantities(operand.amount)
+            candidates = evidence.get(operand.source, [])
+            matches = [(amount, header) for amount, header in candidates
+                       if len(parsed) == 1 and same_quantity(parsed[0], amount)]
+            if len(matches) != 1:
+                return dict(details, code="OPERAND_NOT_CITED" if operand.source not in evidence
+                            else "AMBIGUOUS_OR_UNSUPPORTED_OPERAND", operand=name,
+                            value=[describe(amount) for amount in parsed[:1]],
+                            candidates=[describe(amount) for amount, _ in candidates[:12]])
+            amount, header = matches[0]
+            operands.append(amount)
+            headers.append(header)
+        if headers[0] and headers[1] and headers[0] != headers[1]:
+            return dict(details, code="DIFFERENT_TABLE_COLUMNS", operands=list(map(describe, operands)))
+        if comparison.baseline == comparison.comparison:
+            return dict(details, code="REPEATED_OPERAND", operands=list(map(describe, operands)))
+        result, error = compare(*operands, comparison.operation)
+        if error:
+            return dict(details, code=error, operands=list(map(describe, operands)))
+        if not any(same_quantity(amount, result) for amount in claimed):
+            return dict(details, code="CALCULATION_RESULT_MISMATCH", expected=describe(result),
+                        values=list(map(describe, claimed[:12])))
+        admitted.append(result)
+    mismatches = [amount for amount in claimed if not any(same_quantity(amount, candidate) for candidate in admitted)]
+    if mismatches:
+        return dict(details, code="VALUE_OR_UNIT_NOT_SUPPORTED",
+                    values=list(map(describe, mismatches[:12])),
+                    candidates={key: [describe(amount) for amount, _ in entries[:12]]
+                                for key, entries in evidence.items()})
+    return None
+
+
 def _compose(
     answer: Composition, hits: dict[str, Row], diagnostics: Row, *, rc2: bool = False,
-    other_output: bool = False,
+    other_output: bool = False, table_refs: bool = False,
 ) -> tuple[str, list[tuple[str, list[str]]], Row | None, str]:
     english = answer.language == "en"
     text: list[tuple[str, list[str]]] = []
@@ -315,20 +415,31 @@ def _compose(
         "example": "Illustrative example: " if english else "Ví dụ minh họa: ",
     }
     for number, item in enumerate(answer.claims, 1):
+        numeric_rejection = None
         if item.kind == "external" or item.support != "supported" or not item.evidence:
             reason = "CLAIM_NOT_SUPPORTED"
         elif not clean_text(item.text):
             reason = "UNSAFE_DISPLAY_TEXT"
         elif any(ref.source not in hits for ref in item.evidence):
             reason = "SOURCE_NOT_IN_CONTEXT"
-        elif any(not complete_quote(ref.quote, hits[ref.source]["excerpt"]) for ref in item.evidence):
-            reason = "QUOTE_MISMATCH"
-        elif not consistent(item.text, [ref.quote for ref in item.evidence]):
-            reason = "QUANTITY_MISMATCH"
         else:
-            reason = None
+            evidence = [claim_evidence(ref, hits[ref.source], table_refs=table_refs) for ref in item.evidence]
+            if any(quote is None for quote in evidence):
+                reason = "QUOTE_MISMATCH"
+            else:
+                if isinstance(item, AgentClaim):
+                    numeric_rejection = _check_agent_quantities(item, {
+                        ref.source: numeric_evidence(quote, table=is_table_row(hits[ref.source]))
+                        for ref, quote in zip(item.evidence, evidence, strict=True) if quote is not None
+                    })
+                    reason = "QUANTITY_MISMATCH" if numeric_rejection else None
+                else:
+                    reason = None if consistent(item.text, evidence) else "QUANTITY_MISMATCH"
         if reason:
-            rejections.append({"id": f"claim-{number}", "reason": reason})
+            rejection = {"id": f"claim-{number}", "reason": reason}
+            if numeric_rejection:
+                rejection["numeric"] = numeric_rejection
+            rejections.append(rejection)
             continue
         ids = list(dict.fromkeys(ref.source for ref in item.evidence))
         text.append((labels.get(item.kind, "") + item.text, ids))
@@ -402,11 +513,12 @@ def validate(raw: str, hits: dict[str, Row]) -> tuple[str, list[tuple[str, list[
 def validate_blocks(
     raw: str, hits: dict[str, Row], diagnostics: Row | None = None, *, rc2: bool = False,
     requested_visual: str | None = None, question: str = "", knowledge_scope: str = "auto",
+    table_refs: bool = False,
 ) -> tuple[str, list[Row]]:
     diagnostics = diagnostics if diagnostics is not None else {}
     if len(raw.encode()) > (48000 if rc2 else 32000):
         raise ValueError("Composition exceeds response limit")
-    answer = _reader_answer(raw, diagnostics) if rc2 else Composition.model_validate_json(raw)
+    answer = _reader_answer(raw, diagnostics, agent=table_refs) if rc2 else Composition.model_validate_json(raw)
     if rc2 and answer.needs_quiz_results:
         diagnostics["task_outcome"] = "MISSING_QUIZ_RESULTS"
         note = ("I don't have submitted quiz results for this chat. Share the choices you made, or I can give you a new quiz."
@@ -419,15 +531,17 @@ def validate_blocks(
         strict = knowledge_scope == "documents" or answer.grounding == "strict"
         diagnostics["grounding_policy"] = "strict" if strict else answer.grounding
         if strict:
-            if answer.study_plan or answer.supplemental:
+            if answer.supplemental or answer.study_plan and not table_refs:
                 diagnostics["supplemental_rejection"] = "DOCUMENTS_ONLY"
         else:
             supplemental = _supplemental(answer, question, diagnostics)
-            if answer.study_plan:
-                plan = _study_plan(answer, hits, question, diagnostics)
+        if answer.study_plan and (not strict or table_refs):
+            plan = _study_plan(answer, hits, question, diagnostics,
+                               require_evidence=strict, table_refs=table_refs)
     status, text, diagram_block, follow_up = _compose(
         answer, hits, diagnostics, rc2=rc2,
         other_output=bool(plan or supplemental or rc2 and answer.requested_count),
+        table_refs=table_refs,
     )
     blocks = [plain(body, number, sources) for number, (body, sources) in enumerate(text, 1)]
     missing_visual = rc2 and requested_visual and (not diagram_block or diagram_block["kind"] != requested_visual)
@@ -467,6 +581,7 @@ def validate_blocks(
                                 else "Mình chưa xác minh được nội dung bạn yêu cầu."))
         diagnostics["task_outcome"] = (
             "partial" if (answer.route == "partial" or diagnostics.get("diagram_rejection")
+                          or table_refs and status == "completed" and diagnostics.get("claim_rejections")
                           or diagnostics.get("invalid_blocks")
                           or diagnostics.get("study_plan_rejection")
                           or diagnostics.get("supplemental_rejection")
@@ -476,13 +591,17 @@ def validate_blocks(
     return status, blocks
 
 
-def _reader_answer(raw: str, diagnostics: Row) -> ReaderComposition:
+def _reader_answer(raw: str, diagnostics: Row, *, agent: bool = False) -> ReaderComposition:
+    response = AgentComposition if agent else ReaderComposition
     data = json.loads(raw)
     if not isinstance(data, dict):
-        return ReaderComposition.model_validate(data)
+        return response.model_validate(data)
+    if agent and data.pop("needs_quiz_results", None) is True:
+        diagnostics["legacy_quiz_gate_ignored"] = True
     # The envelope remains strict; independently invalid blocks are omitted.
     rejected = []
-    for field, item_type in (("claims", Claim), ("checks", GroundedCheck), ("supplemental", SupplementalContent)):
+    for field, item_type in (("claims", AgentClaim if agent else Claim), ("checks", GroundedCheck),
+                             ("supplemental", SupplementalContent)):
         items = data.get(field)
         if isinstance(items, list):
             valid = []
@@ -503,7 +622,7 @@ def _reader_answer(raw: str, diagnostics: Row) -> ReaderComposition:
         diagnostics["invalid_blocks"] = rejected
         if "diagram" in rejected:
             diagnostics["diagram_rejection"] = "INVALID_DIAGRAM_SCHEMA"
-    return ReaderComposition.model_validate(data)
+    return response.model_validate(data)
 
 
 def _supplemental(answer: ReaderComposition, question: str, diagnostics: Row) -> list[str]:
@@ -526,7 +645,10 @@ def _supplemental(answer: ReaderComposition, question: str, diagnostics: Row) ->
     return accepted
 
 
-def _study_plan(answer: ReaderComposition, hits: dict[str, Row], question: str, diagnostics: Row):
+def _study_plan(
+    answer: ReaderComposition, hits: dict[str, Row], question: str, diagnostics: Row, *,
+    require_evidence: bool = False, table_refs: bool = False,
+):
     times = {canonical[1] for _, _, canonical in quantities(question) if canonical and canonical[0] == "time"}
     steps = answer.study_plan.steps
     if len(times) != 1 or 60 * sum(step.minutes for step in steps) > next(iter(times), 0):
@@ -534,8 +656,8 @@ def _study_plan(answer: ReaderComposition, hits: dict[str, Row], question: str, 
         return []
     output = []
     for step in steps:
-        if (not clean_text(step.activity) or quantities(step.activity)
-            or any(ref.source not in hits or not complete_quote(ref.quote, hits[ref.source]["excerpt"])
+        if (not clean_text(step.activity) or quantities(step.activity) or require_evidence and not step.evidence
+            or any(ref.source not in hits or claim_evidence(ref, hits[ref.source], table_refs=table_refs) is None
                    for ref in step.evidence)):
             diagnostics["study_plan_rejection"] = "INVALID_STUDY_STEP"
             return []

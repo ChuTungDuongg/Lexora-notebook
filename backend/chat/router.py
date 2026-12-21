@@ -26,6 +26,8 @@ from backend.qa.evidence import location
 from backend.retrieval.schemas import Resolve, Strict
 from backend.security import AuthCtxDep, DbDep, require_roles, verify_csrf
 
+from . import composition
+from .agentic import ClarificationReply, set_phase
 from .content import safe_block
 from .lesson import QuickCheck
 from .schemas import (
@@ -358,6 +360,40 @@ def cancel(s: Service, ctx: AuthCtxDep, rid: str, key: Key) -> Row:
         r = run_row(c, ctx, rid, s.now(), True)
         if not old:
             stop(c, s.gateway, r)
+    return s.read(ctx, rid)
+
+
+@router.post("/runs/{rid}/clarification")
+def clarify(
+    s: Service, ctx: AuthCtxDep, rid: str, key: Key, body: ClarificationReply,
+    tasks: BackgroundTasks, response: Response,
+) -> Row:
+    with s.db.transaction() as c:
+        _, old = claim(c, ctx, key, "clarification:" + rid, body.model_dump(), s.now())
+        run = run_row(c, ctx, rid, s.now(), True)
+        if not old:
+            phase = run["coverage"].get("agent", {})
+            pending = phase.get("clarification")
+            if (run["state"] != "awaiting_approval" or not pending
+                or pending["id"] != body.clarification_id):
+                raise fail("CLARIFICATION_CLOSED", 409)
+            s.validate(c, ctx, rid)
+            if body.kind == "choice":
+                value = next((o["label"] for o in pending["options"] if o["id"] == body.value), None)
+            else:
+                value = body.value
+            if (body.kind == "skip" and value is not None
+                or body.kind != "skip" and (not value or not composition.clean_text(value))):
+                raise fail("INVALID_SELECTION", 422)
+            phase.pop("clarification")
+            phase.pop("action")
+            phase["clarification_answer"] = dict(question=pending["question"], kind=body.kind, value=value)
+            set_phase(c, rid, phase)
+            c.execute("UPDATE chat_runs SET state='running' WHERE id=%s", (rid,))
+            event(c, rid, "progress")
+    if not old:
+        tasks.add_task(s.execute, ctx, rid, b"", "clarification")
+        response.status_code = 202
     return s.read(ctx, rid)
 
 

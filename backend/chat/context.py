@@ -13,6 +13,7 @@ from backend.retrieval.keywords import fold
 from backend.retrieval.schemas import Scope as SearchScope
 from backend.retrieval.schemas import Search
 
+from .composition import is_table_row
 from .content import annotation, summary_language, teaching_overview_language
 from .grounded import comparable_fields
 from .lesson import QuickCheck
@@ -532,6 +533,8 @@ def build(c: Any, search: Any, ctx: Any, run: Row, limit: int) -> tuple[Row, int
         scoped=run["scope"]["type"] != "none",
         preferences=[x["text"] for x in prefs["items"]][:8] if prefs["enabled"] and not temporary else [],
         sources={k: h["excerpt"] for k, h in limited.items()},
+        **({"table_source_ids": [k for k, h in limited.items() if is_table_row(h)]}
+           if "agent" in run["coverage"] else {}),
         **({"paired_fields": pairs} if pairs else {}),
         **({"summary": summary} if summary else {}),
         **(

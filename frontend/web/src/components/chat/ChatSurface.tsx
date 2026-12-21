@@ -22,6 +22,7 @@ import type { ChatAnalysisPayload, ChatMessage } from "@/lib/chat-api";
 import { isLocalOutgoingMessage } from "@/lib/chat-store";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { ChatClarificationCard } from "./ChatClarificationCard";
 import { ChatComposer } from "./ChatComposer";
 import { ChatFeedbackDialog } from "./ChatFeedbackDialog";
 import { ChatMessageList } from "./ChatMessageList";
@@ -605,6 +606,30 @@ export function ChatSurface({
         compact={compact}
         quickPrompts={quickPrompts}
       />
+
+      {/* Interactive Clarification Card (paused awaiting_approval with clarification, distinct from consent approval) */}
+      {state.activeRun?.status === "awaiting_approval" &&
+      !state.activeRun.approval &&
+      state.activeRun.clarification ? (
+        <ChatClarificationCard
+          runId={state.activeRun.run_id}
+          clarification={state.activeRun.clarification}
+          busy={
+            state.submittingClarificationId ===
+            state.activeRun.clarification.id
+          }
+          compact={compact}
+          onSubmit={(kind, value) => {
+            if (!state.activeRun?.clarification) return;
+            void store.submitClarification(
+              state.activeRun.run_id,
+              state.activeRun.clarification.id,
+              kind,
+              value,
+            );
+          }}
+        />
+      ) : null}
 
       {/* Bottom Composer */}
       <ChatComposer

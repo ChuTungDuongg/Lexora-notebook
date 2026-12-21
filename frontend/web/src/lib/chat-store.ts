@@ -14,6 +14,7 @@ import {
   type ChatAnnotation,
   type ChatAttachmentUploadResponse,
   type ChatCapabilitiesResponse,
+  type ChatClarificationKind,
   type ChatConversation,
   type ChatEvidenceItem,
   type ChatKnowledgeScope,
@@ -63,6 +64,7 @@ import {
   resolveChatCitation,
   saveChatEvidence,
   saveChatQuickCheckChoice,
+  submitChatRunClarification,
   uploadChatAttachment,
 } from "./chat-api";
 import type { PdfHighlightTarget } from "./translation-context";
@@ -166,6 +168,7 @@ export interface ChatStoreSnapshot {
   submitting: boolean;
   cancelling: boolean;
   decidingActionId: string | null;
+  submittingClarificationId: string | null;
 
   // Composer state (shared across Full Chat & Reader!)
   draftText: string;
@@ -326,6 +329,7 @@ function createInitialSnapshot(): ChatStoreSnapshot {
     submitting: false,
     cancelling: false,
     decidingActionId: null,
+    submittingClarificationId: null,
 
     draftText: "",
     selectedModel: "lexora_ai",
@@ -2432,7 +2436,9 @@ export class ChatStoreController {
         submitting: false,
         progressLabel:
           run.status === "awaiting_approval"
-            ? "Tạm dừng chờ bạn xác nhận"
+            ? run.clarification && !run.approval
+              ? "Chờ bạn làm rõ yêu cầu"
+              : "Tạm dừng chờ bạn xác nhận"
             : isTerminalRunStatus(run.status)
               ? null
               : "Đang xử lý yêu cầu…",
@@ -2700,7 +2706,12 @@ export class ChatStoreController {
           },
           lastEventId,
           ...(latest.status === "awaiting_approval"
-            ? { progressLabel: "Tạm dừng chờ bạn xác nhận" }
+            ? {
+                progressLabel:
+                  latest.clarification && !latest.approval
+                    ? "Chờ bạn làm rõ yêu cầu"
+                    : "Tạm dừng chờ bạn xác nhận",
+              }
             : isTerminalRunStatus(latest.status)
               ? { progressLabel: null }
               : {}),
@@ -2982,6 +2993,109 @@ export class ChatStoreController {
           },
         });
       }
+    }
+  }
+
+  /* ========================= Clarification Response ========================= */
+
+  async submitClarification(
+    runId: string,
+    clarificationId: string,
+    kind: ChatClarificationKind,
+    value: string | null,
+  ): Promise<boolean> {
+    if (this.state.submittingClarificationId) return false;
+    if (this.state.activeRun?.run_id !== runId) return false;
+
+    const ep = this.epoch;
+    const convEp = this.conversationEpoch;
+    const idempotencyKey = generateChatIdempotencyKey("clarify");
+    const normalizedValue =
+      kind === "skip"
+        ? null
+        : typeof value === "string"
+          ? value.trim()
+          : null;
+
+    if (kind !== "skip" && !normalizedValue) {
+      return false;
+    }
+
+    this.setState({
+      submittingClarificationId: clarificationId,
+      error: null,
+    });
+
+    try {
+      const updated = await submitChatRunClarification(
+        runId,
+        {
+          clarification_id: clarificationId,
+          kind,
+          value: normalizedValue,
+        },
+        {
+          idempotencyKey,
+          csrfToken: this.csrfToken,
+        },
+      );
+      if (ep !== this.epoch || convEp !== this.conversationEpoch) {
+        return false;
+      }
+
+      this.setState({
+        activeRun: updated,
+        runsById: this.recordRun(updated),
+        submittingClarificationId: null,
+        error: null,
+        progressLabel:
+          updated.status === "awaiting_approval"
+            ? updated.clarification && !updated.approval
+              ? "Chờ bạn làm rõ yêu cầu"
+              : "Tạm dừng chờ bạn xác nhận"
+            : isTerminalRunStatus(updated.status)
+              ? null
+              : "Đang xử lý yêu cầu…",
+      });
+
+      if (isTerminalRunStatus(updated.status)) {
+        await this.refreshConversationAfterRun(updated.conversation_id, {
+          settledRunId: updated.run_id,
+        });
+      } else if (updated.status !== "awaiting_approval") {
+        void this.watchRun(updated);
+      }
+      return true;
+    } catch (err: unknown) {
+      if (ep !== this.epoch || convEp !== this.conversationEpoch) {
+        return false;
+      }
+      this.setState({ submittingClarificationId: null });
+      if (err instanceof ApiError) {
+        if (this.handleAuthFailure(err)) return false;
+        if (err.status === 409) {
+          void this.refreshActiveRun();
+          this.setState({
+            toast:
+              err.message ||
+              "Trạng thái câu hỏi làm rõ đã thay đổi. Đang tải lại lượt chạy.",
+          });
+          return false;
+        }
+        this.setState({
+          error: { code: err.code, status: err.status, message: err.message },
+        });
+      } else {
+        this.setState({
+          error: {
+            code: "NETWORK_INTERRUPTED",
+            message:
+              "Mất kết nối khi gửi câu trả lời làm rõ. Kiểm tra mạng và thử lại.",
+            retryable: true,
+          },
+        });
+      }
+      return false;
     }
   }
 

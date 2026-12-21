@@ -711,6 +711,135 @@ def test_rc2_quiz_submission_is_scoped_persistent_and_meter_free(client, monkeyp
                                             correct=False, feedback="That reverses its action.")]
 
 
+@pytest.fixture
+def rc3_scope(client, monkeypatch):
+    chat = client.app.state.chat
+    monkeypatch.setenv("LEXORA_SERVER_LUNA_API_KEY", "fixture-only")
+    sentence = "The valve closes when the pressure falls."
+    version = add(client, dict(client.headers), fixture.pdf_bytes(count=2, text=sentence))
+    chat.settings = chat.provider.settings = replace(
+        chat.settings, ai_provider_mode="luna", ai_luna_model_verified=True, ai_luna_model_id="gpt-6-luna",
+        ai_online_budget_tokens=100000, chat_online_budget_tokens=80000, chat_grounded_composition=True,
+        chat_reader_rc2=True, chat_agentic_rag=True,
+    )
+    return dict(type="document", document_version_id=version), sentence
+
+
+def rc3_answer(**fields):
+    return dict(dict(action="answer", read=None, clarification=None, route="answer", language="en",
+                     claims=[], follow_up="", diagram=None, requested_count=None, checks=[],
+                     grounding="general", supplemental=[], study_plan=None), **fields)
+
+
+def test_rc3_changes_search_after_no_evidence(client, monkeypatch, rc3_scope):
+    scope, sentence = rc3_scope
+    chat = client.app.state.chat
+    inputs = []
+
+    def answer(body, attempt):
+        data = json.loads(json.loads(body)["input"])
+        inputs.append(data)
+        if len(inputs) <= 2:
+            query = "unfindable cactus flowers" if len(inputs) == 1 else "pressure valve"
+            reply = rc3_answer(action="search", read=dict(document=1, query=query, page=None))
+        else:
+            citation = next(key for key, excerpt in data["sources"].items() if sentence in excerpt)
+            reply = rc3_answer(grounding="strict", claims=[
+                dict(kind="fact", support="supported", text=sentence, evidence=[dict(source=citation, quote=sentence)])
+            ])
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    path = start(client)
+    run = send(client, path, "What makes the valve close?", scope=scope, knowledge_scope="documents")
+    assert run["status"] == "completed", run
+    assert inputs[0]["sources"] == {}
+    assert inputs[1]["tool_result"]["status"] == "no_new_evidence"
+    assert inputs[2]["allowed_actions"] == ["answer"] and inputs[2]["tool_result"]["new_sources"] == 2
+    assert run["usage"]["provider_tokens"] == 300
+    assert sentence in client.get(URL + path + "/messages").json()["items"][-1]["text"]
+
+
+def test_rc3_answers_directly_without_retrieval(client, monkeypatch, rc3_scope):
+    scope, _ = rc3_scope
+    chat = client.app.state.chat
+
+    def unused(*args, **kwargs):
+        pytest.fail("A direct answer must not search")
+
+    monkeypatch.setattr(chat.search, "search", unused)
+    calls = []
+
+    def answer(body, attempt):
+        calls.append(attempt)
+        reply = rc3_answer(supplemental=[dict(kind="recommendation", text="Review your notes before rereading.")])
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    run = send(client, start(client), "Suggest a way to study.", scope=scope)
+    assert run["status"] == "completed" and run["usage"]["provider_tokens"] == 100
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("kind,value,expected", [("choice", "1", "Beginner"), ("text", "I know the basics", "I know the basics"),
+                                                ("skip", None, None)])
+def test_rc3_clarification_resumes_once(client, monkeypatch, rc3_scope, kind, value, expected):
+    scope, _ = rc3_scope
+    chat = client.app.state.chat
+    inputs = []
+
+    def answer(body, attempt):
+        data = json.loads(json.loads(body)["input"])
+        inputs.append(data)
+        if len(inputs) == 1:
+            reply = rc3_answer(action="ask_user", clarification=dict(
+                question="What level should I assume?", options=[dict(label="Beginner", recommended=True)],
+            ))
+        else:
+            reply = rc3_answer(supplemental=[dict(kind="recommendation", text="Start with a small example.")])
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    path = start(client)
+    first = send(client, path, "Help me prepare.", scope=scope)
+    assert first["status"] == "awaiting_approval" and first["approval"] is None, first
+    run_path = "/runs/" + first["run_id"]
+    assert client.get(URL + run_path).json()["clarification"] == first["clarification"]
+    assert len(inputs) == 1 and first["usage"]["held_tokens"] == 0
+    choice = dict(clarification_id=first["clarification"]["id"], kind=kind, value=value)
+    response = write(client, run_path + "/clarification", choice, "answer-once")
+    assert response.status_code == 202, response.text
+    run = client.get(URL + run_path).json()
+    assert run["status"] == "completed" and run["usage"]["provider_tokens"] == 200, run
+    assert "clarification" not in run and "ask_user" not in inputs[1]["allowed_actions"]
+    assert inputs[1]["clarification_answer"]["value"] == expected
+    assert inputs[0]["scope"] == inputs[1]["scope"] == "document"
+    assert write(client, run_path + "/clarification", choice, "answer-once").status_code == 200
+    assert write(client, run_path + "/clarification", choice, "answer-again").status_code == 409
+    assert len(inputs) == 2
+
+
+def test_rc3_cancel_pending_clarification_without_another_charge(client, monkeypatch, rc3_scope):
+    scope, _ = rc3_scope
+    chat = client.app.state.chat
+    calls = []
+
+    def answer(body, attempt):
+        calls.append(attempt)
+        reply = rc3_answer(action="ask_user", clarification=dict(question="Which aspect matters most?", options=[]))
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    run = send(client, start(client), "Help me prepare.", scope=scope)
+    assert run["status"] == "awaiting_approval"
+    path = "/runs/" + run["run_id"]
+    cancelled = write(client, path + "/cancel", {}).json()
+    assert cancelled["status"] == "cancelled" and cancelled["usage"]["provider_tokens"] == 100
+    assert "clarification" not in cancelled and len(calls) == 1
+    choice = dict(clarification_id=run["clarification"]["id"], kind="text", value="Only the basics")
+    assert write(client, path + "/clarification", choice).status_code == 409
+
+
 def test_analysis_replay_inputs_and_no_charge(client, monkeypatch):
     import time
 

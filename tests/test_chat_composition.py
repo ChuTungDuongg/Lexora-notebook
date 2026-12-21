@@ -4,7 +4,7 @@ import pytest
 
 from backend.chat.composition import request, validate, validate_blocks
 from backend.chat.content import safe_block
-from backend.chat.quantities import consistent
+from backend.chat.quantities import consistent, numeric_evidence, rc3_quantities, same_quantity
 
 
 def test_keeps_natural_prose_with_multiple_exact_sources():
@@ -489,6 +489,141 @@ def test_rc21_adaptive_grounding_keeps_background_out_of_document_only_mode():
     answer["supplemental"] = [dict(kind="recommendation", text="Review the hardest concept first.")]
     state, blocks = validate_blocks(json.dumps(answer), {}, rc2=True, question=question)
     assert state == "completed" and blocks[0]["citation_ids"] == []
+
+
+def test_rc3_uses_admitted_table_rows_without_fabricating_quotes():
+    rows = {
+        "a": {"excerpt": "North | Region | Sales (USD) | Growth (%) | 120 | 10",
+              "spans": [{"block_id": "north"}, {"block_id": "sales"}]},
+        "b": {"excerpt": "South | Region | Sales (USD) | Growth (%) | 150 | 25",
+              "spans": [{"block_id": "south"}, {"block_id": "growth"}]},
+        "c": {"excerpt": "Operating costs were not reported."},
+    }
+    claim = dict(kind="fact", support="supported", text="North sold 120 USD and South sold 150 USD.",
+                 evidence=[dict(source="a", quote=None), dict(source="b", quote=None)])
+    limitation = dict(kind="limitation", support="supported", text="Operating costs were not reported.",
+                      evidence=[dict(source="c", quote=rows["c"]["excerpt"])])
+    answer = dict(route="answer", language="en", follow_up="", requested_count=None, checks=[],
+                  claims=[claim, limitation])
+    _, blocks = validate_blocks(json.dumps(answer), rows, rc2=True, table_refs=True)
+    assert [b["citation_ids"] for b in blocks] == [["a", "b"], ["c"]]
+    _, blocks = validate_blocks(json.dumps(answer), rows, rc2=True)
+    assert [b["citation_ids"] for b in blocks] == [["c"]]
+    for text, evidence in (
+        ("South sold 170 USD.", claim["evidence"]),
+        ("South sold 150 kg.", claim["evidence"]),
+        (claim["text"], [dict(source="a", quote="South | Sales (USD) | 150")]),
+        ("Costs were reported.", [dict(source="c", quote=None)]),
+        (claim["text"], [dict(source="unadmitted", quote=None)]),
+    ):
+        answer["claims"][0] = dict(claim, text=text, evidence=evidence)
+        diagnostics = {}
+        _, blocks = validate_blocks(json.dumps(answer), rows, diagnostics, rc2=True, table_refs=True)
+        assert [b["citation_ids"] for b in blocks] == [["c"]]
+        assert diagnostics["task_outcome"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "operation,text,first,last,expected",
+    [
+        ("difference", "The change was $300.", ("a", "$1,200"), ("b", "$1.500"), None),
+        ("difference", "Variation: -$300.", ("b", "$1,500"), ("a", "$1,200"), None),
+        ("percent_change", "The change was 25%.", ("a", "$1,200"), ("b", "$1,500"), None),
+        ("percent_change", "Variation: -20%.", ("b", "$1,500"), ("a", "$1,200"), None),
+        (None, "The depth was 200 cm.", None, None, None),
+        (None, "The depth was 2 kg.", None, None, "VALUE_OR_UNIT_NOT_SUPPORTED"),
+        (None, "The contribution was $7.", None, None, "VALUE_OR_UNIT_NOT_SUPPORTED"),
+        (None, "The budget was €1,200.", None, None, "VALUE_OR_UNIT_NOT_SUPPORTED"),
+        ("difference", "The change was $7.", ("a", "$1,200"), ("b", "$1,500"),
+         "CALCULATION_RESULT_MISMATCH"),
+        ("difference", "The change was $300.", ("a", "$1,200"), ("b", "$1,520"),
+         "AMBIGUOUS_OR_UNSUPPORTED_OPERAND"),
+        ("difference", "The change was $300.", ("a", "$1,200"), ("other", "$1,500"), "OPERAND_NOT_CITED"),
+        ("difference", "The change was $1,500.", ("a", "$1,200"), ("b", "$2,700"), "DIFFERENT_TABLE_COLUMNS"),
+        ("difference", "The change was $300.", ("a", "$1,200"), ("b", "2 m"), "DIFFERENT_TABLE_COLUMNS"),
+        ("difference", "The change was 300.", ("a", "$1,200"), ("b", "$1,500"),
+         "CALCULATION_RESULT_MISMATCH"),
+        ("percent_change", "The change was 10%.", ("a", "$0"), ("b", "$2,700"), "INVALID_PERCENT_BASE"),
+    ],
+)
+def test_rc3_validates_numeric_evidence_and_calculation(operation, text, first, last, expected):
+    rows = {
+        source: {"excerpt": row, "spans": [{"block_id": "label"}, {"block_id": "cell"}]}
+        for source, row in {
+            "a": "Alpha | Site | Budget in dollars | Costs in dollars | Contribution in dollars | Depth (m)"
+                 " | 1,200 | 0 | N/A | 2",
+            "b": "Beta | Site | Budget in dollars | Costs in dollars | Contribution in dollars | Depth (m)"
+                 " | 1,500 | 2,700 | N/A | 2",
+        }.items()
+    }
+    claim = dict(kind="fact", support="supported", text=text,
+                 evidence=[dict(source=key, quote=None) for key in rows])
+    if operation:
+        claim["calculation"] = dict(operation=operation, baseline=dict(zip(("source", "amount"), first, strict=True)),
+                                    comparison=dict(zip(("source", "amount"), last, strict=True)))
+    answer = dict(route="answer", language="en", follow_up="", requested_count=None, checks=[], claims=[claim])
+    diagnostics = {}
+    status, _ = validate_blocks(json.dumps(answer), rows, diagnostics, rc2=True, table_refs=True)
+    if expected:
+        assert status == "insufficient_evidence"
+        rejection = diagnostics["claim_rejections"][0]
+        assert rejection["id"] == "claim-1"
+        assert rejection["numeric"]["code"] == expected
+        assert rejection["numeric"]["evidence_ids"] == ["a", "b"]
+        assert "Alpha" not in json.dumps(rejection)
+    else:
+        assert status == "completed"
+        assert "claim_rejections" not in diagnostics
+
+
+def test_rc3_matches_table_period_labels_without_treating_them_as_measurements():
+    row = "October | Period | Output (kg) | 20"
+    admitted = [value for value, _ in numeric_evidence(row, table=True)]
+    expected = rc3_quantities("Tháng 10 sản xuất 20 kg.")
+    assert all(any(same_quantity(value, source) for source in admitted) for value in expected)
+    assert not any(same_quantity(rc3_quantities("10")[0], source) for source in admitted)
+    assert not any(same_quantity(rc3_quantities("Tháng 9")[0], source) for source in admitted)
+    assert not same_quantity(rc3_quantities("10 dollars per basket")[0], rc3_quantities("10 dollars")[0])
+
+
+def test_rc3_legacy_quiz_gate_cannot_discard_a_verified_study_plan():
+    answer = dict(
+        route="answer", language="en", claims=[], follow_up="", grounding="general",
+        requested_count=None, checks=[], needs_quiz_results=True,
+        study_plan=dict(steps=[dict(minutes=5, activity="Review the worked example.", evidence=[])]),
+    )
+    diagnostics = {}
+    _, blocks = validate_blocks(json.dumps(answer), {}, diagnostics, rc2=True, table_refs=True,
+                                question="I have 5 minutes to review.")
+    assert diagnostics["legacy_quiz_gate_ignored"] is True
+    assert any("Review the worked example." in block["text"] for block in blocks)
+    _, legacy = validate_blocks(json.dumps(answer), {}, rc2=True, question="I have 5 minutes to review.")
+    assert "don't have submitted quiz results" in legacy[0]["text"]
+
+
+def test_rc3_documents_only_study_plan_requires_citations_and_respects_time():
+    question = "Plan 10 minutes of practice using only this document."
+    quote = "The review starts with a worked example."
+    hits = {"a": {"excerpt": quote}}
+    answer = dict(route="answer", language="en", claims=[], follow_up="", grounding="strict",
+                  requested_count=None, checks=[], supplemental=[dict(kind="recommendation", text="Use external notes.")],
+                  study_plan=dict(steps=[dict(minutes=10, activity="Rework the solved example.",
+                                              evidence=[dict(source="a", quote=quote)])]))
+    diagnostics = {}
+    _, blocks = validate_blocks(json.dumps(answer), hits, diagnostics, rc2=True, table_refs=True,
+                                question=question, knowledge_scope="documents")
+    assert len(blocks) == 1 and blocks[0]["citation_ids"] == ["a"]
+    assert "10 min" in blocks[0]["text"]
+    for step in (
+        dict(minutes=11, evidence=[dict(source="a", quote=quote)]),
+        dict(minutes=10, evidence=[]),
+        dict(minutes=10, evidence=[dict(source="unauthorized", quote=quote)]),
+    ):
+        answer["study_plan"]["steps"][0].update(step)
+        status, blocks = validate_blocks(json.dumps(answer), hits, rc2=True, table_refs=True,
+                                        question=question, knowledge_scope="documents")
+        assert status == "insufficient_evidence"
+        assert not blocks[0]["citation_ids"]
 
 
 def test_scoped_reading_task_is_shared_and_ineligible_for_explicit_visuals():
