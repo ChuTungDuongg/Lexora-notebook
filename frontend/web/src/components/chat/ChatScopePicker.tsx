@@ -243,11 +243,11 @@ export function ChatScopePicker({
             : `Choose document scope (current: ${currentLabel})`
         }
         className={cn(
-          "inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50",
+          "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50",
           scope.type === "none"
             ? "border-border bg-canvas text-ink-secondary hover:border-primary/40 hover:text-ink"
             : "border-primary/40 bg-primary-soft/60 text-primary hover:bg-primary-soft",
-          compact && "px-2 py-1 text-[11px]",
+          compact && "shrink px-2 py-1 text-[11px]",
         )}
       >
         {scope.type === "none" ? (
@@ -261,7 +261,14 @@ export function ChatScopePicker({
         ) : (
           <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         )}
-        <span className="max-w-[180px] truncate">{currentLabel}</span>
+        <span
+          className={cn(
+            "truncate",
+            compact ? "max-w-[126px]" : "max-w-[180px]",
+          )}
+        >
+          {currentLabel}
+        </span>
         <ChevronDown className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
       </button>
 

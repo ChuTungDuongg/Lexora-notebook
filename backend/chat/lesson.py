@@ -1,7 +1,7 @@
 """Data-only interactive lesson format, with server-verified selection anchors."""
 
 import re
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -14,6 +14,27 @@ Label = Annotated[str, Field(min_length=1, max_length=75)]
 ChoiceText = Annotated[str, Field(min_length=1, max_length=240)]
 Body = Annotated[str, Field(min_length=1, max_length=420)]
 Index = Annotated[int, Field(ge=0, le=5, strict=True)]
+
+
+def study_position(data: Row) -> tuple[int, int] | None:
+    position = data.pop("lesson_index", None)
+    total = data.pop("lesson_total", None)
+    if position is total is None:
+        return None
+    if type(position) is not int or type(total) is not int or not 1 <= position <= total <= 8 or total == 1:
+        raise ValueError("Invalid practice position")
+    return position, total
+
+
+def study_sources(ids: Any) -> list[str]:
+    if (
+        not isinstance(ids, list)
+        or len(ids) > 6
+        or not all(isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,160}", i) for i in ids)
+        or len(set(ids)) != len(ids)
+    ):
+        raise ValueError("Invalid study reference")
+    return ids
 
 
 class Concept(Strict):
@@ -71,31 +92,39 @@ class QuickCheck(Strict):
             return False
         return not all(re.search(rf"(?<!\w){letter}(?!\w)", self.question) for letter in labels)
 
-    def block(self, *, sources: list[str] | None = None) -> Row:
+    def block(
+        self,
+        *,
+        sources: list[str] | None = None,
+        position: tuple[int, int] | None = None,
+        mode: Literal["mcq", "cloze"] | None = None,
+    ) -> Row:
         # The transcript and the next turn contain the question, not its solution.
         options = [f"{chr(65 + i)}. {a.label}" for i, a in enumerate(self.answers)]
+        data = self.model_dump()
+        if mode is not None:
+            data["mode"] = mode
+        if position:
+            data.update(lesson_index=position[0], lesson_total=position[1])
         return dict(
-            block_id="check",
+            block_id=f"check_{position[0]}" if position else "check",
             kind="quick_check",
             schema_version=1,
             origin="source" if sources else "illustration",
-            data=self.model_dump(),
+            data=data,
             citation_ids=sources or [],
             fallback="\n".join([self.question, *options]),
         )
 
     @classmethod
     def from_block(cls, b: Row) -> Self:
-        obj = cls.model_validate(b["data"])
-        ids = b["citation_ids"]
-        if (
-            not isinstance(ids, list)
-            or len(ids) > 6
-            or not all(isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,160}", i) for i in ids)
-            or len(set(ids)) != len(ids)
-        ):
-            raise ValueError("Invalid check reference")
-        if obj.block(sources=ids) != b:
+        data = dict(b["data"])
+        mode = data.pop("mode", None)
+        if mode not in (None, "mcq", "cloze"):
+            raise ValueError("Invalid practice mode")
+        position = study_position(data)
+        obj = cls.model_validate(data)
+        if obj.block(sources=study_sources(b["citation_ids"]), mode=mode, position=position) != b:
             raise ValueError("Corrupt check")
         return obj
 
@@ -107,6 +136,53 @@ class QuickCheck(Strict):
             if i < len(self.answers):
                 answer = self.answers[i]
                 return f"{self.question} · {chr(65 + i)}. {answer.label} — {answer.explanation}"
+        raise fail("INVALID_SELECTION", 422)
+
+
+class Flashcard(Strict):
+    front: Body
+    back: Body
+    hint: Body
+    explanation: Body
+
+    @model_validator(mode="after")
+    def validate_text(self) -> Self:
+        parts = (self.front, self.back, self.hint, self.explanation)
+        if not all(p.strip() for p in parts) or any(
+            re.search(r"[<>]|(?:javascript|data|file|https?):|[\x00-\x08\x0b-\x1f]", p, re.I) for p in parts
+        ):
+            raise ValueError("Expected plain text")
+        return self
+
+    def block(self, *, sources: list[str], position: tuple[int, int] | None = None) -> Row:
+        data = self.model_dump()
+        if position:
+            data.update(lesson_index=position[0], lesson_total=position[1])
+        return dict(
+            block_id=f"card_{position[0] if position else 1}",
+            kind="flashcard",
+            schema_version=1,
+            origin="source",
+            data=data,
+            citation_ids=sources,
+            fallback=self.front,
+        )
+
+    @classmethod
+    def from_block(cls, block: Row) -> Self:
+        data = dict(block["data"])
+        position = study_position(data)
+        sources = study_sources(block["citation_ids"])
+        card = cls.model_validate(data)
+        if not sources or card.block(sources=sources, position=position) != block:
+            raise ValueError("Corrupt flashcard")
+        return card
+
+    def quote(self, value: Any) -> str:
+        if value == "card_front":
+            return self.front
+        if value in ("card_revealed", "card_again", "card_known"):
+            return f"{self.front} · {self.back} — {self.explanation}"
         raise fail("INVALID_SELECTION", 422)
 
 
@@ -278,13 +354,17 @@ def demo_requested(text: str) -> bool:
     )
 
 
+def use_offered_choices(schema: Row) -> None:
+    schema["$defs"]["OfferedChoice"] = OfferedChoice.model_json_schema()
+    schema["$defs"]["QuickCheck"]["properties"]["answers"]["items"] = {"$ref": "#/$defs/OfferedChoice"}
+
+
 def include_schema(schema: Row, props: Row) -> None:
     for model in (QuickCheck, Lesson):
         definition = model.model_json_schema()
         schema["$defs"].update(definition.pop("$defs"))
         schema["$defs"][model.__name__] = definition
-    schema["$defs"]["OfferedChoice"] = OfferedChoice.model_json_schema()
-    schema["$defs"]["QuickCheck"]["properties"]["answers"]["items"] = {"$ref": "#/$defs/OfferedChoice"}
+    use_offered_choices(schema)
     props["lesson"] = {
         "anyOf": [
             {"type": "null"},

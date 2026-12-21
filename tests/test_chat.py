@@ -1,13 +1,18 @@
+import json
 from dataclasses import replace
 from uuid import uuid4
 
+import pymupdf
 import pytest
 import test_day04_ingestion_backend as fixture
 from fastapi.testclient import TestClient
 from test_day04_ingestion_backend import login
+from test_day06_translation import worker
 from test_day08_retrieval import add
 
+from backend.ai.responses import Outcome, Usage
 from backend.app import create_web_app
+from backend.chat.content import ChatProvider
 from backend.config import WebSettings
 
 URL = "/api/chat"
@@ -487,22 +492,35 @@ def test_luna_chat_transport_offline(client, monkeypatch):
         request = json.loads(body)
         calls.append((attempt, key == "fixture-only", request["store"], request["model"]))
         prompt = json.loads(request["input"])
-        if prompt["question"] == "reject":
+        question = prompt["question"]
+        if question == "reject":
             return 429, b""
         reply = dict(route="direct", text="Synthetic answer", citations=[], diagram=None)
-        if prompt["question"] == "invent":
+        if question == "invent":
             reply["citations"] = ["fabricated"]
+        if question == "bad schema":
+            reply["language"] = "invalid"
         return 200, json.dumps(
             dict(
                 model=request["model"],
-                status="completed",
+                status="incomplete" if question == "truncated" else "completed",
+                incomplete_details={"reason": "max_output_tokens"} if question == "truncated" else None,
                 usage=dict(
                     input_tokens=110,
                     output_tokens=40,
                     total_tokens=150,
                     input_tokens_details=dict(cached_tokens=25),
                 ),
-                output=[dict(type="message", content=[dict(type="output_text", text=json.dumps(reply))])],
+                output=[
+                    dict(
+                        type="message",
+                        content=[
+                            dict(
+                                type="output_text", text="{{" if question == "bad JSON" else json.dumps(reply)
+                            )
+                        ],
+                    )
+                ],
             )
         ).encode()
 
@@ -530,10 +548,167 @@ def test_luna_chat_transport_offline(client, monkeypatch):
             "SELECT cached_tokens FROM chat_meter WHERE operation_id=%s", (first["operation_id"],)
         ).fetchone()
         assert meter[0] == 25
+    for question, category in (
+        ("truncated", "OUTPUT_TRUNCATED"),
+        ("bad JSON", "STRUCTURED_OUTPUT_INVALID"),
+        ("bad schema", "SCHEMA_VALIDATION_FAILED"),
+    ):
+        path = start(client)
+        key = "broken-" + category
+        outcome = send(client, path, question, key=key)
+        assert outcome["reason"] == "INVALID_RESPONSE" and outcome["usage"]["provider_tokens"] == 150
+        assert send(client, path, question, key=key) == outcome
+        assert "response_diagnostics" not in outcome["coverage"]
+        with chat.db.connect() as c:
+            details = c.execute(
+                "SELECT coverage->'response_diagnostics' FROM chat_runs WHERE id=%s", (outcome["run_id"],)
+            ).fetchone()[0]
+        assert details == {"category": category, "max_output_tokens": 2800}
     chat.settings = chat.provider.settings = replace(chat.settings, chat_online_budget_tokens=300)
     assert write(client, start(client) + "/turns", dict(text="over cap")).status_code == 429
-    assert len(calls) == len({r[0] for r in calls}) == 3
+    assert len(calls) == len({r[0] for r in calls}) == 6
     assert all(r[1:] == (True, False, "gpt-6-luna") for r in calls)
+
+
+def test_rc2_routes_combined_quiz_and_visual_to_composition(client, monkeypatch):
+    chat = client.app.state.chat
+    monkeypatch.setenv("LEXORA_SERVER_LUNA_API_KEY", "fixture-only")
+    version = add(client, dict(client.headers), fixture.pdf_bytes(text="Cold air is denser than warm air."))
+    chat.settings = chat.provider.settings = replace(
+        chat.settings, ai_provider_mode="luna", ai_luna_model_verified=True, ai_luna_model_id="gpt-6-luna",
+        ai_online_budget_tokens=100000, chat_online_budget_tokens=80000, chat_grounded_composition=True,
+    )
+    formats = []
+    ceilings = []
+
+    def answer(body, attempt):
+        request = json.loads(body)
+        format = request["text"]["format"]
+        formats.append(format)
+        ceilings.append(request["max_output_tokens"])
+        data = json.loads(request["input"])
+        assert data["visual"] == "process"
+        if "checks" in format["schema"]["properties"]:
+            reply = dict(route="answer", language="vi", claims=[], follow_up="", diagram=None,
+                         requested_count=5, checks=[])
+        else:
+            reply = dict(route="insufficient", text="", citations=[], diagram=None)
+        return Outcome(Usage(100, 50, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    for enabled in (False, True):
+        chat.settings = chat.provider.settings = replace(chat.settings, chat_reader_rc2=enabled)
+        run = send(client, start(client), "Tạo 5 câu trắc nghiệm và sơ đồ về không khí.",
+                   scope=dict(type="document", document_version_id=version), visual="process")
+        assert bool(run["coverage"].get("reader_rc2")) is enabled
+    assert "checks" not in formats[0]["schema"]["properties"]
+    assert formats[1]["name"] == "grounded_composition"
+    assert "checks" in formats[1]["schema"]["properties"]
+    assert ceilings[1] > 4800
+
+    calls = []
+
+    def truncated(body, attempt):
+        calls.append(attempt)
+        return Outcome(Usage(400, 7100, 0), issue="OUTPUT_TRUNCATED")
+
+    monkeypatch.setattr(chat.provider, "answer", truncated)
+    path = start(client)
+    args = dict(scope=dict(type="document", document_version_id=version), visual="process")
+    run = send(client, path, "Create a diagram and five quiz questions.", key="rc2-truncated", **args)
+    assert run["status"] == "failed" and run["reason"] == "OUTPUT_TRUNCATED"
+    assert [m["role"] for m in client.get(URL + path + "/messages").json()["items"]] == ["user"]
+    assert send(client, path, "Create a diagram and five quiz questions.", key="rc2-truncated", **args) == run
+    assert len(calls) == 1
+
+
+def test_rc2_retrieves_with_scoped_parent_goal(client, monkeypatch):
+    chat = client.app.state.chat
+    monkeypatch.setenv("LEXORA_SERVER_LUNA_API_KEY", "fixture-only")
+    sentence = "Cold air is denser than warm air."
+    version = add(client, dict(client.headers), fixture.pdf_bytes(text=sentence))
+    chat.settings = chat.provider.settings = replace(
+        chat.settings, ai_provider_mode="luna", ai_luna_model_verified=True, ai_luna_model_id="gpt-6-luna",
+        ai_online_budget_tokens=100000, chat_online_budget_tokens=80000, chat_grounded_composition=True,
+        chat_reader_rc2=True,
+    )
+    requests = []
+    search = chat.search.search
+
+    def record(ctx, request, **kwargs):
+        requests.append(request.query)
+        return search(ctx, request, **kwargs)
+
+    def answer(body, attempt):
+        data = json.loads(json.loads(body)["input"])
+        citations = [dict(source=key, quote=sentence) for key, excerpt in data["sources"].items()
+                     if sentence in excerpt]
+        reply = dict(route="answer", language="en", follow_up="", diagram=None, requested_count=None, checks=[],
+                     claims=[dict(kind="fact", support="supported", text=sentence, evidence=citations[:1])])
+        return Outcome(Usage(100, 50, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.search, "search", record)
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    path = start(client)
+    scope = dict(type="document", document_version_id=version)
+    first = send(client, path, "Explain cold air density to a beginner.", scope=scope)
+    assert first["status"] == "completed"
+    requests.clear()
+    second = send(client, path, "Vẽ nó ra đi.", parent_message_id=first["message_id"], scope=scope)
+    assert second["status"] == "completed"
+    assert requests[0] == "Vẽ nó ra đi."
+    assert len(requests) == 2 and "cold air density to a beginner" in requests[1]
+    requests.clear()
+    send(client, path, "Cho tôi ví dụ khác.", parent_message_id=second["message_id"],
+         scope=dict(type="page", document_version_id=version, page_number=1))
+    assert requests == ["Cho tôi ví dụ khác."]
+
+
+def test_rc2_quiz_submission_is_scoped_persistent_and_meter_free(client, monkeypatch):
+    chat = client.app.state.chat
+    monkeypatch.setenv("LEXORA_SERVER_LUNA_API_KEY", "fixture-only")
+    sentence = "The valve closes when the pressure falls."
+    version = add(client, dict(client.headers), fixture.pdf_bytes(text=sentence))
+    chat.settings = chat.provider.settings = replace(
+        chat.settings, ai_provider_mode="luna", ai_luna_model_verified=True, ai_luna_model_id="gpt-6-luna",
+        ai_online_budget_tokens=100000, chat_online_budget_tokens=80000, chat_grounded_composition=True,
+        chat_reader_rc2=True,
+    )
+    inputs = []
+
+    def answer(body, attempt):
+        data = json.loads(json.loads(body)["input"])
+        inputs.append(data)
+        source = next(key for key, text in data["sources"].items() if sentence in text)
+        evidence = [dict(source=source, quote=sentence)]
+        reply = dict(route="answer", language="en", follow_up="", diagram=None, requested_count=1, claims=[],
+                     checks=[dict(concept="closure", priority="core", evidence=evidence, check=dict(
+                         question="What happens when the pressure falls?", hint="Think about the valve.",
+                         answers=[dict(label="It closes", explanation=sentence),
+                                  dict(label="It opens", explanation="That reverses its action.")], correct=0))])
+        return Outcome(Usage(100, 50, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    scope = dict(type="document", document_version_id=version)
+    path = start(client)
+    first = send(client, path, "Create a pressure valve quiz.", scope=scope)
+    assert first["status"] == "completed"
+    mid = first["message_id"]
+    result_path = path + f"/messages/{mid}/quick-check-choices"
+    assert client.get(URL + result_path).json() == {"choices": {}}
+    assert write(client, result_path + "/check", {"choice": 4}, method="PUT").status_code == 422
+    other_path = start(client) + f"/messages/{mid}/quick-check-choices/check"
+    assert write(client, other_path, {"choice": 1}, method="PUT").status_code == 404
+    for choice in (1, 1, 0):
+        assert write(client, result_path + "/check", {"choice": choice}, method="PUT").json() == {
+            "choice": 1, "passed": False,
+        }
+    assert client.get(URL + result_path).json() == {"choices": {"check": 1}}
+    assert len(inputs) == 1
+    send(client, path, "Explain my pressure valve mistakes.", scope=scope, parent_message_id=mid)
+    assert inputs[0]["quiz_results"] == []
+    assert inputs[1]["quiz_results"] == [dict(question="What happens when the pressure falls?", chosen="It opens",
+                                            correct=False, feedback="That reverses its action.")]
 
 
 def test_analysis_replay_inputs_and_no_charge(client, monkeypatch):
@@ -881,3 +1056,183 @@ def test_generic_summary_page_and_long_text(client):
     long_text = "Giải thích rõ. " * 90
     assert send(client, start(client), long_text)["status"] == "completed"
     assert write(client, start(client) + "/turns", dict(text="a" * 8001)).status_code == 422
+
+
+def test_teaching_request_uses_the_selected_pdf_as_its_topic(client):
+    v = add(client, dict(client.headers), fixture.pdf_bytes(5, text="Frozen lake observations."))
+    for scope in (
+        dict(type="document", document_version_id=v),
+        dict(type="page", document_version_id=v, page_number=2),
+    ):
+        path = start(client)
+        result = send(client, path, "Dạy tôi đi", scope=scope)
+        assert result["status"] == "completed" and result["coverage"]["sampled"]
+        message = client.get(URL + path + "/messages").json()["items"][-1]
+        citations = message["citations"]
+        assert citations and {ref["document_version_id"] for ref in citations} == {v}
+        if scope["type"] == "page":
+            assert {ref["page_number"] for ref in citations} == {2}
+    unrelated = send(
+        client, start(client), "Dạy tôi cách sửa xe đạp", scope=dict(type="document", document_version_id=v)
+    )
+    assert unrelated["status"] == "insufficient_evidence" and not unrelated["coverage"].get("sampled")
+
+
+def test_mock_teaching_overview_uses_saved_translation_of_the_whole_block(client):
+    original = "The ice melted. Water flowed downstream."
+    targets = ["Băng tan.", "Nước chảy về hạ lưu.", "trang 1"]
+    translated = " ".join(targets)
+    version = add(client, dict(client.headers), fixture.pdf_bytes(text=original), auto=True)
+    job = worker(client.app).process_one_job()
+    assert job["status"] == "completed"
+    with client.app.state.db.connect() as c:
+        c.execute("UPDATE translation_jobs SET is_simulated=0 WHERE id=%s", (job["id"],))
+        block_id, raw = c.execute(
+            "SELECT block_id,sentences_json FROM translated_blocks WHERE job_id=%s", (job["id"],)
+        ).fetchone()
+        sentences = json.loads(raw)
+        for sentence, target in zip(sentences, targets, strict=True):
+            sentence.update(target_text=target, warnings=[])
+        c.execute(
+            "UPDATE translated_blocks SET sentences_json=%s,target_text=%s WHERE job_id=%s AND block_id=%s",
+            (json.dumps(sentences), translated, job["id"], block_id),
+        )
+    scope = dict(type="document", document_version_id=version)
+    for question, expected in [("Dạy tôi đi", translated), ("Teach me", f"{original} page 1")]:
+        path = start(client)
+        assert send(client, path, question, scope=scope)["status"] == "completed"
+        message = client.get(URL + path + "/messages").json()["items"][-1]
+        assert message["blocks"][0]["text"] == expected
+        assert message["citations"][0]["document_version_id"] == version
+
+
+def test_bounded_document_context_includes_explanation_without_widening_page_scope(client, monkeypatch):
+    from backend.chat import service
+
+    explanation = "Subtract the weight of the empty basket to find the weight of its contents."
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((72, 72), "Workshop inventory lists the supplies kept in the store.")
+        pdf.new_page().insert_text((72, 72), explanation)
+        version = add(client, dict(client.headers), pdf.tobytes())
+
+    retrieve = service.retrieve
+
+    def retrieve_small_document(search, ctx, turn, **options):
+        options["read_small_document"] = True
+        return retrieve(search, ctx, turn, **options)
+
+    monkeypatch.setattr(service, "retrieve", retrieve_small_document)
+    answer = ChatProvider.answer
+    captured = {}
+
+    def record(self, body, attempt):
+        data = json.loads(json.loads(body)["input"])
+        captured.update(data["sources"])
+        return answer(self, body, attempt)
+
+    monkeypatch.setattr(ChatProvider, "answer", record)
+    for scope, includes_explanation in [
+        (dict(type="document", document_version_id=version), True),
+        (dict(type="page", document_version_id=version, page_number=1), False),
+    ]:
+        captured.clear()
+        run = send(client, start(client), "What does the inventory list?", scope=scope)
+        assert run["status"] == "completed"
+        assert bool(run["coverage"].get("small_document_context")) is includes_explanation
+        assert any(explanation in passage for passage in captured.values()) is includes_explanation
+
+
+def test_reader_persists_all_requested_multiple_choice_questions(client, monkeypatch):
+    definitions = {
+        "A hygrometer is an instrument that measures humidity.": "humidity",
+        "A barometer tracks changes in atmospheric pressure.": "atmospheric pressure",
+        "An anemometer records the speed of wind.": "wind",
+        "A thermometer tracks changes in temperature.": "temperature",
+        "A rain gauge collects water to measure precipitation.": "precipitation",
+    }
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        for index, definition in enumerate(definitions):
+            page.insert_text((72, 72 + index * 30), definition)
+        version = add(client, dict(client.headers), pdf.tobytes())
+
+    def answer(self, body, attempt_id):
+        request = json.loads(body)
+        assert request["max_output_tokens"] > 1600
+        data = json.loads(request["input"])
+        options = list(definitions.values())
+        items = [
+            dict(source=source, sentence=passage, answer=definitions[passage], options=options)
+            for source, passage in data["sources"].items()
+        ]
+        reply = dict(
+            route="sources",
+            text="",
+            citations=list(data["sources"]),
+            language="en",
+            practice_items=items,
+        )
+        return Outcome(Usage(20, 10, 0), json.dumps(reply))
+
+    monkeypatch.setattr(ChatProvider, "answer", answer)
+    path = start(client)
+    run = send(
+        client,
+        path,
+        "Make five multiple-choice questions for this page.",
+        scope=dict(type="page", document_version_id=version, page_number=1),
+    )
+    assert run["status"] == "completed", run
+    message = client.get(URL + path + "/messages").json()["items"][-1]
+    checks = [block for block in message["blocks"] if block["kind"] == "quick_check"]
+    assert [block["block_id"] for block in checks] == [f"check_{n}" for n in range(1, 6)]
+    assert set(block["data"]["answers"][block["data"]["correct"]]["label"] for block in checks) == set(
+        definitions.values()
+    )
+    assert {c["document_version_id"] for c in message["citations"]} == {version}
+
+
+def test_reader_summary_prioritizes_body_and_verifies_each_point(client, monkeypatch):
+    first = "Lake ice melted earlier in the second year of observation."
+    second = "The observations reported changes in timing without establishing their cause."
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((72, 72), "Chapter 3 Field Notes")
+        page.insert_text((72, 150), f"{first}\n{second}")
+        version = add(client, dict(client.headers), pdf.tobytes())
+    captured = {}
+
+    def answer(self, body, attempt_id):
+        data = json.loads(json.loads(body)["input"])
+        captured.update(data)
+        source = next(iter(data["sources"]))
+        raw = dict(
+            route="sources",
+            text="",
+            citations=[],
+            summary_groups=[
+                dict(
+                    section=0,
+                    evidence=[
+                        dict(source="not_authorized", sentences=[0]),
+                        dict(source=source, sentences=[0]),
+                    ],
+                ),
+            ],
+        )
+        return Outcome(Usage(20, 10, 0), json.dumps(raw))
+
+    monkeypatch.setattr(ChatProvider, "answer", answer)
+    path = start(client)
+    run = send(
+        client,
+        path,
+        "Tóm tắt các ý chính trong tài liệu này kèm trích dẫn.",
+        scope=dict(type="document", document_version_id=version),
+    )
+    assert captured["summary"] == "vi"
+    assert next(iter(captured["sources"].values())).startswith(first)
+    assert run["status"] == "completed", run
+    message = client.get(URL + path + "/messages").json()["items"][-1]
+    assert [block["text"] for block in message["blocks"]] == ["Các ý chính từ tài liệu", first]
+    assert len(message["citations"]) == 1 and message["citations"][0]["document_version_id"] == version

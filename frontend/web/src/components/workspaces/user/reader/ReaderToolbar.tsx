@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  BookMarked,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -15,6 +16,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Sparkles,
+  Undo2,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -31,8 +33,18 @@ import {
   type DocumentVersionItem,
 } from "@/lib/api";
 import { useLocale } from "@/lib/i18n";
+import type {
+  ReaderLayoutPresetId,
+  ReaderPanelKey,
+  ReaderPanelsState,
+} from "@/lib/reader-layout";
 import { cn } from "@/lib/utils";
 import { workspaceText } from "@/lib/workspace-copy";
+import { ReaderLayoutMenu } from "./ReaderLayoutMenu";
+import {
+  ReaderDownloadMenu,
+  type TranslationDownloadStatus,
+} from "./ReaderDownloadMenu";
 
 export function ReaderToolbar({
   detail,
@@ -58,6 +70,15 @@ export function ReaderToolbar({
   mobileTab,
   setMobileTab,
   onNavigatePage,
+  panels,
+  previousPanels,
+  onSelectLayoutPreset,
+  onTogglePanel,
+  onRestorePreviousLayout,
+  onResetDefaultLayout,
+  onOpenGlossary,
+  translationDownloadStatus,
+  exportEndpointSupported,
 }: {
   detail: DocumentDetailResponse;
   activeVersion: DocumentVersionItem;
@@ -82,6 +103,15 @@ export function ReaderToolbar({
   setMobileTab: Dispatch<SetStateAction<string>>;
   toggleFullscreen: () => void;
   onNavigatePage?: (page: number) => void;
+  panels?: ReaderPanelsState;
+  previousPanels?: ReaderPanelsState | null;
+  onSelectLayoutPreset?: (id: ReaderLayoutPresetId) => void;
+  onTogglePanel?: (key: ReaderPanelKey) => void;
+  onRestorePreviousLayout?: () => void;
+  onResetDefaultLayout?: () => void;
+  onOpenGlossary?: () => void;
+  translationDownloadStatus?: TranslationDownloadStatus | null;
+  exportEndpointSupported?: boolean;
 }) {
   const { locale } = useLocale();
   const t = (text: string) => workspaceText(locale, text);
@@ -283,8 +313,64 @@ export function ReaderToolbar({
         ) : null}
       </div>
 
-      {/* Right: Search PDF + Chat AI Toggle + Quick Download/Fullscreen + Menu */}
+      {/* Right: Layout Picker + Search PDF + Chat AI Toggle + Quick Download/Fullscreen + Menu */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        {previousPanels && onRestorePreviousLayout ? (
+          <button
+            type="button"
+            data-testid="reader-layout-quick-restore-btn"
+            onClick={onRestorePreviousLayout}
+            title={
+              locale === "vi"
+                ? "Quay lại bố cục trước"
+                : "Return to previous layout"
+            }
+            aria-label={
+              locale === "vi"
+                ? "Quay lại bố cục trước"
+                : "Return to previous layout"
+            }
+            className="hidden min-h-9 items-center gap-1 rounded-xl border border-primary/35 bg-primary-soft/55 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft lg:inline-flex"
+          >
+            <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden xl:inline">
+              {locale === "vi" ? "Bố cục trước" : "Previous"}
+            </span>
+          </button>
+        ) : null}
+
+        {panels &&
+        onSelectLayoutPreset &&
+        onTogglePanel &&
+        onRestorePreviousLayout &&
+        onResetDefaultLayout ? (
+          <ReaderLayoutMenu
+            panels={panels}
+            previousPanels={previousPanels ?? null}
+            locale={locale}
+            onSelectPreset={onSelectLayoutPreset}
+            onTogglePanel={onTogglePanel}
+            onRestorePrevious={onRestorePreviousLayout}
+            onResetDefault={onResetDefaultLayout}
+          />
+        ) : null}
+
+        {onOpenGlossary ? (
+          <button
+            type="button"
+            data-testid="reader-glossary-toggle"
+            aria-label={locale === "vi" ? "Từ điển thuật ngữ" : "Glossary"}
+            title={locale === "vi" ? "Từ điển thuật ngữ" : "Glossary"}
+            onClick={onOpenGlossary}
+            className="hidden min-h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-2.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary lg:inline-flex"
+          >
+            <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden xl:inline">
+              {locale === "vi" ? "Từ điển" : "Glossary"}
+            </span>
+          </button>
+        ) : null}
+
         <button
           type="button"
           data-testid="reader-search-toggle"
@@ -299,7 +385,7 @@ export function ReaderToolbar({
           )}
         >
           <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">{t("Tìm trong PDF")}</span>
+          <span className="hidden xl:inline">{t("Tìm trong PDF")}</span>
         </button>
 
         {visionRegionCount > 0 && onToggleVision ? (
@@ -344,15 +430,14 @@ export function ReaderToolbar({
           </span>
         </button>
 
-        <a
-          href={documentVersionContentUrl(activeVersion.id, true)}
-          download
-          aria-label={t("Tải PDF gốc")}
-          title={t("Tải PDF gốc")}
-          className="hidden h-9 w-9 items-center justify-center rounded-xl text-ink-secondary transition-colors hover:bg-canvas hover:text-ink xl:inline-flex"
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-        </a>
+        <ReaderDownloadMenu
+          versionId={activeVersion.id}
+          documentTitle={detail.document.title}
+          locale={locale}
+          translationStatus={translationDownloadStatus}
+          exportEndpointSupported={exportEndpointSupported}
+          className="hidden sm:inline-flex"
+        />
 
         <button
           type="button"
@@ -402,6 +487,12 @@ export function ReaderToolbar({
               <FileSearch size={15} aria-hidden />
               {t("Tìm trong PDF")}
             </DropdownMenuItem>
+            {onOpenGlossary ? (
+              <DropdownMenuItem onSelect={onOpenGlossary}>
+                <BookMarked size={15} aria-hidden />
+                {locale === "vi" ? "Từ điển thuật ngữ" : "Glossary"}
+              </DropdownMenuItem>
+            ) : null}
             {visionRegionCount > 0 && onToggleVision ? (
               <DropdownMenuItem onSelect={onToggleVision}>
                 <Eye size={15} aria-hidden />

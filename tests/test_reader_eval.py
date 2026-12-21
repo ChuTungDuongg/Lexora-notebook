@@ -242,6 +242,38 @@ def test_summary_coverage_and_frozen_na(frozen):
     assert [len(x) for x in partitions(list(range(49)))] == [5] * 8 + [9]
 
 
+def test_v2_task_gate_does_not_let_high_scores_hide_missing_facts_or_interaction(frozen):
+    from scripts.reader_eval_judge import grade_task_v2
+
+    _, _, refs, rubric, _ = frozen
+    oracle = refs["R1-P01"]
+    raw = verdict(oracle, rubric, match=False)
+    kwargs = dict(required_facts={0, 1}, minimum_coverage=1, requires_interaction=True)
+    assert grade_task_v2(raw, oracle, rubric, observed="PASS", **kwargs) == ("FAIL", 100)
+    assert grade_task_v2(raw, oracle, rubric, observed="BLOCKED", **kwargs) == ("BLOCKED", 100)
+    raw["matched_facts"] = [0, 0, 1]
+    assert grade_task_v2(raw, oracle, rubric, observed="PASS", **kwargs) == ("PASS", 100)
+    raw["scores"]["interaction"] = 0
+    assert grade_task_v2(raw, oracle, rubric, observed="PASS", **kwargs)[0] == "FAIL"
+    raw["matched_facts"] = [99]
+    assert grade_task_v2(raw, oracle, rubric, observed="PASS", **kwargs)[0] == "NEEDS_REVIEW"
+
+
+def test_v2_metrics_keep_retrieval_coverage_and_correctness_separate(frozen):
+    from scripts.reader_eval_judge import task_metrics_v2
+
+    _, _, refs, rubric, _ = frozen
+    raw = verdict(refs["R1-P01"], rubric)
+    raw["scores"]["completion"] = 1
+    raw["unsupported_claim"] = True
+    metrics = task_metrics_v2(raw, None, retrieved_anchors=["a", "a"], required_anchors=["a", "b"])
+    assert metrics["retrieval_coverage"] == dict(covered=1, required=2)
+    assert metrics["factual_correctness"] == 4 and metrics["task_completion"] == 1
+    assert metrics["groundedness"] is False
+    assert metrics["token_usage"] is None and metrics["latency"]["browser_ms"] is None
+    assert task_metrics_v2(raw, None)["retrieval_coverage"] is None
+
+
 def test_report_keeps_missing_and_judge_disagreement(frozen, tmp_path):
     _, cases, refs, rubric, smoke = frozen
     key = smoke[0]

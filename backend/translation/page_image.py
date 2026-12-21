@@ -11,37 +11,41 @@ import pymupdf as pdf
 from songngu.pdf import layout, pages
 
 
-def render(folder: Path, page_number: int, width: int, rows: list[dict[str, Any]]) -> tuple[bytes, int]:
+def typeset_page(folder: Path, page: pdf.Page, rows: list[dict[str, Any]]) -> int:
     # Recover the original styles, baselines and font runs from the exact PDF.
     # The Web index appends numeric table cells, so do not zip the two lists.
-    blocks = [dict(b) for b in pages.extract(folder, page_number) if b["text"].strip()]
+    blocks = [dict(b) for b in pages.extract(folder, page.number + 1) if b["text"].strip()]
+    translations = [str(b["text"]) for b in blocks]
+    seen: set[int] = set()
+    for row in rows:
+        if row["block_type"] == "table_number":
+            continue
+        i = row["block_index"]
+        if i < 0 or i >= len(blocks) or i in seen:
+            raise ValueError("Layout block no longer matches")
+        block = blocks[i]
+        expected = [round(v, 6) for v in pages.normalize(page, block["bbox"])]
+        if expected != row["bbox"] or block["text"].strip() != row["source_text"]:
+            raise ValueError("Layout geometry no longer matches")
+        translations[i] = row["target_text"]
+        seen.add(i)
+    if not seen:
+        raise ValueError("No typesettable translation")
+    skipped: set[int] = set()
+    warnings = layout.typeset(page, blocks, translations, skipped=skipped)
+    if skipped:
+        raise ValueError("Text does not fit the original layout")
+    return len(warnings)
+
+
+def render(folder: Path, page_number: int, width: int, rows: list[dict[str, Any]]) -> tuple[bytes, int]:
     with pdf.open(folder / "source.pdf") as doc:
         page = doc[page_number - 1]
-        translations = [str(b["text"]) for b in blocks]
-        seen: set[int] = set()
-        for row in rows:
-            if row["block_type"] == "table_number":
-                # Retain original numerals, separators, alignment and typography.
-                continue
-            i = row["block_index"]
-            if i < 0 or i >= len(blocks) or i in seen:
-                raise ValueError("Layout block no longer matches")
-            block = blocks[i]
-            expected = [round(v, 6) for v in pages.normalize(page, block["bbox"])]
-            if expected != row["bbox"] or block["text"].strip() != row["source_text"]:
-                raise ValueError("Layout geometry no longer matches")
-            translations[i] = row["target_text"]
-            seen.add(i)
-        if not seen:
-            raise ValueError("No typesettable translation")
-        skipped: set[int] = set()
-        warnings = layout.typeset(page, blocks, translations, skipped=skipped)
-        if skipped:
-            raise ValueError("Text does not fit the original layout")
+        warnings = typeset_page(folder, page, rows)
         w, h = page.rect.width, page.rect.height
         scale = min(width / w, math.sqrt(16_000_000 / (w * h)), 8192 / h)
         pixels = page.get_pixmap(matrix=pdf.Matrix(scale, scale), alpha=False)
-        return pixels.tobytes(output="png"), len(warnings)
+        return pixels.tobytes(output="png"), warnings
 
 
 if __name__ == "__main__":

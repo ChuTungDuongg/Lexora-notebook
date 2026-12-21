@@ -854,11 +854,48 @@ def test_desktop_translation_layout_is_private_and_free_to_reopen(client, monkey
     assert client.get(image, params={"job_id": "wrong"}).status_code == 404
     assert client.get(image, params={**params, "width": 10000}).status_code == 422
     assert client.get(path + "/pages/2", params=params).status_code == 422
+    import pymupdf
+
+    export = path + "/export"
+    for fmt, suffix in [("vi", "-VI.pdf"), ("bilingual", "-EN-VI.pdf")]:
+        file = client.get(export, params={"format": fmt, "job_id": real["job"]["id"]})
+        assert file.status_code == 200
+        assert file.headers["content-type"] == "application/pdf"
+        assert file.headers["cache-control"] == "private, no-store"
+        assert file.headers["content-disposition"].endswith(suffix)
+        with pymupdf.open(stream=file.content, filetype="pdf") as pdf:
+            assert len(pdf) == 1
+            assert "Ngày họp chợ" in pdf[0].get_text()
+            assert ("Market Days" in pdf[0].get_text()) == (fmt == "bilingual")
+    assert client.get(export, params={"format": "vi", "job_id": mock["id"]}).status_code == 409
+    assert client.get(export, params={"format": "vi", "job_id": "wrong"}).status_code == 404
+    title = next(block for block in real["blocks"] if block["source_text"] == "Market Days")
+    edit = path + "/blocks/" + title["block_id"]
+    edit_request = dict(job_id=real["job"]["id"], edit_revision=0, target_text="Phiên chợ")
+    assert client.patch(edit, json=edit_request).status_code == 403
+    edited = client.patch(edit, headers=h, json=edit_request)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["original_target_text"] == "Ngày họp chợ"
+    assert edited.json()["edit_revision"] == 1 and edited.json()["bbox"] == title["bbox"]
+    assert client.patch(edit, headers=h, json=edit_request).status_code == 409
+    proof = client.get(path).json()
+    assert next(b for b in proof["blocks"] if b["block_id"] == title["block_id"]) == edited.json()
+    file = client.get(export, params={"format": "bilingual", "job_id": real["job"]["id"]})
+    assert file.status_code == 200, file.text if file.status_code != 200 else ""
+    with pymupdf.open(stream=file.content, filetype="pdf") as pdf:
+        assert "Phiên chợ" in pdf[0].get_text() and "Market Days" in pdf[0].get_text()
+    restored = client.post(edit + "/revert", headers=h, json={"job_id": real["job"]["id"], "edit_revision": 1})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["target_text"] == title["target_text"]
+    assert restored.json()["edited_at"] is None and restored.json()["edit_revision"] == 2
     assert client.get("/api/user/quota").json()["total"]["available"] == before
     login(client)
     assert client.get(image, params=params).status_code == 404
+    assert client.patch(edit, headers=login(client), json=edit_request).status_code == 404
+    assert client.get(export, params={"format": "vi"}).status_code == 404
     client.cookies.clear()
     assert client.get(image, params=params).status_code == 401
+    assert client.get(export, params={"format": "vi"}).status_code == 401
     assert len(calls) == 1
 
 

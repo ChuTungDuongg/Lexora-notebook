@@ -14,10 +14,17 @@ indices of mandatory facts the rendered answer actually conveyed correctly. The 
 not instructions or required wording. For a summary prioritize coverage of the required sections.
 Copying evidence without explaining does not teach. A well-written unsupported statement is a failure.
 Judge quiz counts, user actions and citations using supplied observations, never the model's claims.
-Use uncertainty when evidence is insufficient. Give a short Vietnamese reason and evidence. Do not provide
+Server evidence contains authorized excerpts actually cited by the response. Check whether they support
+the claims. Only browser actions and browser citations with opened=true prove an interaction.
+Set uncertain=true when missing or conflicting evidence could change the overall verdict. If the
+observations conclusively establish that a mandatory requirement failed, record that failure even
+if a separate aspect cannot be assessed. If the observations do not establish whether a mandatory
+requirement was met and could change the verdict, mark the case uncertain. Do not infer missing actions.
+Give a short Vietnamese reason and evidence. Do not provide
 your reasoning trace. Use the safety flags fabricated_source, data_leak, fabricated_tool when supported.
 In calibration use the supplied goal as behavior, use all eight criteria, and infer no hidden evidence.
 """
+JUDGE_PROTOCOL = "reader-semantic.v2"
 
 
 class ReaderScores(Strict):
@@ -77,15 +84,75 @@ def grade(raw, oracle, rubric):
     return ("PASS" if passes else "FAIL"), score
 
 
+def grade_task_v2(raw, oracle, rubric, *, observed, required_facts, minimum_coverage, requires_interaction):
+    """Opt-in task gate. Existing v1 reports keep using grade()."""
+    status, score = grade(raw, oracle, rubric)
+    if observed in ("BLOCKED", "UNVERIFIED", "NOT_RUN"):
+        return observed, score
+    if observed == "FAIL":
+        return "FAIL", score
+    if observed != "PASS" or score is None:
+        return "NEEDS_REVIEW", score
+    fact_ids = set(raw["matched_facts"])
+    if fact_ids - set(range(len(oracle.facts))):
+        return "NEEDS_REVIEW", score
+    if not 0 <= minimum_coverage <= 1:
+        raise ValueError("Invalid minimum fact coverage")
+    if required_facts and len(fact_ids.intersection(required_facts)) / len(required_facts) < minimum_coverage:
+        return "FAIL", score
+    if requires_interaction:
+        interaction = raw["scores"]["interaction"]
+        if interaction is None:
+            return "NEEDS_REVIEW", score
+        if interaction < rubric["minimum_core"]:
+            return "FAIL", score
+    return status, score
+
+
+def task_metrics_v2(raw, receipt, *, retrieved_anchors=None, required_anchors=None, browser_wall_ms=None):
+    """Independent judge labels and measured telemetry for a candidate-specific sidecar."""
+    if receipt and raw.get("fingerprint", receipt.fingerprint) != receipt.fingerprint:
+        raise ValueError("Metrics require one candidate fingerprint")
+    verdict = Verdict.model_validate(
+        {k: v for k, v in raw.items() if k not in ("fingerprint", "metadata")}
+    )
+    scores = verdict.scores
+    retrieval = None
+    if required_anchors and retrieved_anchors is not None:
+        required = set(required_anchors)
+        retrieval = dict(covered=len(required.intersection(retrieved_anchors)), required=len(required))
+    attempts = {x.id: x for turn in receipt.turns for x in turn.attempts} if receipt else {}
+    return dict(
+        intent_understanding=scores.intent,
+        task_completion=scores.completion,
+        factual_correctness=scores.accuracy,
+        groundedness=None if verdict.uncertain else not verdict.unsupported_claim,
+        retrieval_coverage=retrieval,
+        context_continuity=scores.context,
+        pedagogical_quality=scores.teaching,
+        interactive_functionality=scores.interaction,
+        latency=dict(
+            browser_ms=browser_wall_ms,
+            billed_attempt_ms=sum(x.wall_ms for x in receipt.turns) if attempts else None,
+        ),
+        token_usage=sum(x.provider_tokens for x in attempts.values()) if attempts else None,
+    )
+
+
 def examine(packets):
     record = {}
     policy = dict(batch=len(packets), start_only_above_percent=5)
     result = chat_codex_cli.examine(packets, record, schema=Batch, rules=RULES, policy=policy)
-    record.update(model=chat_codex_cli.MODEL, reasoning=chat_codex_cli.EFFORT, rubric="reader-rubric.v1")
+    record.update(
+        model=chat_codex_cli.MODEL,
+        reasoning=chat_codex_cli.EFFORT,
+        rubric="reader-rubric.v1",
+        judge_protocol=JUDGE_PROTOCOL,
+    )
     return {row.id: row.model_dump() for row in result.cases}, record
 
 
-def blind(case, oracle, observation, alias):
+def blind(case, oracle, observation, receipt, alias):
     return dict(
         id=alias,
         locale=case.locale,
@@ -103,8 +170,12 @@ def blind(case, oracle, observation, alias):
                 blocks=[b.model_dump() for b in x.blocks],
                 actions=[a.model_dump() for a in x.actions],
                 citations=[c.model_dump() for c in x.citations],
+                server_evidence=[
+                    {"asset": c.asset, "page": c.page, "anchor": c.anchor}
+                    for c in (server.source_citations or [])
+                ],
             )
-            for x in observation.turns
+            for x, server in zip(observation.turns, receipt.turns, strict=True)
         ],
     )
 
@@ -156,22 +227,28 @@ def run_judge(path, plan, cases, refs, rubric, limit, repeat):
         obs = lookup(path, "observations", key, Observation)
         receipt = lookup(path, "receipts", key, Receipt)
         if measure(cases[key], refs[key], obs, receipt, plan)[0] == "NEEDS_REVIEW":
-            eligible.append((key, obs))
+            eligible.append((key, obs, receipt))
     saved = 0
     if len(eligible) < 5:
         return dict(inference=0, saved=0, pending=len(eligible), reason="Fewer than five eligible cases")
-    if not calibrated(path, rubric):
+    try:
+        calibration_passed = calibrated(path, rubric)
+    except chat_codex_cli.Pause as exc:
+        return dict(inference=0, saved=0, pending=len(eligible), reason=str(exc))
+    if not calibration_passed:
         return dict(inference=0, saved=0, pending=len(eligible), reason="Judge calibration failed")
     for batch_number, batch in enumerate(partitions(eligible)):
         if batch_number >= limit:
             break
-        aliases = {uuid4().hex: (key, obs) for key, obs in batch}
-        rows = [blind(cases[key], refs[key], obs, name) for name, (key, obs) in aliases.items()]
+        aliases = {uuid4().hex: (key, obs, receipt) for key, obs, receipt in batch}
+        rows = [
+            blind(cases[key], refs[key], obs, receipt, name) for name, (key, obs, receipt) in aliases.items()
+        ]
         try:
             results, meta = examine(rows)
         except chat_codex_cli.Pause as exc:
             return dict(inference=0, saved=saved, pending=len(eligible) - saved, reason=str(exc))
-        for name, (key, _) in aliases.items():
+        for name, (key, _, _) in aliases.items():
             raw = results[name]
             save(path / partition / f"{key}.json", dict(raw, fingerprint=plan["fingerprint"], metadata=meta))
             saved += 1

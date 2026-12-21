@@ -17,15 +17,17 @@ from fastapi import (
     Response,
 )
 from fastapi.responses import StreamingResponse
+from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from backend.ai.repository import LedgerError
 from backend.ai.router import authorize, http_error
 from backend.qa.evidence import location
-from backend.retrieval.schemas import Resolve
+from backend.retrieval.schemas import Resolve, Strict
 from backend.security import AuthCtxDep, DbDep, require_roles, verify_csrf
 
 from .content import safe_block
+from .lesson import QuickCheck
 from .schemas import (
     LIMITS,
     Attempt,
@@ -514,6 +516,45 @@ def study(s: Service, ctx: AuthCtxDep, key: Key, body: Study) -> Row:
         claim(c, ctx, key, "study", body.model_dump(), s.now())
         items = [card(c, s, ctx, i) for i in dict.fromkeys(body.ids)]
         return dict(matrix=items, questions=[exercise(i) for i in items])
+
+
+class QuickCheckChoice(Strict):
+    choice: int = Field(ge=0, le=5)
+
+
+@router.get("/conversations/{cid}/messages/{mid}/quick-check-choices")
+def quick_check_choices(s: Service, ctx: AuthCtxDep, cid: str, mid: str) -> Row:
+    with s.db.connect() as c:
+        conversation(c, ctx, cid, s.now())
+        message = one(c, "SELECT run_id FROM chat_messages WHERE id=%s AND conversation_id=%s AND role='assistant'", (mid, cid))
+        check_sources(c, s.search, ctx, message["run_id"])
+        return {"choices": dict(c.execute(
+            "SELECT block_id,choice FROM chat_quick_check_choices WHERE conversation_id=%s AND message_id=%s",
+            (cid, mid),
+        ).fetchall())}
+
+
+@router.put("/conversations/{cid}/messages/{mid}/quick-check-choices/{block_id}")
+def choose_quick_check(s: Service, ctx: AuthCtxDep, cid: str, mid: str, block_id: str, body: QuickCheckChoice) -> Row:
+    with s.db.transaction() as c:
+        conversation(c, ctx, cid, s.now(), lock=True)
+        message = one(c, """SELECT m.blocks,m.run_id FROM chat_messages m
+            JOIN chat_runs r ON r.id=m.run_id WHERE m.id=%s AND m.conversation_id=%s
+            AND m.role='assistant' AND r.state='completed' AND r.coverage->'reader_rc2'='true'::jsonb""", (mid, cid))
+        block = next((b for b in message["blocks"] if b["block_id"] == block_id and b["kind"] == "quick_check"), None)
+        if not block:
+            raise fail()
+        check_sources(c, s.search, ctx, message["run_id"])
+        check = QuickCheck.from_block(block)
+        if body.choice >= len(check.answers):
+            raise fail("INVALID_SELECTION", 422)
+        c.execute(
+            """INSERT INTO chat_quick_check_choices VALUES(%s,%s,%s,%s)
+            ON CONFLICT(message_id,block_id) DO NOTHING""", (cid, mid, block_id, body.choice),
+        )
+        saved = one(c, "SELECT choice FROM chat_quick_check_choices WHERE message_id=%s AND block_id=%s",
+                    (mid, block_id))["choice"]
+        return dict(choice=saved, passed=saved == check.correct)
 
 
 @router.post("/study/{eid}")

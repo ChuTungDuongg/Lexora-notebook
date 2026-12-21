@@ -21,6 +21,7 @@ from psycopg.rows import dict_row
 
 from backend.app import create_web_app
 from backend.chat import content
+from backend.config import _parse_bool
 from backend.ingestion.worker import IngestionWorker
 from backend.migrations import REVISIONS, migrate
 from backend.qa.evidence import digest as source_digest
@@ -47,6 +48,7 @@ def connection(path):
 def identity(frontend_build):
     if not re.fullmatch(r"[0-9a-f]{64}", frontend_build):
         raise ValueError("Supply the SHA-256 for Neon's actual build")
+    compose = _parse_bool(os.environ.get("LEXORA_CHAT_GROUNDED_COMPOSITION"), False)
     return dict(
         api_origin=f"http://127.0.0.1:{PORT}",
         frontend_build=frontend_build,
@@ -56,7 +58,8 @@ def identity(frontend_build):
         dirty_digest=candidate_digest(),
         model="gpt-6-luna",
         reasoning="provider-default",
-        flags="chat;scope;interactive;no-external-search;no-vision;no-analysis",
+        flags="chat;scope;interactive;no-external-search;no-vision;no-analysis"
+        + (";grounded-composition" if compose else ""),
         retrieval=runner.digest(Path("backend/chat/context.py")),
         prompt=content.PROMPT_VERSION,
         index=str(len(REVISIONS)),
@@ -402,15 +405,147 @@ def catalog(path, manifest):
     print(json.dumps(dict(ready=sorted(result), missing=sorted(set(manifest["assets"]) - result.keys()))))
 
 
+def validate_partial(plan, case, active, observation, submitted, rows):
+    if (
+        plan["kind"] != "live_reader"
+        or active["case_id"] != case.id
+        or active["fingerprint"] != plan["fingerprint"]
+        or observation.kind != plan["kind"]
+        or observation.fingerprint != plan["fingerprint"]
+        or not 0 < len(rows) == len(submitted) < len(case.turns)
+        or rows[-1]["state"] != "failed"
+    ):
+        raise ValueError("Reservation is not a proven terminal partial journey")
+    if len(observation.turns) != len(case.turns) or any(
+        turn.run_id or turn.status != "error" or turn.turn_id not in (None, f"turn_{turn.index}")
+        for turn in observation.turns[len(rows) :]
+    ):
+        raise ValueError("An unaccounted browser turn exists")
+    for index, row in enumerate(rows):
+        turn = observation.turns[index]
+        if (
+            submitted[index]
+            != {
+                "conversation": row["conversation_id"],
+                "prompt_digest": runner.fingerprint(case.turns[index].query),
+            }
+            or row["body"] != case.turns[index].query
+            or (turn.run_id, turn.turn_id, turn.conversation_id, turn.status)
+            != (row["run_id"], row["turn_id"], row["conversation_id"], row["state"])
+            or (index < len(rows) - 1 and row["state"] not in ("completed", "insufficient_evidence"))
+            or row["is_simulated"]
+            or row["model"] != plan["provenance"]["model"]
+            or row["prompt_version"] != plan["provenance"]["prompt"]
+            or row["ledger_status"] != "settled"
+            or row["attempt_status"] != "settled"
+            or row["idempotent_run"] != row["run_id"]
+            or row["final_usage"] != 1
+            or not row["settled_tokens"] > 0
+            or row["settled_tokens"] != row["verified_tokens"]
+            or row["settled_tokens"] != row["input_tokens"] + row["output_tokens"]
+        ):
+            raise ValueError("Submitted turn, idempotency record or finalized usage does not match")
+    if len({r["attempt_id"] for r in rows}) != len(rows) or len({r["operation_id"] for r in rows}) != len(
+        rows
+    ):
+        raise ValueError("Duplicate charge or operation")
+
+
+def reconcile_partial(path, plan, manifest, case):
+    """Archive a failed journey's case hold without mutating its billing or observations."""
+    live = path / "inflight.json"
+    archive = path / "reconciliations" / f"{case.id}.inflight.json"
+    audit = archive.with_name(f"{case.id}.json")
+    _, schema, url = connection(path)
+    with psycopg.connect(url, row_factory=dict_row) as c:
+        if c.execute("SELECT current_schema() AS s").fetchone()["s"] != schema:
+            raise ValueError("Unexpected ledger schema")
+        c.execute("SELECT pg_advisory_xact_lock(260050)")
+        if archive.exists() and not audit.exists():
+            raise ValueError("Archived reservation missing reconciliation")
+        source = archive if archive.exists() else live
+        active = runner.read(source)
+        files = sorted((path / "submitted" / case.id).glob("[0-9]*.json"))
+        inputs = [
+            runner.read(f)
+            for f in files
+            if f.name.endswith(".json") and not f.name.endswith(".terminal.json")
+        ]
+        if not inputs:
+            raise ValueError("No submitted turn to reconcile")
+        obs = runner.lookup(path, "observations", case.id, Observation)
+        if not obs:
+            raise ValueError("Missing browser observation")
+        rows = c.execute(
+            """SELECT r.id AS run_id,r.conversation_id,r.state,r.reason,r.model,r.scope,
+               m.id AS turn_id,m.body,o.id AS operation_id,t.prompt_version,o.is_simulated,
+               o.status AS ledger_status,o.provider_reported_tokens AS settled_tokens,
+               o.provider_input_tokens AS input_tokens,o.provider_output_tokens AS output_tokens,
+               a.id AS attempt_id,a.status AS attempt_status,a.verified_tokens,
+               q.resource AS idempotent_run,
+               (SELECT count(*) FROM ai_usage_events u WHERE u.attempt_id=a.id AND u.is_final=1) AS final_usage
+               FROM chat_runs r JOIN chat_messages m ON m.run_id=r.id AND m.role='user'
+               LEFT JOIN chat_meter t ON t.run_id=r.id LEFT JOIN ai_operations o ON o.id=t.operation_id
+               LEFT JOIN ai_attempts a ON a.operation_id=o.id
+               LEFT JOIN chat_requests q ON q.owner_id=r.owner_id AND q.key=o.idempotency_key
+               WHERE r.owner_id=%s AND r.conversation_id=%s ORDER BY m.position""",
+            (OWNER, inputs[0]["conversation"]),
+        ).fetchall()
+        validate_partial(plan, case, active, obs, inputs, rows)
+        for spec, row in zip(case.turns, rows, strict=False):
+            if normalize_scope(c, row["scope"], manifest, spec.scope.anchor) != spec.scope.model_dump(
+                exclude_none=True
+            ):
+                raise ValueError("Submitted scope differs from case plan")
+        settled = sum(row["settled_tokens"] for row in rows)
+        result = {
+            "case_id": case.id,
+            "fingerprint": plan["fingerprint"],
+            "inflight_sha256": runner.digest(source),
+            "observation_sha256": runner.digest(path / "observations" / f"{case.id}.json"),
+            "reconciled_turns": [
+                {
+                    key: row[key]
+                    for key in (
+                        "run_id",
+                        "turn_id",
+                        "state",
+                        "reason",
+                        "operation_id",
+                        "attempt_id",
+                        "input_tokens",
+                        "output_tokens",
+                        "settled_tokens",
+                    )
+                }
+                for row in rows
+            ],
+            "not_submitted": len(case.turns) - len(rows),
+            "charged_tokens": settled,
+            "unused_case_reservation": active["reserved_tokens"] - settled,
+        }
+        if result["unused_case_reservation"] < 0:
+            raise ValueError("Charges exceed case reservation")
+        if audit.exists():
+            if runner.read(audit) != result:
+                raise ValueError("Reconciliation facts changed")
+        else:
+            runner.save(audit, result)
+        if source == live:
+            ready(runner.read(path / "runtime-check.json"), path, reserved(c))
+            live.rename(archive)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     subs = parser.add_subparsers(dest="command", required=True)
     identify = subs.add_parser("identify")
     identify.add_argument("--frontend-build", required=True)
-    for command in ("serve", "collect", "catalog"):
+    for command in ("serve", "collect", "catalog", "reconcile-partial"):
         sub = subs.add_parser(command)
         sub.add_argument("--run", required=True)
-        if command == "collect":
+        if command in ("collect", "reconcile-partial"):
             sub.add_argument("--case", required=True)
     args = parser.parse_args()
     if args.command == "identify":
@@ -425,6 +560,8 @@ def main():
         serve(path, plan, manifest, cases)
     elif args.command == "catalog":
         catalog(path, manifest)
+    elif args.command == "reconcile-partial":
+        print(json.dumps(reconcile_partial(path, plan, manifest, cases[args.case])))
     else:
         collect(path, plan, manifest, cases[args.case])
 

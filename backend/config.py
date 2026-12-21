@@ -71,6 +71,8 @@ class WebSettings:
     chat_memory_limit: int = 20000
     chat_sandbox: bool = False
     chat_multi_agent: bool = False
+    chat_grounded_composition: bool = False
+    chat_reader_rc2: bool = False
     chat_image_verified: bool = False
     chat_research: str = 'off'
     vision_enabled: bool = False
@@ -180,6 +182,8 @@ class WebSettings:
             chat_research=os.environ.get('LEXORA_CHAT_RESEARCH','off'),
             chat_sandbox=_parse_bool(os.environ.get('LEXORA_CHAT_SANDBOX'), False),
             chat_multi_agent=_parse_bool(os.environ.get('LEXORA_CHAT_MULTI_AGENT'), False),
+            chat_grounded_composition=_parse_bool(os.environ.get('LEXORA_CHAT_GROUNDED_COMPOSITION'), False),
+            chat_reader_rc2=_parse_bool(os.environ.get('LEXORA_CHAT_READER_RC2'), False),
             chat_image_verified=_parse_bool(os.environ.get('LEXORA_CHAT_IMAGE_VERIFIED'), False),
             vision_enabled=_parse_bool(os.environ.get('LEXORA_VISION_ENABLED'), False),
             vision_patch_multiplier=float(os.environ.get('LEXORA_VISION_VERIFIED_PATCH_MULTIPLIER','0')),

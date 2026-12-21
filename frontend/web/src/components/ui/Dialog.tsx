@@ -39,8 +39,14 @@ export function Dialog({
       ref={ref}
       aria-labelledby={id}
       className={`lx-dialog ${className}`.trim()}
-      onCancel={onClose}
-      onClose={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={(event) => {
+        if (!open || event.currentTarget.open) return;
+        onClose();
+      }}
     >
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">

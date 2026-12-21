@@ -162,6 +162,10 @@ def budget_for(keys, refs, rate_input=None, rate_output=None):
         for k in ("calls", "input_tokens", "output_tokens")
     }
     budget["ceiling_tokens"] = budget["input_tokens"] + budget["output_tokens"]
+    budget["largest_case_reservation"] = max(
+        (refs[key].budget.input_tokens + refs[key].budget.output_tokens for key in keys),
+        default=0,
+    )
     budget["ocr_translation_vision_calls"] = 0
     budget["judge_calls_full_with_calibration_repeat"] = 11
     budget["estimate"] = None
@@ -185,13 +189,15 @@ def directory(name):
 
 def make_plan(keys, kind, provenance, budget, approved=0, authorization=""):
     if kind in ("live_reader", "live_api"):
-        if approved < budget["ceiling_tokens"] or not authorization.strip():
+        # Cases run serially. Permit also checks actual ledger usage plus the next case hold.
+        minimum = budget.get("largest_case_reservation", budget["ceiling_tokens"])
+        if approved <= 0 or approved < minimum or not authorization.strip():
             raise ValueError("BLOCKED: Explicit campaign approval and shared token budget required")
         if (
             set(provenance) != PROVENANCE
             or not all(provenance.values())
             or provenance["model"] != "gpt-6-luna"
-            or not re.fullmatch(r"[0-9a-f]{40}", provenance["git_sha"])
+            or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", provenance["git_sha"])
             or not re.fullmatch(r"[0-9a-f]{64}", provenance["dirty_digest"])
             or provenance["cache"] != "disabled"
             or not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]{2,5}", provenance["api_origin"])

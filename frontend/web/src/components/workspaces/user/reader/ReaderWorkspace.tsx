@@ -9,7 +9,10 @@ import {
   ArrowLeft,
   Eye,
   LogOut,
+  Maximize2,
+  Minimize2,
   ShieldAlert,
+  X,
 } from "lucide-react";
 import {
   Badge,
@@ -38,6 +41,7 @@ import {
   createQaAnswer,
   fetchCitation,
   fetchDocumentDetail,
+  fetchDocumentTranslation,
   fetchDocumentVision,
   fetchNotebooks,
   fetchQaAnswer,
@@ -77,12 +81,32 @@ import {
   qaSelectionKey,
 } from "@/lib/qa";
 import { useLocale } from "@/lib/i18n";
+import {
+  DEFAULT_READER_PANELS,
+  DEFAULT_READER_RATIOS,
+  arePanelsEqual,
+  clampSplit2,
+  clampSplit3,
+  countOpenPanels,
+  layoutIdFromPanels,
+  loadPersistedReaderLayout,
+  normalizePanels,
+  panelsFromLayoutId,
+  savePersistedReaderLayout,
+  togglePanelSafe,
+  type ReaderLayoutPresetId,
+  type ReaderLayoutRatios,
+  type ReaderPanelKey,
+  type ReaderPanelsState,
+} from "@/lib/reader-layout";
 import { ReaderToolbar } from "./ReaderToolbar";
 import { TranslationPanel } from "./TranslationPanel";
 import { AssistantPanel } from "./AssistantPanel";
 import { PdfCanvasViewer } from "./PdfCanvasViewer";
 import { RetrievalSearchPanel } from "./RetrievalSearchPanel";
 import { VisionPanel } from "./VisionPanel";
+import { GlossarySheet, type GlossaryDraftPrefill } from "./GlossarySheet";
+import type { TranslationDownloadStatus } from "./ReaderDownloadMenu";
 
 export function ReaderWorkspace({
   session,
@@ -154,9 +178,26 @@ export function ReaderWorkspace({
   const [currentPage, setCurrentPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [showThumbnails, setShowThumbnails] = useState(false);
-  const [rightPanel, setRightPanel] = useState<
-    "closed" | "search" | "vision" | "assistant"
+  const [panels, setPanels] = useState<ReaderPanelsState>(DEFAULT_READER_PANELS);
+  const [ratios, setRatios] = useState<ReaderLayoutRatios>(DEFAULT_READER_RATIOS);
+  const [previousPanels, setPreviousPanels] = useState<ReaderPanelsState | null>(
+    null,
+  );
+  const [layoutHydrated, setLayoutHydrated] = useState(false);
+  const [utilityPanel, setUtilityPanel] = useState<
+    "closed" | "search" | "vision"
   >("closed");
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [glossaryPrefill, setGlossaryPrefill] =
+    useState<GlossaryDraftPrefill | null>(null);
+  const [glossaryOpenNonce, setGlossaryOpenNonce] = useState(0);
+  const [translationDownloadStatus, setTranslationDownloadStatus] =
+    useState<TranslationDownloadStatus | null>(null);
+  const [exportEndpointSupported, setExportEndpointSupported] = useState(false);
+  const [draggingDivider, setDraggingDivider] = useState<
+    null | "split2" | "split3-left" | "split3-right"
+  >(null);
+  const workspaceRowRef = useRef<HTMLDivElement>(null);
   const [visionInventory, setVisionInventory] =
     useState<VisionInventoryResponse | null>(null);
   const [visionLoading, setVisionLoading] = useState(false);
@@ -168,6 +209,28 @@ export function ReaderWorkspace({
   );
   const navSeqRef = useRef(0);
   const highlightNonceRef = useRef(0);
+
+  // Hydrate persisted per-user reader layout & split ratios without SSR mismatch.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const saved = loadPersistedReaderLayout(session.user.id);
+      if (saved) {
+        setPanels(saved.panels);
+        setRatios(saved.ratios);
+      } else {
+        setPanels(DEFAULT_READER_PANELS);
+        setRatios(DEFAULT_READER_RATIOS);
+      }
+      setPreviousPanels(null);
+      setLayoutHydrated(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [session.user.id]);
+
+  useEffect(() => {
+    if (!layoutHydrated) return;
+    savePersistedReaderLayout(session.user.id, { panels, ratios });
+  }, [layoutHydrated, panels, ratios, session.user.id]);
 
   // Ctrl/Cmd + Wheel (or trackpad pinch) over the PDF document zooms ONLY the PDF, not the page UI.
   useEffect(() => {
@@ -184,25 +247,153 @@ export function ReaderWorkspace({
   }, []);
   const [mobileTab, setMobileTab] = useState("original");
   const [isDesktopSplit, setIsDesktopSplit] = useState(true);
+  const [isLgViewport, setIsLgViewport] = useState(true);
   const [isXlViewport, setIsXlViewport] = useState(true);
   const [translationActive, setTranslationActive] = useState(false);
 
   useEffect(() => {
     const mdQuery = window.matchMedia("(min-width: 768px)");
+    const lgQuery = window.matchMedia("(min-width: 1024px)");
     const xlQuery = window.matchMedia("(min-width: 1280px)");
     const sync = () => {
       setIsDesktopSplit(mdQuery.matches);
+      setIsLgViewport(lgQuery.matches);
       setIsXlViewport(xlQuery.matches);
     };
     const timer = setTimeout(sync, 0);
     mdQuery.addEventListener("change", sync);
+    lgQuery.addEventListener("change", sync);
     xlQuery.addEventListener("change", sync);
     return () => {
       clearTimeout(timer);
       mdQuery.removeEventListener("change", sync);
+      lgQuery.removeEventListener("change", sync);
       xlQuery.removeEventListener("change", sync);
     };
   }, []);
+
+  // Drag-to-resize handler for 2-pane and 3-pane vertical dividers.
+  useEffect(() => {
+    if (!draggingDivider) return;
+    const onPointerMove = (event: PointerEvent) => {
+      const container = workspaceRowRef.current;
+      if (!container) return;
+      const box = container.getBoundingClientRect();
+      if (box.width <= 0) return;
+      const rel = (event.clientX - box.left) / box.width;
+      if (draggingDivider === "split2") {
+        setRatios((prev) => ({ ...prev, split2: clampSplit2(rel) }));
+      } else if (draggingDivider === "split3-left") {
+        setRatios((prev) => {
+          const [, , c] = prev.split3;
+          const nextA = Math.max(0.2, Math.min(1 - c - 0.2, rel));
+          const nextB = Math.max(0.2, 1 - c - nextA);
+          return { ...prev, split3: clampSplit3([nextA, nextB, c]) };
+        });
+      } else if (draggingDivider === "split3-right") {
+        setRatios((prev) => {
+          const [a] = prev.split3;
+          const nextC = Math.max(0.2, Math.min(1 - a - 0.2, 1 - rel));
+          const nextB = Math.max(0.2, 1 - a - nextC);
+          return { ...prev, split3: clampSplit3([a, nextB, nextC]) };
+        });
+      }
+    };
+    const onPointerUp = () => setDraggingDivider(null);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [draggingDivider]);
+
+  const applyPanelsTransition = useCallback(
+    (next: ReaderPanelsState, recordPrevious = true) => {
+      const normalized = normalizePanels(next);
+      setPanels((current) => {
+        if (arePanelsEqual(current, normalized)) return current;
+        if (recordPrevious) setPreviousPanels(current);
+        return normalized;
+      });
+    },
+    [],
+  );
+
+  const handleSelectLayoutPreset = useCallback(
+    (id: ReaderLayoutPresetId) => {
+      applyPanelsTransition(panelsFromLayoutId(id), true);
+      setUtilityPanel("closed");
+    },
+    [applyPanelsTransition],
+  );
+
+  const handleTogglePanel = useCallback(
+    (key: ReaderPanelKey) => {
+      setPanels((current) => {
+        const next = togglePanelSafe(current, key);
+        if (!next) return current;
+        setPreviousPanels(current);
+        return next;
+      });
+      if (key === "ai") setUtilityPanel("closed");
+    },
+    [],
+  );
+
+  const handleMaximizeOrRestorePanel = useCallback(
+    (key: ReaderPanelKey) => {
+      setPanels((current) => {
+        const isOnlyThis = countOpenPanels(current) === 1 && current[key];
+        if (isOnlyThis) {
+          const target =
+            previousPanels && !arePanelsEqual(previousPanels, current)
+              ? previousPanels
+              : DEFAULT_READER_PANELS;
+          setPreviousPanels(null);
+          return normalizePanels(target);
+        }
+        setPreviousPanels(current);
+        return { en: key === "en", vi: key === "vi", ai: key === "ai" };
+      });
+      setUtilityPanel("closed");
+    },
+    [previousPanels],
+  );
+
+  const handleRestorePreviousLayout = useCallback(() => {
+    if (!previousPanels) return;
+    const target = normalizePanels(previousPanels);
+    setPreviousPanels(null);
+    setPanels(target);
+  }, [previousPanels]);
+
+  const handleResetDefaultLayout = useCallback(() => {
+    setPanels((current) => {
+      if (!arePanelsEqual(current, DEFAULT_READER_PANELS)) {
+        setPreviousPanels(current);
+      }
+      return { ...DEFAULT_READER_PANELS };
+    });
+    setRatios({ ...DEFAULT_READER_RATIOS });
+    setUtilityPanel("closed");
+  }, []);
+
+  const ensureOriginalPdfVisible = useCallback(() => {
+    setMobileTab("original");
+    setPanels((current) => {
+      if (current.en) return current;
+      setPreviousPanels(current);
+      // From AI-only -> open EN + AI; from VI-only -> EN + VI; from VI+AI -> EN+VI+AI on desktop or EN+AI on tablet.
+      if (!current.vi && current.ai) {
+        return { en: true, vi: false, ai: true };
+      }
+      if (current.vi && current.ai && !isLgViewport) {
+        return { en: true, vi: false, ai: true };
+      }
+      return { ...current, en: true };
+    });
+  }, [isLgViewport]);
   const [highlight, setHighlight] = useState<PdfHighlightTarget | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState("");
@@ -225,7 +416,11 @@ export function ReaderWorkspace({
     qaCitationAbortRef.current?.abort();
     qaSubmittingLockRef.current = false;
     clearPendingRetrievalTarget();
-    setRightPanel("closed");
+    setUtilityPanel("closed");
+    setGlossaryOpen(false);
+    setGlossaryPrefill(null);
+    setTranslationDownloadStatus(null);
+    setExportEndpointSupported(false);
     setVisionInventory(null);
     setVisionLoading(false);
     setVisionPromptDismissed(false);
@@ -498,6 +693,49 @@ export function ReaderWorkspace({
       controller.abort();
     };
   }, [activeVersionId, refreshVisionInventory]);
+
+  useEffect(() => {
+    if (
+      !activeVersionId ||
+      !translationDownloadStatus?.ready ||
+      translationDownloadStatus.isSimulated ||
+      !translationDownloadStatus.jobId
+    ) {
+      setExportEndpointSupported(false);
+      return;
+    }
+    const controller = new AbortController();
+    void fetchDocumentTranslation(
+      activeVersionId,
+      { job_id: translationDownloadStatus.jobId },
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const job = res.job;
+        const isSavedRealCompletedFullDocument =
+          res.export_supported === true &&
+          Boolean(job?.id) &&
+          !Boolean(job?.is_simulated) &&
+          job?.status === "completed" &&
+          job?.scope === "full_document";
+        setExportEndpointSupported(isSavedRealCompletedFullDocument);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setExportEndpointSupported(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [
+    activeVersionId,
+    translationDownloadStatus?.ready,
+    translationDownloadStatus?.isSimulated,
+    translationDownloadStatus?.jobId,
+    translationDownloadStatus?.status,
+  ]);
   const refreshProgress = useCallback(async (signal: AbortSignal) => {
     if (!activeVersionId) return;
     try {
@@ -560,6 +798,37 @@ export function ReaderWorkspace({
     [handleApiAccessError, qaScope, qaSelection.length],
   );
 
+  const emitHighlightReadingAnchor = useCallback(
+    (target: PdfHighlightTarget) => {
+      if (!syncScroll) return;
+      const matchingSpans = target.spans.filter(
+        (span) =>
+          span.page_number === target.page_number && span.rects.length > 0,
+      );
+      let pageRatio = 0;
+      if (matchingSpans.length > 0) {
+        let minY = 1;
+        let maxY = 0;
+        for (const span of matchingSpans) {
+          for (const rect of span.rects) {
+            minY = Math.min(minY, rect[1]);
+            maxY = Math.max(maxY, rect[3]);
+          }
+        }
+        pageRatio = Math.max(0, Math.min(1, (minY + maxY) / 2));
+      }
+      navSeqRef.current += 1;
+      setReadingAnchor({
+        pageNumber: target.page_number,
+        pageRatio,
+        blockId: target.block_id ?? null,
+        origin: "nav",
+        seq: navSeqRef.current,
+      });
+    },
+    [syncScroll],
+  );
+
   const handleNavigatePage = useCallback(
     (nextPage: number) => {
       setCurrentPage(nextPage);
@@ -614,9 +883,10 @@ export function ReaderWorkspace({
           setCurrentPage(target.page_number);
           setHighlight(target);
         }
-        setMobileTab("original");
+        emitHighlightReadingAnchor(target);
+        ensureOriginalPdfVisible();
         if (typeof window !== "undefined" && window.innerWidth < 1280) {
-          setRightPanel("closed");
+          setUtilityPanel("closed");
         }
         return;
       }
@@ -651,6 +921,8 @@ export function ReaderWorkspace({
     [
       detail,
       activeVersion,
+      emitHighlightReadingAnchor,
+      ensureOriginalPdfVisible,
       handleSelectVersion,
       session.user.id,
       router,
@@ -674,12 +946,18 @@ export function ReaderWorkspace({
         }
         setVerifiedCitation(verified);
         setCurrentPage(verified.page_number);
-        setMobileTab("original");
+        ensureOriginalPdfVisible();
       } catch (err: unknown) {
         if (err instanceof ApiError) handleApiAccessError(err);
       }
     },
-    [activeVersion, currentPage, handleApiAccessError, highlight],
+    [
+      activeVersion,
+      currentPage,
+      ensureOriginalPdfVisible,
+      handleApiAccessError,
+      highlight,
+    ],
   );
 
   const toggleFullscreen = useCallback(() => {
@@ -1185,14 +1463,14 @@ export function ReaderWorkspace({
           setCurrentPage(target.page_number);
           setHighlight(target);
         }
-
-        setMobileTab("original");
+        emitHighlightReadingAnchor(target);
+        ensureOriginalPdfVisible();
         if (
           typeof window !== "undefined" &&
           window.innerWidth >= 768 &&
           window.innerWidth < 1280
         ) {
-          setRightPanel("closed");
+          setUtilityPanel("closed");
         }
       } catch (err: unknown) {
         if (controller.signal.aborted || epoch !== qaEpochRef.current) return;
@@ -1222,6 +1500,8 @@ export function ReaderWorkspace({
       activeVersion,
       currentPage,
       detail,
+      emitHighlightReadingAnchor,
+      ensureOriginalPdfVisible,
       handleApiAccessError,
       handleSelectVersion,
       highlight,
@@ -1243,13 +1523,33 @@ export function ReaderWorkspace({
           targetPage: prevLoc.pageNumber,
           preserveQaState: true,
         });
+        if (syncScroll) {
+          navSeqRef.current += 1;
+          setReadingAnchor({
+            pageNumber: prevLoc.pageNumber,
+            pageRatio: 0,
+            blockId: prevLoc.highlight?.block_id ?? null,
+            origin: "nav",
+            seq: navSeqRef.current,
+          });
+        }
         return;
       }
     }
     setHighlight(prevLoc.highlight);
     setCurrentPage(prevLoc.pageNumber);
+    if (syncScroll) {
+      navSeqRef.current += 1;
+      setReadingAnchor({
+        pageNumber: prevLoc.pageNumber,
+        pageRatio: 0,
+        blockId: prevLoc.highlight?.block_id ?? null,
+        origin: "nav",
+        seq: navSeqRef.current,
+      });
+    }
     setMobileTab("original");
-  }, [activeVersion, detail, handleSelectVersion, previousReadingLocation]);
+  }, [activeVersion, detail, handleSelectVersion, previousReadingLocation, syncScroll]);
 
   const handleLogout = useCallback(async () => {
     wipeSensitiveState();
@@ -1342,13 +1642,14 @@ export function ReaderWorkspace({
           setCurrentPage(target.page_number);
           setHighlight(target);
         }
-        setMobileTab("original");
+        emitHighlightReadingAnchor(target);
+        ensureOriginalPdfVisible();
         if (
           typeof window !== "undefined" &&
           window.innerWidth >= 768 &&
           window.innerWidth < 1280
         ) {
-          setRightPanel("closed");
+          setUtilityPanel("closed");
         }
         return;
       }
@@ -1360,6 +1661,8 @@ export function ReaderWorkspace({
       activeVersion,
       currentPage,
       detail,
+      emitHighlightReadingAnchor,
+      ensureOriginalPdfVisible,
       handleOpenResolvedHit,
       handleSelectVersion,
       highlight,
@@ -1376,6 +1679,43 @@ export function ReaderWorkspace({
         .catch(() => {});
     }
   }, [activeVersionId, syncQuota]);
+
+  const handleAskAiWithSelection = useCallback(
+    (excerpt: string) => {
+      const cleaned = excerpt.trim().slice(0, 600);
+      if (!cleaned) return;
+      if (isDesktopSplit) {
+        if (!panels.ai) {
+          applyPanelsTransition({ ...panels, ai: true }, true);
+        }
+      } else {
+        setMobileTab("chat");
+      }
+      if (chatV1Enabled) {
+        const prefix =
+          locale === "vi"
+            ? `Giải thích đoạn này trong tài liệu:\n“${cleaned}”\n`
+            : `Explain this passage from the document:\n“${cleaned}”\n`;
+        chatStore.setDraftText(prefix);
+      } else {
+        setQaDraftPrompt(
+          locale === "vi"
+            ? `Giải thích đoạn này: “${cleaned}”`
+            : `Explain this passage: “${cleaned}”`,
+        );
+      }
+    },
+    [applyPanelsTransition, chatStore, chatV1Enabled, isDesktopSplit, locale, panels],
+  );
+
+  const handleOpenGlossaryWithPrefill = useCallback(
+    (prefill?: GlossaryDraftPrefill) => {
+      setGlossaryPrefill(prefill ?? null);
+      setGlossaryOpenNonce((n) => n + 1);
+      setGlossaryOpen(true);
+    },
+    [],
+  );
 
   // Dedicated Access Denied / Revoked Screen (zero leaked content!)
   if (accessDenied) {
@@ -1443,6 +1783,163 @@ export function ReaderWorkspace({
     );
   }
 
+  const openPanelCount = countOpenPanels(panels);
+  const activeLayoutId = layoutIdFromPanels(panels);
+  const isTabletThreePaneOverlay =
+    isDesktopSplit && !isLgViewport && panels.en && panels.vi && panels.ai;
+
+  const enVisible = isDesktopSplit ? panels.en : mobileTab === "original";
+  const viVisible = isDesktopSplit ? panels.vi : mobileTab === "translation";
+  const aiVisible = isDesktopSplit ? panels.ai : mobileTab === "chat";
+  const aiInlineDesktop = isDesktopSplit && panels.ai && !isTabletThreePaneOverlay;
+
+  const inlineDesktopKeys: ReaderPanelKey[] = isDesktopSplit
+    ? (["en", "vi", "ai"] as const).filter((k) =>
+        k === "ai" ? aiInlineDesktop : panels[k],
+      )
+    : [];
+
+  const getFlexBasisForKey = (key: ReaderPanelKey): string | undefined => {
+    if (!isDesktopSplit) return undefined;
+    if (key === "ai" && isTabletThreePaneOverlay) return undefined;
+    if (inlineDesktopKeys.length === 1) return "100%";
+    if (inlineDesktopKeys.length === 2) {
+      const idx = inlineDesktopKeys.indexOf(key);
+      if (idx === 0) return `${(ratios.split2 * 100).toFixed(3)}%`;
+      if (idx === 1) return `${((1 - ratios.split2) * 100).toFixed(3)}%`;
+    }
+    if (inlineDesktopKeys.length === 3) {
+      const idx = inlineDesktopKeys.indexOf(key);
+      if (idx >= 0) return `${(ratios.split3[idx] * 100).toFixed(3)}%`;
+    }
+    return undefined;
+  };
+
+  const renderPanelControls = (key: ReaderPanelKey) => {
+    const isMaximized = openPanelCount === 1 && panels[key];
+    const isLastOpen = openPanelCount <= 1 && panels[key];
+    const nameVi = key === "en" ? "PDF gốc" : key === "vi" ? "Bản dịch" : "Chat AI";
+    const nameEn = key === "en" ? "Source PDF" : key === "vi" ? "Translation" : "AI Chat";
+    return (
+      <div className="hidden shrink-0 items-center gap-0.5 md:flex">
+        <button
+          type="button"
+          data-testid={`reader-panel-maximize-${key}`}
+          aria-pressed={isMaximized}
+          title={
+            isMaximized
+              ? locale === "vi"
+                ? `Khôi phục bố cục (${nameVi})`
+                : `Restore layout (${nameEn})`
+              : locale === "vi"
+                ? `Phóng to ${nameVi}`
+                : `Maximize ${nameEn}`
+          }
+          aria-label={
+            isMaximized
+              ? locale === "vi"
+                ? `Khôi phục bố cục từ ${nameVi}`
+                : `Restore layout from ${nameEn}`
+              : locale === "vi"
+                ? `Phóng to ${nameVi}`
+                : `Maximize ${nameEn}`
+          }
+          onClick={() => handleMaximizeOrRestorePanel(key)}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
+        >
+          {isMaximized ? (
+            <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
+        <button
+          type="button"
+          data-testid={`reader-panel-hide-${key}`}
+          disabled={isLastOpen}
+          title={
+            isLastOpen
+              ? locale === "vi"
+                ? "Luôn giữ ít nhất một panel mở"
+                : "At least one panel must stay open"
+              : locale === "vi"
+                ? `Ẩn ${nameVi}`
+                : `Hide ${nameEn}`
+          }
+          aria-label={
+            locale === "vi" ? `Ẩn panel ${nameVi}` : `Hide ${nameEn} panel`
+          }
+          onClick={() => handleTogglePanel(key)}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
+  const renderDivider = (
+    kind: "split2" | "split3-left" | "split3-right",
+    testId: string,
+    ariaLabel: string,
+    valueNow: number,
+  ) => (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={ariaLabel}
+      aria-valuemin={20}
+      aria-valuemax={76}
+      aria-valuenow={Math.round(valueNow)}
+      tabIndex={0}
+      data-testid={testId}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        setDraggingDivider(kind);
+      }}
+      onDoubleClick={() => {
+        if (kind === "split2") {
+          setRatios((prev) => ({ ...prev, split2: DEFAULT_READER_RATIOS.split2 }));
+        } else {
+          setRatios((prev) => ({
+            ...prev,
+            split3: [...DEFAULT_READER_RATIOS.split3],
+          }));
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const delta = e.key === "ArrowRight" ? 0.03 : -0.03;
+        if (kind === "split2") {
+          setRatios((prev) => ({ ...prev, split2: clampSplit2(prev.split2 + delta) }));
+        } else if (kind === "split3-left") {
+          setRatios((prev) => {
+            const [a, b, c] = prev.split3;
+            return { ...prev, split3: clampSplit3([a + delta, b - delta, c]) };
+          });
+        } else {
+          setRatios((prev) => {
+            const [a, b, c] = prev.split3;
+            return { ...prev, split3: clampSplit3([a, b + delta, c - delta]) };
+          });
+        }
+      }}
+      className={`group hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center rounded-full transition-colors hover:bg-primary-soft/70 focus-visible:bg-primary-soft md:flex ${
+        draggingDivider === kind ? "bg-primary-soft" : "bg-transparent"
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`h-10 w-1 rounded-full transition-colors ${
+          draggingDivider === kind
+            ? "bg-primary"
+            : "bg-border group-hover:bg-primary/60"
+        }`}
+      />
+    </div>
+  );
+
   const renderAssistantContent = () =>
     chatV1Enabled ? (
       <ChatSurface
@@ -1450,6 +1947,7 @@ export function ReaderWorkspace({
         notebooks={libraryNotebooks}
         documents={libraryDocuments}
         quota={quota}
+        panelControls={renderPanelControls("ai")}
         readerContext={{
           documentId: detail.document.id,
           documentTitle: detail.document.title,
@@ -1526,7 +2024,7 @@ export function ReaderWorkspace({
         onOpenQaCitation={(answerId, citationId) =>
           void handleOpenQaCitation(answerId, citationId)
         }
-        onOpenVisionPanel={() => setRightPanel("vision")}
+        onOpenVisionPanel={() => setUtilityPanel("vision")}
         hasVisionRegions={(visionInventory?.regions.length ?? 0) > 0}
       />
     );
@@ -1554,41 +2052,47 @@ export function ReaderWorkspace({
           setShowThumbnails={setShowThumbnails}
           isFullscreen={isFullscreen}
           toggleFullscreen={toggleFullscreen}
-          searchOpen={rightPanel === "search"}
+          searchOpen={utilityPanel === "search"}
           onToggleSearch={() =>
-            setRightPanel((prev) => (prev === "search" ? "closed" : "search"))
+            setUtilityPanel((prev) => (prev === "search" ? "closed" : "search"))
           }
           visionRegionCount={visionInventory?.regions.length ?? 0}
-          visionOpen={rightPanel === "vision"}
+          visionOpen={utilityPanel === "vision"}
           onToggleVision={() =>
-            setRightPanel((prev) => (prev === "vision" ? "closed" : "vision"))
+            setUtilityPanel((prev) => (prev === "vision" ? "closed" : "vision"))
           }
-          rightOpen={
-            isDesktopSplit ? rightPanel === "assistant" : mobileTab === "chat"
-          }
+          rightOpen={isDesktopSplit ? panels.ai : mobileTab === "chat"}
           setRightOpen={(next) => {
             if (!isDesktopSplit) {
               const open =
                 typeof next === "function" ? next(mobileTab === "chat") : next;
-              setRightPanel("closed");
+              setUtilityPanel("closed");
               setMobileTab(open ? "chat" : "original");
               return;
             }
             const open =
-              typeof next === "function"
-                ? next(rightPanel === "assistant")
-                : next;
-            setRightPanel(open ? "assistant" : "closed");
+              typeof next === "function" ? next(panels.ai) : next;
+            if (open === panels.ai) return;
+            handleTogglePanel("ai");
           }}
           mobileTab={mobileTab}
           setMobileTab={setMobileTab}
+          panels={panels}
+          previousPanels={previousPanels}
+          onSelectLayoutPreset={handleSelectLayoutPreset}
+          onTogglePanel={handleTogglePanel}
+          onRestorePreviousLayout={handleRestorePreviousLayout}
+          onResetDefaultLayout={handleResetDefaultLayout}
+          onOpenGlossary={() => handleOpenGlossaryWithPrefill()}
+          translationDownloadStatus={translationDownloadStatus}
+          exportEndpointSupported={exportEndpointSupported}
         />
 
         {/* Read-First Opt-in Vision Proposal Strip (only when pages/regions need Vision) */}
         {visionInventory &&
         visionInventory.regions.length > 0 &&
         !visionPromptDismissed &&
-        rightPanel !== "vision" ? (
+        utilityPanel !== "vision" ? (
           <div
             role="status"
             data-testid="vision-proposal-banner"
@@ -1615,7 +2119,7 @@ export function ReaderWorkspace({
               <Button
                 type="button"
                 data-testid="vision-banner-open-btn"
-                onClick={() => setRightPanel("vision")}
+                onClick={() => setUtilityPanel("vision")}
                 className="!min-h-7 !rounded-lg !px-2.5 !text-[11px]"
               >
                 {locale === "vi" ? "Xem vùng cần Vision" : "Review Vision regions"}
@@ -1626,136 +2130,195 @@ export function ReaderWorkspace({
 
         <main
           id="main-content"
-          className={`grid min-h-0 flex-1 gap-3 overflow-hidden p-3 ${
-            rightPanel !== "closed"
-              ? "md:grid-cols-2 xl:grid-cols-[1fr_1fr_360px]"
-              : "md:grid-cols-2"
+          data-testid="reader-workspace-main"
+          data-layout={activeLayoutId}
+          className={`relative flex min-h-0 flex-1 gap-3 overflow-hidden p-3 ${
+            draggingDivider ? "select-none" : ""
           }`}
         >
-          {/* Left Card: Original PDF */}
           <div
-            className={`flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
-              mobileTab === "original" ? "flex" : "hidden"
-            } md:flex`}
-            aria-label={t("PDF gốc")}
-            id="reader-original-pane"
+            ref={workspaceRowRef}
+            className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
           >
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 items-center rounded-md bg-primary-soft px-2 font-mono text-[11px] font-bold text-primary">
-                  EN
-                </span>
-                <span className="text-sm font-semibold text-ink">
-                  {locale === "vi" ? "Tiếng Anh · Bản gốc PDF" : "English · Source PDF"}
-                </span>
+            {/* Panel 1: Original PDF (EN) — stays mounted across all 7 layouts */}
+            <div
+              id="reader-original-pane"
+              aria-label={t("PDF gốc")}
+              aria-hidden={!enVisible}
+              style={{
+                flexBasis: enVisible ? getFlexBasisForKey("en") : undefined,
+              }}
+              className={`h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
+                enVisible ? "flex" : "hidden"
+              }`}
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-primary-soft px-2 font-mono text-[11px] font-bold text-primary">
+                    EN
+                  </span>
+                  <span className="truncate text-sm font-semibold text-ink">
+                    {locale === "vi"
+                      ? "Tiếng Anh · Bản gốc PDF"
+                      : "English · Source PDF"}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {previousReadingLocation ? (
+                    <button
+                      type="button"
+                      data-testid="pdf-return-prev-location"
+                      onClick={() => void handleReturnPreviousLocation()}
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary-soft/60 px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary-soft"
+                    >
+                      <ArrowLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>
+                        {locale === "vi"
+                          ? `Về Tr.${previousReadingLocation.pageNumber}`
+                          : `Back p.${previousReadingLocation.pageNumber}`}
+                      </span>
+                    </button>
+                  ) : null}
+                  <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-ink-muted">
+                    {locale === "vi"
+                      ? `Trang ${currentPage}/${pageCount}`
+                      : `Page ${currentPage}/${pageCount}`}
+                  </span>
+                  {renderPanelControls("en")}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                {previousReadingLocation ? (
-                  <button
-                    type="button"
-                    data-testid="pdf-return-prev-location"
-                    onClick={() => void handleReturnPreviousLocation()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary-soft/60 px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary-soft"
-                  >
-                    <ArrowLeft className="h-3 w-3" aria-hidden="true" />
-                    <span>
-                      {locale === "vi"
-                        ? `Về Tr.${previousReadingLocation.pageNumber}`
-                        : `Back p.${previousReadingLocation.pageNumber}`}
-                    </span>
-                  </button>
-                ) : null}
-                <span className="font-mono text-[11px] text-ink-muted">
-                  {locale === "vi" ? `Trang ${currentPage}/${pageCount}` : `Page ${currentPage}/${pageCount}`}
-                </span>
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <PdfCanvasViewer
+                  key={activeVersion.id}
+                  visible={enVisible}
+                  versionId={activeVersion.id}
+                  zoom={zoom}
+                  currentPage={currentPage}
+                  onPagesLoaded={setPageCount}
+                  onPageSelect={setCurrentPage}
+                  onAccessError={handleApiAccessError}
+                  showThumbnails={showThumbnails}
+                  highlight={highlight}
+                  syncScroll={syncScroll}
+                  readingAnchor={readingAnchor}
+                  onReadingAnchorChange={handleReadingAnchorChange}
+                  extractedPages={extractedPages}
+                />
               </div>
             </div>
-            <div className="min-h-0 flex-1 overflow-hidden">
-              <PdfCanvasViewer
+
+            {/* Divider between EN and VI (or EN and AI when VI is hidden) */}
+            {isDesktopSplit &&
+            enVisible &&
+            (viVisible || aiInlineDesktop)
+              ? renderDivider(
+                  inlineDesktopKeys.length === 3 ? "split3-left" : "split2",
+                  "reader-divider-1",
+                  locale === "vi"
+                    ? "Điều chỉnh độ rộng khung PDF gốc"
+                    : "Resize source PDF pane",
+                  (inlineDesktopKeys.length === 3
+                    ? ratios.split3[0]
+                    : ratios.split2) * 100,
+                )
+              : null}
+
+            {/* Panel 2: Bilingual Translation (VI) — stays mounted across all 7 layouts */}
+            <div
+              id="reader-translation-pane"
+              aria-hidden={!viVisible}
+              style={{
+                flexBasis: viVisible ? getFlexBasisForKey("vi") : undefined,
+              }}
+              className={`h-full min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
+                viVisible ? "block" : "hidden"
+              }`}
+            >
+              <TranslationPanel
                 key={activeVersion.id}
-                visible={isDesktopSplit || mobileTab === "original"}
+                visible={viVisible}
                 versionId={activeVersion.id}
-                zoom={zoom}
+                csrfToken={session.csrf_token}
                 currentPage={currentPage}
-                onPagesLoaded={setPageCount}
-                onPageSelect={setCurrentPage}
+                pageCount={pageCount}
+                zoom={zoom}
+                pages={extractedPages}
+                models={models}
+                selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
+                activeHighlight={highlight}
+                onActiveChange={setTranslationActive}
+                onSelectHighlight={(target) => {
+                  setHighlight(target);
+                  setCurrentPage(target.page_number);
+                  ensureOriginalPdfVisible();
+                }}
                 onAccessError={handleApiAccessError}
-                showThumbnails={showThumbnails}
-                highlight={highlight}
                 syncScroll={syncScroll}
                 readingAnchor={readingAnchor}
                 onReadingAnchorChange={handleReadingAnchorChange}
-                extractedPages={extractedPages}
+                visionUpdateNonce={visionUpdateNonce}
+                qaSelectionActive={
+                  (qaScope === "selection" ||
+                    (chatV1Enabled && chatState.scope.type === "selection")) &&
+                  aiVisible
+                }
+                qaSelectedKeys={qaSelectedKeys}
+                onToggleQaSelection={handleToggleQaSelection}
+                panelControls={renderPanelControls("vi")}
+                onAskAiWithSelection={handleAskAiWithSelection}
+                onAddToGlossary={handleOpenGlossaryWithPrefill}
+                onTranslationStatusChange={setTranslationDownloadStatus}
               />
             </div>
-          </div>
 
-          {/* Center Card: Bilingual Translation with Context, Sentences & Sync Scroll */}
-          <div
-            id="reader-translation-pane"
-            className={`h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs ${
-              mobileTab === "translation" ? "block" : "hidden"
-            } md:block`}
-          >
-            <TranslationPanel
-              key={activeVersion.id}
-              visible={isDesktopSplit || mobileTab === "translation"}
-              versionId={activeVersion.id}
-              csrfToken={session.csrf_token}
-              currentPage={currentPage}
-              pageCount={pageCount}
-              zoom={zoom}
-              pages={extractedPages}
-              models={models}
-              selectedModel={selectedModel}
-              onSelectModel={setSelectedModel}
-              activeHighlight={highlight}
-              onActiveChange={setTranslationActive}
-              onSelectHighlight={(target) => {
-                setHighlight(target);
-                setCurrentPage(target.page_number);
-                setMobileTab("original");
-              }}
-              onAccessError={handleApiAccessError}
-              syncScroll={syncScroll}
-              readingAnchor={readingAnchor}
-              onReadingAnchorChange={handleReadingAnchorChange}
-              visionUpdateNonce={visionUpdateNonce}
-              qaSelectionActive={
-                (qaScope === "selection" ||
-                  (chatV1Enabled && chatState.scope.type === "selection")) &&
-                (rightPanel === "assistant" || mobileTab === "chat")
-              }
-              qaSelectedKeys={qaSelectedKeys}
-              onToggleQaSelection={handleToggleQaSelection}
-            />
-          </div>
+            {/* Divider between VI and AI */}
+            {isDesktopSplit && viVisible && aiInlineDesktop
+              ? renderDivider(
+                  inlineDesktopKeys.length === 3 ? "split3-right" : "split2",
+                  inlineDesktopKeys.length === 3
+                    ? "reader-divider-2"
+                    : "reader-divider-1",
+                  locale === "vi"
+                    ? "Điều chỉnh độ rộng khung Chat AI"
+                    : "Resize AI Chat pane",
+                  (inlineDesktopKeys.length === 3
+                    ? ratios.split3[0] + ratios.split3[1]
+                    : ratios.split2) * 100,
+                )
+              : null}
 
-          {/* Mobile Inline Chat AI Pane (<md): mounted only on mobile so desktop never has duplicate hidden inputs */}
-          {!isDesktopSplit ? (
-            <div
+            {/* Panel 3: AI Chat — single persistent mount across Desktop, Tablet & Mobile */}
+            <aside
               id="reader-assistant-pane"
-              className={`h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs md:hidden ${
-                mobileTab === "chat" ? "block" : "hidden"
-              }`}
+              aria-label={t("Trợ lý AI & Trích dẫn")}
+              aria-hidden={!aiVisible}
+              style={{
+                flexBasis: aiInlineDesktop ? getFlexBasisForKey("ai") : undefined,
+              }}
+              className={
+                !aiVisible
+                  ? "hidden"
+                  : isTabletThreePaneOverlay
+                    ? "fixed inset-y-3 right-3 z-30 flex w-[min(390px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xl"
+                    : "flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
+              }
             >
               {renderAssistantContent()}
-            </div>
-          ) : null}
+            </aside>
+          </div>
 
-          {/* Right Card (xl+): Content Search, Luna Vision OR Inline Chat AI & Citations */}
-          {rightPanel !== "closed" && isXlViewport ? (
+          {/* Right Utility Panel (xl+): Search PDF or Luna Vision */}
+          {utilityPanel !== "closed" && isXlViewport ? (
             <aside
               aria-label={
-                rightPanel === "search"
+                utilityPanel === "search"
                   ? t("Tìm nội dung PDF")
-                  : rightPanel === "vision"
-                    ? "Luna Vision"
-                    : t("Trợ lý AI & Trích dẫn")
+                  : "Luna Vision"
               }
-              className="h-full min-h-0 min-w-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
+              className="h-full w-[340px] shrink-0 min-h-0 overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
             >
-              {rightPanel === "search" ? (
+              {utilityPanel === "search" ? (
                 <RetrievalSearchPanel
                   userId={session.user.id}
                   csrfToken={session.csrf_token}
@@ -1766,9 +2329,9 @@ export function ReaderWorkspace({
                   onOpenResolvedHit={handleOpenResolvedHit}
                   onUnauthorized={handleApiAccessError}
                   onRevokedCurrentDocument={handleApiAccessError}
-                  onClose={() => setRightPanel("closed")}
+                  onClose={() => setUtilityPanel("closed")}
                 />
-              ) : rightPanel === "vision" ? (
+              ) : (
                 <VisionPanel
                   versionId={activeVersion.id}
                   csrfToken={session.csrf_token}
@@ -1778,42 +2341,35 @@ export function ReaderWorkspace({
                   onHighlightTarget={(target) => {
                     setHighlight(target);
                     setCurrentPage(target.page_number);
-                    setMobileTab("original");
+                    ensureOriginalPdfVisible();
                   }}
                   onVisionContentUpdated={handleVisionContentUpdated}
                   onQuotaChanged={() => void syncQuota()}
                   onAccessError={handleApiAccessError}
                   onReadOnlyDismiss={() => {
                     setVisionPromptDismissed(true);
-                    setRightPanel("closed");
+                    setUtilityPanel("closed");
                   }}
                 />
-              ) : (
-                renderAssistantContent()
               )}
             </aside>
           ) : null}
         </main>
 
-        {/* Mobile/Tablet (<xl) Drawer for Search PDF, Luna Vision OR Tablet Chat AI */}
+        {/* Mobile/Tablet (<xl) Sheet for Search PDF or Luna Vision */}
         {!isXlViewport ? (
           <Sheet
-            open={
-              rightPanel !== "closed" &&
-              (isDesktopSplit || rightPanel !== "assistant")
-            }
+            open={utilityPanel !== "closed"}
             side="right"
             title={
-              rightPanel === "search"
+              utilityPanel === "search"
                 ? t("Tìm nội dung PDF")
-                : rightPanel === "vision"
-                  ? "Luna Vision"
-                  : t("Trợ lý AI & Trích dẫn")
+                : "Luna Vision"
             }
-            onClose={() => setRightPanel("closed")}
+            onClose={() => setUtilityPanel("closed")}
           >
             <div className="-m-4 h-[calc(100dvh-64px)]">
-              {rightPanel === "search" ? (
+              {utilityPanel === "search" ? (
                 <RetrievalSearchPanel
                   userId={session.user.id}
                   csrfToken={session.csrf_token}
@@ -1825,7 +2381,7 @@ export function ReaderWorkspace({
                   onUnauthorized={handleApiAccessError}
                   onRevokedCurrentDocument={handleApiAccessError}
                 />
-              ) : rightPanel === "vision" ? (
+              ) : (
                 <VisionPanel
                   versionId={activeVersion.id}
                   csrfToken={session.csrf_token}
@@ -1835,24 +2391,32 @@ export function ReaderWorkspace({
                   onHighlightTarget={(target) => {
                     setHighlight(target);
                     setCurrentPage(target.page_number);
-                    setMobileTab("original");
-                    setRightPanel("closed");
+                    ensureOriginalPdfVisible();
+                    setUtilityPanel("closed");
                   }}
                   onVisionContentUpdated={handleVisionContentUpdated}
                   onQuotaChanged={() => void syncQuota()}
                   onAccessError={handleApiAccessError}
                   onReadOnlyDismiss={() => {
                     setVisionPromptDismissed(true);
-                    setRightPanel("closed");
+                    setUtilityPanel("closed");
                   }}
                 />
-              ) : (
-                renderAssistantContent()
               )}
             </div>
           </Sheet>
         ) : null}
       </div>
+
+      <GlossarySheet
+        key={`glossary-${glossaryOpenNonce}`}
+        open={glossaryOpen}
+        documentTitle={detail.document.title}
+        locale={locale}
+        prefill={glossaryPrefill}
+        backendPersistenceReady={false}
+        onClose={() => setGlossaryOpen(false)}
+      />
 
       <Toast message={toast} onClose={() => setToast("")} />
     </div>

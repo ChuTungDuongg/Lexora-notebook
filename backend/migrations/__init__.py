@@ -7,7 +7,7 @@ from pathlib import Path
 
 import psycopg
 
-REVISIONS = ("001_day06.sql", "002_reader.sql", "003_retrieval.sql", "004_vision.sql", "005_qa.sql", "006_chat.sql", "007_chat_jobs.sql", "008_chat_steps.sql")
+REVISIONS = ("001_day06.sql", "002_reader.sql", "003_retrieval.sql", "004_vision.sql", "005_qa.sql", "006_chat.sql", "007_chat_jobs.sql", "008_chat_steps.sql", "009_translation_edit.sql", "010_chat_quick_check.sql")
 
 
 def _revision(name: str) -> tuple[str, str]:

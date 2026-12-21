@@ -1,0 +1,377 @@
+{
+  "plan": {
+    "plan_id": "offline-synthetic-plan-v1",
+    "fingerprints": {
+      "re_off_01_bilingual_multi_turn": "fp_plan_off_01_bilingual_v1",
+      "re_off_02_diagram_and_controls": "fp_plan_off_02_diagram_v1",
+      "re_off_03_missing_interactive_block": "fp_plan_off_03_missing_blk_v1",
+      "re_off_04_wrong_sentence_count": "fp_plan_off_04_sentence_cnt_v1",
+      "re_off_05_api_ok_empty_ui": "fp_plan_off_05_empty_ui_v1",
+      "re_off_06_technical_no_turns": "fp_plan_off_06_tech_noturns_v1"
+    }
+  },
+  "cases": [
+    {
+      "id": "re_off_01_bilingual_multi_turn",
+      "group": "reader_bilingual_multi_turn",
+      "asset": "market-days.pdf",
+      "locale": "vi",
+      "tags": ["reader", "multi_turn", "citation", "quiz", "reload"],
+      "setup": {
+        "open_reader": true,
+        "verify_saved_translation": true,
+        "initial_view_mode": "layout"
+      },
+      "turns": [
+        {
+          "turn_id": "t1_scoped_citation",
+          "query": "Doanh số tháng Tư đạt bao nhiêu giỏ hàng theo tài liệu?",
+          "scope": {
+            "type": "document",
+            "asset": "market-days.pdf"
+          },
+          "locale": "vi"
+        },
+        {
+          "turn_id": "t2_followup_quiz_reload",
+          "query": "Đố mình một câu kiểm tra nhanh từ nội dung trên.",
+          "scope": {
+            "type": "page",
+            "asset": "market-days.pdf",
+            "page": 2
+          },
+          "locale": "vi"
+        }
+      ]
+    },
+    {
+      "id": "re_off_02_diagram_and_controls",
+      "group": "reader_interactive_diagram",
+      "asset": "market-days.pdf",
+      "locale": "vi",
+      "tags": ["diagram", "parameter_chart", "unsupported_action_check"],
+      "setup": {
+        "open_reader": true
+      },
+      "turns": [
+        {
+          "turn_id": "t1_diagram_inspect",
+          "query": "Vẽ biểu đồ song song cho 24 lô hàng và giải thích ngắn gọn.",
+          "scope": {
+            "type": "document",
+            "asset": "market-days.pdf"
+          },
+          "locale": "vi"
+        }
+      ]
+    },
+    {
+      "id": "re_off_03_missing_interactive_block",
+      "group": "negative_missing_block",
+      "asset": "market-days.pdf",
+      "locale": "vi",
+      "tags": ["negative", "missing_block"],
+      "setup": {
+        "open_reader": true
+      },
+      "turns": [
+        {
+          "turn_id": "t1_missing_quick_check",
+          "query": "Tạo câu hỏi trắc nghiệm nhanh về tháng Tư.",
+          "scope": {
+            "type": "document",
+            "asset": "market-days.pdf"
+          },
+          "locale": "vi"
+        }
+      ]
+    },
+    {
+      "id": "re_off_04_wrong_sentence_count",
+      "group": "negative_sentence_count",
+      "asset": "market-days.pdf",
+      "locale": "vi",
+      "tags": ["negative", "sentence_count"],
+      "setup": {
+        "open_reader": true
+      },
+      "turns": [
+        {
+          "turn_id": "t1_exact_two_sentences",
+          "query": "Trả lời đúng 2 câu về doanh số tháng Tư.",
+          "scope": {
+            "type": "page",
+            "asset": "market-days.pdf",
+            "page": 2
+          },
+          "locale": "vi"
+        }
+      ]
+    },
+    {
+      "id": "re_off_05_api_ok_empty_ui",
+      "group": "negative_empty_ui",
+      "asset": "market-days.pdf",
+      "locale": "vi",
+      "tags": ["negative", "empty_ui"],
+      "setup": {
+        "open_reader": true
+      },
+      "turns": [
+        {
+          "turn_id": "t1_api_ok_blank_dom",
+          "query": "Tóm tắt tài liệu Market Days.",
+          "scope": {
+            "type": "document",
+            "asset": "market-days.pdf"
+          },
+          "locale": "vi"
+        }
+      ]
+    },
+    {
+      "id": "re_off_06_technical_no_turns",
+      "group": "technical_reader_health",
+      "asset": "market-days.pdf",
+      "locale": "vi",
+      "tags": ["technical", "no_turns", "translation_layout"],
+      "setup": {
+        "open_reader": true,
+        "verify_saved_translation": true,
+        "switch_layout_text": true
+      },
+      "turns": []
+    }
+  ],
+  "oracle": {
+    "re_off_01_bilingual_multi_turn": {
+      "turns": {
+        "t1_scoped_citation": {
+          "expected": {
+            "sentence_count": 2,
+            "required_blocks": ["text"],
+            "require_citation_open": true
+          },
+          "actions": [
+            { "name": "select_passage", "expected": "page_2_passage_selected" },
+            { "name": "open_citation", "expected": "market-days.pdf#page=2" },
+            { "name": "expand_chat", "expected": "/app/chat/" },
+            { "name": "return_to_reader", "expected": "/documents/" }
+          ]
+        },
+        "t2_followup_quiz_reload": {
+          "expected": {
+            "required_blocks": ["text", "quick_check"]
+          },
+          "actions": [
+            { "name": "answer_quiz", "choice_index": 1, "expected": "correct" },
+            { "name": "reload", "expected": "conversation_persisted" }
+          ]
+        }
+      }
+    },
+    "re_off_02_diagram_and_controls": {
+      "turns": {
+        "t1_diagram_inspect": {
+          "expected": {
+            "required_blocks": ["text", "parameter_chart"]
+          },
+          "actions": [
+            { "name": "inspect_diagram", "slider_value": 4, "expected": "value_updated_workers_4" }
+          ]
+        }
+      }
+    },
+    "re_off_03_missing_interactive_block": {
+      "turns": {
+        "t1_missing_quick_check": {
+          "expected": {
+            "required_blocks": ["text", "quick_check"]
+          },
+          "actions": []
+        }
+      }
+    },
+    "re_off_04_wrong_sentence_count": {
+      "turns": {
+        "t1_exact_two_sentences": {
+          "expected": {
+            "sentence_count": 2,
+            "required_blocks": ["text"]
+          },
+          "actions": []
+        }
+      }
+    },
+    "re_off_05_api_ok_empty_ui": {
+      "turns": {
+        "t1_api_ok_blank_dom": {
+          "expected": {
+            "required_blocks": ["text"]
+          },
+          "actions": []
+        }
+      }
+    }
+  },
+  "replay_recordings": {
+    "re_off_01_bilingual_multi_turn": {
+      "conversation_id": "conv_replay_01",
+      "turns": {
+        "t1_scoped_citation": {
+          "apiReceipt": {
+            "user_message_id": "msg_user_replay_01_t1",
+            "run_id": "run_replay_01_t1",
+            "conversation_id": "conv_replay_01",
+            "status": "completed",
+            "text": "Theo tài liệu Market Days, doanh số tháng Tư đạt 142 giỏ hàng tại các gian hàng ven sông [1]. Số liệu này được ghi nhận ở trang 2 của bản gốc PDF.",
+            "blocks": [{ "kind": "text", "block_id": "b1" }]
+          },
+          "domSnapshot": {
+            "rendered_text": "Theo tài liệu Market Days, doanh số tháng Tư đạt 142 giỏ hàng tại các gian hàng ven sông [1]. Số liệu này được ghi nhận ở trang 2 của bản gốc PDF.",
+            "blocks": [{ "kind": "text" }]
+          },
+          "actions": [
+            { "name": "select_passage", "passed": true, "expected": "page_2_passage_selected", "actual": "page_2_passage_selected" },
+            { "name": "open_citation", "passed": true, "expected": "market-days.pdf#page=2", "actual": "market-days.pdf#page=2" },
+            { "name": "expand_chat", "passed": true, "expected": "/app/chat/", "actual": "/app/chat/conv_replay_01" },
+            { "name": "return_to_reader", "passed": true, "expected": "/documents/", "actual": "/app/notebooks/nb_market/documents/doc_market" }
+          ],
+          "citations": [
+            { "asset": "market-days.pdf", "page": 2, "anchor": "blk_p2_1", "opened": true }
+          ],
+          "browser_errors": [],
+          "evidence": []
+        },
+        "t2_followup_quiz_reload": {
+          "apiReceipt": {
+            "user_message_id": "msg_user_replay_01_t2",
+            "run_id": "run_replay_01_t2",
+            "conversation_id": "conv_replay_01",
+            "status": "completed",
+            "text": "Hãy chọn đáp án đúng cho câu hỏi kiểm tra nhanh bên dưới.",
+            "blocks": [
+              { "kind": "text", "block_id": "b1" },
+              { "kind": "quick_check", "block_id": "check" }
+            ]
+          },
+          "domSnapshot": {
+            "rendered_text": "Hãy chọn đáp án đúng cho câu hỏi kiểm tra nhanh bên dưới.",
+            "blocks": [{ "kind": "text" }, { "kind": "quick_check" }]
+          },
+          "actions": [
+            { "name": "answer_quiz", "passed": true, "expected": "correct", "actual": "correct (check_1)" },
+            { "name": "reload", "passed": true, "expected": "conversation_persisted", "actual": "messages=2 conv=conv_replay_01" }
+          ],
+          "citations": [],
+          "browser_errors": [],
+          "evidence": []
+        }
+      }
+    },
+    "re_off_02_diagram_and_controls": {
+      "conversation_id": "conv_replay_02",
+      "turns": {
+        "t1_diagram_inspect": {
+          "apiReceipt": {
+            "user_message_id": "msg_user_replay_02_t1",
+            "run_id": "run_replay_02_t1",
+            "conversation_id": "conv_replay_02",
+            "status": "completed",
+            "text": "Biểu đồ dưới đây minh họa tổng thời gian xử lý theo số luồng song song.",
+            "blocks": [
+              { "kind": "text", "block_id": "b1" },
+              { "kind": "parameter_chart", "block_id": "chart_1" }
+            ]
+          },
+          "domSnapshot": {
+            "rendered_text": "Biểu đồ dưới đây minh họa tổng thời gian xử lý theo số luồng song song.",
+            "blocks": [{ "kind": "text" }, { "kind": "parameter_chart" }]
+          },
+          "actions": [
+            { "name": "inspect_diagram", "passed": true, "expected": "value_updated_workers_4", "actual": "workers=4 total=8m" }
+          ],
+          "citations": [],
+          "browser_errors": [],
+          "evidence": []
+        }
+      }
+    },
+    "re_off_03_missing_interactive_block": {
+      "conversation_id": "conv_replay_03",
+      "turns": {
+        "t1_missing_quick_check": {
+          "apiReceipt": {
+            "user_message_id": "msg_user_replay_03_t1",
+            "run_id": "run_replay_03_t1",
+            "conversation_id": "conv_replay_03",
+            "status": "completed",
+            "text": "Đây là câu hỏi kiểm tra nhanh.",
+            "blocks": [
+              { "kind": "text", "block_id": "b1" },
+              { "kind": "quick_check", "block_id": "check" }
+            ]
+          },
+          "domSnapshot": {
+            "rendered_text": "Đây là câu hỏi kiểm tra nhanh.",
+            "blocks": [{ "kind": "text" }]
+          },
+          "actions": [],
+          "citations": [],
+          "browser_errors": [],
+          "evidence": ["evidence/re_off_03_t1_missing_block.png"]
+        }
+      }
+    },
+    "re_off_04_wrong_sentence_count": {
+      "conversation_id": "conv_replay_04",
+      "turns": {
+        "t1_exact_two_sentences": {
+          "apiReceipt": {
+            "user_message_id": "msg_user_replay_04_t1",
+            "run_id": "run_replay_04_t1",
+            "conversation_id": "conv_replay_04",
+            "status": "completed",
+            "text": "Câu thứ nhất. Câu thứ hai. Câu thứ ba vượt quá yêu cầu. Câu thứ tư cũng dư.",
+            "blocks": [{ "kind": "text", "block_id": "b1" }]
+          },
+          "domSnapshot": {
+            "rendered_text": "Câu thứ nhất. Câu thứ hai. Câu thứ ba vượt quá yêu cầu. Câu thứ tư cũng dư.",
+            "blocks": [{ "kind": "text" }]
+          },
+          "actions": [],
+          "citations": [],
+          "browser_errors": [],
+          "evidence": ["evidence/re_off_04_t1_wrong_sentences.png"]
+        }
+      }
+    },
+    "re_off_05_api_ok_empty_ui": {
+      "conversation_id": "conv_replay_05",
+      "turns": {
+        "t1_api_ok_blank_dom": {
+          "apiReceipt": {
+            "user_message_id": "msg_user_replay_05_t1",
+            "run_id": "run_replay_05_t1",
+            "conversation_id": "conv_replay_05",
+            "status": "completed",
+            "text": "Tài liệu Market Days mô tả doanh số tháng Tư là 142 giỏ hàng.",
+            "blocks": [{ "kind": "text", "block_id": "b1" }]
+          },
+          "domSnapshot": {
+            "rendered_text": "",
+            "blocks": []
+          },
+          "actions": [],
+          "citations": [],
+          "browser_errors": [],
+          "evidence": ["evidence/re_off_05_t1_empty_ui.png"]
+        }
+      }
+    },
+    "re_off_06_technical_no_turns": {
+      "browser_errors": [],
+      "evidence": []
+    }
+  }
+}

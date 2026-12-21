@@ -21,6 +21,7 @@ import {
   Paperclip,
   Quote,
   RotateCcw,
+  SlidersHorizontal,
   Square,
   Users,
   X,
@@ -36,6 +37,7 @@ import {
   isTerminalRunStatus,
   type ChatAnalysisPayload,
   type ChatCapabilitiesResponse,
+  type ChatKnowledgeScope,
   type ChatRun,
   type ChatScope,
   type ChatVisualRequest,
@@ -64,6 +66,8 @@ export function ChatComposer({
   onExternalSearchChange,
   researchQuery,
   onResearchQueryChange,
+  knowledgeScope,
+  onKnowledgeScopeChange,
   temporaryMode,
   onTemporaryModeChange,
   requestedVisual,
@@ -104,6 +108,8 @@ export function ChatComposer({
   onExternalSearchChange: (enabled: boolean) => void;
   researchQuery: string;
   onResearchQueryChange: (value: string) => void;
+  knowledgeScope: ChatKnowledgeScope;
+  onKnowledgeScopeChange: (scope: ChatKnowledgeScope) => void;
   temporaryMode: boolean;
   onTemporaryModeChange: (enabled: boolean) => void;
   requestedVisual: ChatVisualRequest | null;
@@ -137,10 +143,13 @@ export function ChatComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
+  const compactOptionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const compactOptionsPanelRef = useRef<HTMLDivElement>(null);
 
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [paidImageConfirmOpen, setPaidImageConfirmOpen] = useState(false);
+  const [compactOptionsOpen, setCompactOptionsOpen] = useState(false);
 
   const activeModel = useMemo(
     () =>
@@ -178,11 +187,42 @@ export function ChatComposer({
   const researchTokenCeiling =
     capabilities.limits.research_tokens ?? DEFAULT_RESEARCH_TOKEN_CEILING;
   const multiAgentMissingScope = isMultiAgentMode && scope.type === "none";
+  const hasSelectedPdfScope = scope.type !== "none";
+  const knowledgeScopeEnabled = Boolean(capabilities.features.knowledge_scope);
+  const isDocumentsKnowledgeScope =
+    knowledgeScopeEnabled &&
+    knowledgeScope === "documents" &&
+    hasSelectedPdfScope &&
+    !isAnalysisMode &&
+    !isMultiAgentMode;
+  const hasCompactSecondaryOptions = Boolean(
+    capabilities.features.analysis ||
+      capabilities.features.temporary ||
+      capabilities.features.external_search ||
+      knowledgeScopeEnabled ||
+      capabilities.features.multi_agent ||
+      capabilities.features.interactive ||
+      reasoningLevels.length > 0,
+  );
+  const compactActiveOptionCount =
+    (isAnalysisMode ? 1 : 0) +
+    (temporaryMode ? 1 : 0) +
+    (externalSearch &&
+    !isAnalysisMode &&
+    !isMultiAgentMode &&
+    !isDocumentsKnowledgeScope
+      ? 1
+      : 0) +
+    (isDocumentsKnowledgeScope ? 1 : 0) +
+    (isMultiAgentMode ? 1 : 0) +
+    (requestedVisual ? 1 : 0) +
+    (selectedReasoning ? 1 : 0);
   const multiAgentHasIncompatible =
     isMultiAgentMode && (attachments.length > 0 || quotes.length > 0);
   const missingResearchQuery =
     !isAnalysisMode &&
     !isMultiAgentMode &&
+    !isDocumentsKnowledgeScope &&
     Boolean(capabilities.features.external_search && externalSearch) &&
     researchQuery.trim().length === 0;
 
@@ -220,6 +260,37 @@ export function ChatComposer({
       textareaRef.current?.focus();
     }
   }, [autoFocus]);
+
+  // Close compact options popover on outside click or Escape key.
+  useEffect(() => {
+    if (!compact || !compactOptionsOpen) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (
+        compactOptionsPanelRef.current?.contains(target) ||
+        compactOptionsTriggerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setCompactOptionsOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setCompactOptionsOpen(false);
+        compactOptionsTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [compact, compactOptionsOpen]);
 
   const requestSend = () => {
     if (!canSend) return;
@@ -336,7 +407,7 @@ export function ChatComposer({
       className={cn(
         "shrink-0 bg-canvas/70 backdrop-blur-xs",
         compact
-          ? "border-t border-border px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          ? "border-t border-border px-2.5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
           : "px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6",
       )}
     >
@@ -549,142 +620,514 @@ export function ChatComposer({
             handleDrop(e);
           }}
           className={cn(
-            "rounded-2xl border bg-surface p-2.5 shadow-xs transition-colors focus-within:border-primary",
+            "rounded-2xl border bg-surface shadow-xs transition-colors focus-within:border-primary",
+            compact ? "p-2" : "p-2.5",
             dragging ? "border-primary bg-primary-soft/25" : "border-border",
           )}
         >
           {/* Top Scope & Feature Chips Row */}
-          <div className="mb-2 flex flex-wrap items-center gap-1.5">
-            <ChatScopePicker
-              scope={scope}
-              scopeLabel={scopeLabel}
-              onSelectScope={onSelectScope}
-              notebooks={notebooks}
-              documents={documents}
-              readerContext={readerContext}
-              disabled={submitting || isRunInFlight || isAnalysisMode}
-              compact={compact}
-            />
+          <div
+            className={cn(
+              "relative flex items-center gap-1.5",
+              compact
+                ? "mb-1.5 flex-nowrap justify-between"
+                : "mb-2 flex-wrap",
+            )}
+          >
+            <div className={cn(compact ? "min-w-0 flex-1" : "contents")}>
+              <ChatScopePicker
+                scope={scope}
+                scopeLabel={scopeLabel}
+                onSelectScope={onSelectScope}
+                notebooks={notebooks}
+                documents={documents}
+                readerContext={readerContext}
+                disabled={submitting || isRunInFlight || isAnalysisMode}
+                compact={compact}
+              />
+            </div>
 
-            {capabilities.features.temporary ? (
+            {compact && isAnalysisMode ? (
               <button
                 type="button"
-                role="switch"
-                aria-checked={temporaryMode}
-                data-testid="chat-temporary-toggle"
-                onClick={() => onTemporaryModeChange(!temporaryMode)}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors",
-                  temporaryMode
-                    ? "border-warning/40 bg-warning-bg text-warning"
-                    : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
-                )}
-              >
-                <Clock className="h-3 w-3" aria-hidden="true" />
-                <span>{vi ? "Chat tạm" : "Temporary"}</span>
-              </button>
-            ) : null}
-
-            {capabilities.features.external_search ? (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={externalSearch}
-                disabled={isAnalysisMode || isMultiAgentMode}
-                data-testid="chat-external-search-toggle"
-                onClick={() => onExternalSearchChange(!externalSearch)}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45",
-                  externalSearch && !isAnalysisMode && !isMultiAgentMode
-                    ? "border-primary/40 bg-primary-soft text-primary"
-                    : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
-                )}
-              >
-                <Globe className="h-3 w-3" aria-hidden="true" />
-                <span>{vi ? "Nguồn ngoài" : "Web search"}</span>
-              </button>
-            ) : null}
-
-            {capabilities.features.multi_agent ? (
-              <button
-                type="button"
-                aria-pressed={isMultiAgentMode}
-                disabled={isAnalysisMode}
-                data-testid="chat-multi-agent-toggle"
-                onClick={() =>
-                  onSelectMode(isMultiAgentMode ? "standard" : "multi_agent")
+                aria-label={
+                  vi ? "Đang bật Phân tích — nhấn để tắt" : "Analysis active — click to turn off"
                 }
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45",
-                  isMultiAgentMode
-                    ? "border-primary/40 bg-primary-soft text-primary"
-                    : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
-                )}
+                title={vi ? "Nhấn để tắt chế độ Phân tích" : "Click to turn off Analysis"}
+                onClick={() => onSelectMode("standard")}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-primary/40 bg-primary-soft px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary-soft/80"
               >
-                <Users className="h-3 w-3" aria-hidden="true" />
-                <span>{vi ? "Nghiên cứu sâu" : "Research"}</span>
+                <Calculator className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{vi ? "Phân tích" : "Analyze"}</span>
+                <X className="h-3 w-3 shrink-0" aria-hidden="true" />
               </button>
             ) : null}
 
-            {capabilities.features.analysis ? (
+            {!compact && capabilities.features.analysis ? (
               <button
                 type="button"
                 aria-pressed={isAnalysisMode}
                 disabled={isMultiAgentMode}
                 data-testid="chat-analysis-toggle"
+                title={vi ? "Phân tích dữ liệu" : "Data analysis"}
+                aria-label={vi ? "Phân tích dữ liệu" : "Data analysis"}
                 onClick={() =>
                   onSelectMode(isAnalysisMode ? "standard" : "analysis")
                 }
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45",
+                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45",
                   isAnalysisMode
                     ? "border-primary/40 bg-primary-soft text-primary"
                     : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
                 )}
               >
-                <Calculator className="h-3 w-3" aria-hidden="true" />
+                <Calculator className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>{vi ? "Phân tích dữ liệu" : "Data analysis"}</span>
               </button>
             ) : null}
 
-            {capabilities.features.interactive ? (
-              <select
-                aria-label={
-                  vi
-                    ? "Định dạng trả lời: tự động chọn văn bản hoặc khối trực quan"
-                    : "Response format: automatically choose text or visuals"
-                }
-                title={
-                  vi
-                    ? "Tự động chọn văn bản hoặc khối trực quan phù hợp, hoặc chọn một dạng cụ thể"
-                    : "Automatically choose text or visuals, or pick a specific visual"
-                }
-                data-testid="chat-visual-select"
-                value={requestedVisual ?? ""}
-                disabled={
-                  submitting ||
-                  isRunInFlight ||
-                  isAnalysisMode ||
-                  isMultiAgentMode
-                }
-                onChange={(e) =>
-                  onRequestedVisualChange(
-                    (e.target.value || null) as ChatVisualRequest | null,
-                  )
-                }
-                className="h-7 rounded-xl border border-border bg-canvas px-2 text-[11px] font-medium text-ink-secondary focus:border-primary focus:outline-none disabled:opacity-45"
+            {compact && hasCompactSecondaryOptions ? (
+              <button
+                ref={compactOptionsTriggerRef}
+                type="button"
+                data-testid="chat-compact-options-toggle"
+                aria-expanded={compactOptionsOpen}
+                aria-haspopup="dialog"
+                aria-controls="chat-compact-options-panel"
+                onClick={() => setCompactOptionsOpen((v) => !v)}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors",
+                  compactOptionsOpen || compactActiveOptionCount > 0
+                    ? "border-primary/35 bg-primary-soft/60 text-primary"
+                    : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
+                )}
               >
-                <option value="">{vi ? "Tự động" : "Auto"}</option>
-                <option value="parameter_chart">
-                  {vi ? "Biểu đồ tham số" : "Parameter chart"}
-                </option>
-                <option value="process">
-                  {vi ? "Sơ đồ quy trình" : "Process flow"}
-                </option>
-                <option value="pyramid">
-                  {vi ? "Tháp phân tầng" : "Pyramid"}
-                </option>
-              </select>
+                <SlidersHorizontal
+                  className="h-3 w-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{vi ? "Tùy chọn" : "Options"}</span>
+                {compactActiveOptionCount > 0 ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-on-primary">
+                    {compactActiveOptionCount}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
+
+            {/* Compact Anchored Options Popover */}
+            {compact && compactOptionsOpen && hasCompactSecondaryOptions ? (
+              <div
+                ref={compactOptionsPanelRef}
+                id="chat-compact-options-panel"
+                role="dialog"
+                aria-label={vi ? "Tùy chọn trò chuyện" : "Chat options"}
+                className="absolute right-0 bottom-full z-30 mb-1.5 max-h-[min(65vh,360px)] w-[min(19.5rem,calc(100vw-2rem))] max-w-full overflow-y-auto rounded-2xl border border-border bg-surface p-3 shadow-lg"
+              >
+                <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-border pb-2">
+                  <span className="text-xs font-semibold text-ink">
+                    {vi ? "Tùy chọn nâng cao" : "Advanced options"}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={vi ? "Đóng tùy chọn" : "Close options"}
+                    onClick={() => {
+                      setCompactOptionsOpen(false);
+                      compactOptionsTriggerRef.current?.focus();
+                    }}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-ink-muted hover:bg-canvas hover:text-ink"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {/* Quick toggle chips inside popover */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {capabilities.features.analysis ? (
+                      <button
+                        type="button"
+                        aria-pressed={isAnalysisMode}
+                        disabled={isMultiAgentMode}
+                        data-testid="chat-analysis-toggle"
+                        title={vi ? "Phân tích dữ liệu" : "Data analysis"}
+                        aria-label={vi ? "Phân tích dữ liệu" : "Data analysis"}
+                        onClick={() => {
+                          onSelectMode(isAnalysisMode ? "standard" : "analysis");
+                          setCompactOptionsOpen(false);
+                        }}
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45",
+                          isAnalysisMode
+                            ? "border-primary/40 bg-primary-soft text-primary"
+                            : "border-border bg-canvas text-ink-secondary hover:border-primary/40 hover:text-ink",
+                        )}
+                      >
+                        <Calculator className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{vi ? "Phân tích" : "Analyze"}</span>
+                      </button>
+                    ) : null}
+
+                    {capabilities.features.temporary ? (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={temporaryMode}
+                        data-testid="chat-temporary-toggle"
+                        onClick={() => onTemporaryModeChange(!temporaryMode)}
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+                          temporaryMode
+                            ? "border-warning/40 bg-warning-bg text-warning"
+                            : "border-border bg-canvas text-ink-secondary hover:border-primary/40 hover:text-ink",
+                        )}
+                      >
+                        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{vi ? "Chat tạm" : "Temporary"}</span>
+                      </button>
+                    ) : null}
+
+                    {capabilities.features.external_search ? (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={externalSearch && !isDocumentsKnowledgeScope}
+                        disabled={
+                          isAnalysisMode ||
+                          isMultiAgentMode ||
+                          isDocumentsKnowledgeScope
+                        }
+                        data-testid="chat-external-search-toggle"
+                        onClick={() => onExternalSearchChange(!externalSearch)}
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45",
+                          externalSearch &&
+                            !isAnalysisMode &&
+                            !isMultiAgentMode &&
+                            !isDocumentsKnowledgeScope
+                            ? "border-primary/40 bg-primary-soft text-primary"
+                            : "border-border bg-canvas text-ink-secondary hover:border-primary/40 hover:text-ink",
+                        )}
+                      >
+                        <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{vi ? "Nguồn ngoài" : "Web search"}</span>
+                      </button>
+                    ) : null}
+
+                    {capabilities.features.multi_agent ? (
+                      <button
+                        type="button"
+                        aria-pressed={isMultiAgentMode}
+                        disabled={isAnalysisMode}
+                        data-testid="chat-multi-agent-toggle"
+                        onClick={() =>
+                          onSelectMode(
+                            isMultiAgentMode ? "standard" : "multi_agent",
+                          )
+                        }
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45",
+                          isMultiAgentMode
+                            ? "border-primary/40 bg-primary-soft text-primary"
+                            : "border-border bg-canvas text-ink-secondary hover:border-primary/40 hover:text-ink",
+                        )}
+                      >
+                        <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{vi ? "Nghiên cứu sâu" : "Research"}</span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {/* Clearly labeled dropdown selectors */}
+                  {knowledgeScopeEnabled ? (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="chat-compact-knowledge-scope"
+                        className="block text-[11px] font-medium text-ink-secondary"
+                      >
+                        {vi ? "Phạm vi kiến thức" : "Knowledge scope"}
+                      </label>
+                      <select
+                        id="chat-compact-knowledge-scope"
+                        aria-label={
+                          vi
+                            ? "Phạm vi kiến thức: Tự động hoặc chỉ Tài liệu đã chọn"
+                            : "Knowledge scope: Auto or selected Documents"
+                        }
+                        title={
+                          !hasSelectedPdfScope
+                            ? vi
+                              ? "Chọn một PDF trước để dùng chế độ Tài liệu"
+                              : "Select a PDF first to use Documents mode"
+                            : vi
+                              ? "Chọn Tự động hoặc chỉ dùng Tài liệu đã chọn"
+                              : "Choose Auto or selected Documents only"
+                        }
+                        data-testid="chat-knowledge-scope-select"
+                        value={isDocumentsKnowledgeScope ? "documents" : "auto"}
+                        disabled={
+                          submitting ||
+                          isRunInFlight ||
+                          isAnalysisMode ||
+                          isMultiAgentMode
+                        }
+                        onChange={(e) =>
+                          onKnowledgeScopeChange(
+                            e.target.value === "documents" ? "documents" : "auto",
+                          )
+                        }
+                        className={cn(
+                          "h-8 w-full rounded-xl border px-2.5 text-xs font-medium focus:border-primary focus:outline-none disabled:opacity-45",
+                          isDocumentsKnowledgeScope
+                            ? "border-primary/40 bg-primary-soft text-primary"
+                            : "border-border bg-canvas text-ink-secondary",
+                        )}
+                      >
+                        <option value="auto">{vi ? "Tự động" : "Auto"}</option>
+                        <option value="documents" disabled={!hasSelectedPdfScope}>
+                          {vi ? "Tài liệu" : "Documents"}
+                        </option>
+                      </select>
+                    </div>
+                  ) : null}
+
+                  {capabilities.features.interactive ? (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="chat-compact-visual-select"
+                        className="block text-[11px] font-medium text-ink-secondary"
+                      >
+                        {vi ? "Định dạng trả lời" : "Response format"}
+                      </label>
+                      <select
+                        id="chat-compact-visual-select"
+                        aria-label={
+                          vi
+                            ? "Định dạng trả lời: tự động chọn văn bản hoặc khối trực quan"
+                            : "Response format: automatically choose text or visuals"
+                        }
+                        title={
+                          vi
+                            ? "Tự động chọn văn bản hoặc khối trực quan phù hợp, hoặc chọn một dạng cụ thể"
+                            : "Automatically choose text or visuals, or pick a specific visual"
+                        }
+                        data-testid="chat-visual-select"
+                        value={requestedVisual ?? ""}
+                        disabled={
+                          submitting ||
+                          isRunInFlight ||
+                          isAnalysisMode ||
+                          isMultiAgentMode
+                        }
+                        onChange={(e) =>
+                          onRequestedVisualChange(
+                            (e.target.value || null) as ChatVisualRequest | null,
+                          )
+                        }
+                        className="h-8 w-full rounded-xl border border-border bg-canvas px-2.5 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none disabled:opacity-45"
+                      >
+                        <option value="">{vi ? "Tự động" : "Auto"}</option>
+                        <option value="parameter_chart">
+                          {vi ? "Biểu đồ tham số" : "Parameter chart"}
+                        </option>
+                        <option value="process">
+                          {vi ? "Sơ đồ quy trình" : "Process flow"}
+                        </option>
+                        <option value="pyramid">
+                          {vi ? "Tháp phân tầng" : "Pyramid"}
+                        </option>
+                      </select>
+                    </div>
+                  ) : null}
+
+                  {reasoningLevels.length > 0 ? (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="chat-compact-reasoning-select"
+                        className="block text-[11px] font-medium text-ink-secondary"
+                      >
+                        {vi ? "Mức suy luận" : "Reasoning level"}
+                      </label>
+                      <select
+                        id="chat-compact-reasoning-select"
+                        aria-label={vi ? "Mức suy luận" : "Reasoning level"}
+                        data-testid="chat-reasoning-select"
+                        value={selectedReasoning ?? ""}
+                        disabled={submitting || isRunInFlight}
+                        onChange={(e) =>
+                          onSelectReasoning(
+                            e.target.value ? e.target.value : null,
+                          )
+                        }
+                        className="h-8 w-full rounded-xl border border-border bg-canvas px-2.5 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none"
+                      >
+                        <option value="">
+                          {vi ? "Suy luận: Mặc định" : "Reasoning: Default"}
+                        </option>
+                        {reasoningLevels.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            {lvl}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {!compact ? (
+              <>
+                {capabilities.features.temporary ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={temporaryMode}
+                    data-testid="chat-temporary-toggle"
+                    onClick={() => onTemporaryModeChange(!temporaryMode)}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors",
+                      temporaryMode
+                        ? "border-warning/40 bg-warning-bg text-warning"
+                        : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
+                    )}
+                  >
+                    <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{vi ? "Chat tạm" : "Temporary"}</span>
+                  </button>
+                ) : null}
+
+                {capabilities.features.external_search ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={externalSearch && !isDocumentsKnowledgeScope}
+                    disabled={
+                      isAnalysisMode ||
+                      isMultiAgentMode ||
+                      isDocumentsKnowledgeScope
+                    }
+                    data-testid="chat-external-search-toggle"
+                    onClick={() => onExternalSearchChange(!externalSearch)}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45",
+                      externalSearch &&
+                        !isAnalysisMode &&
+                        !isMultiAgentMode &&
+                        !isDocumentsKnowledgeScope
+                        ? "border-primary/40 bg-primary-soft text-primary"
+                        : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
+                    )}
+                  >
+                    <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{vi ? "Nguồn ngoài" : "Web search"}</span>
+                  </button>
+                ) : null}
+
+                {knowledgeScopeEnabled ? (
+                  <select
+                    aria-label={
+                      vi
+                        ? "Phạm vi kiến thức: Tự động hoặc chỉ Tài liệu đã chọn"
+                        : "Knowledge scope: Auto or selected Documents"
+                    }
+                    title={
+                      !hasSelectedPdfScope
+                        ? vi
+                          ? "Chọn một PDF trước để dùng chế độ Tài liệu"
+                          : "Select a PDF first to use Documents mode"
+                        : vi
+                          ? "Chọn Tự động hoặc chỉ dùng Tài liệu đã chọn"
+                          : "Choose Auto or selected Documents only"
+                    }
+                    data-testid="chat-knowledge-scope-select"
+                    value={isDocumentsKnowledgeScope ? "documents" : "auto"}
+                    disabled={
+                      submitting ||
+                      isRunInFlight ||
+                      isAnalysisMode ||
+                      isMultiAgentMode
+                    }
+                    onChange={(e) =>
+                      onKnowledgeScopeChange(
+                        e.target.value === "documents" ? "documents" : "auto",
+                      )
+                    }
+                    className={cn(
+                      "h-7 rounded-xl border px-2 text-[11px] font-medium focus:border-primary focus:outline-none disabled:opacity-45",
+                      isDocumentsKnowledgeScope
+                        ? "border-primary/40 bg-primary-soft text-primary"
+                        : "border-border bg-canvas text-ink-secondary",
+                    )}
+                  >
+                    <option value="auto">{vi ? "Tự động" : "Auto"}</option>
+                    <option value="documents" disabled={!hasSelectedPdfScope}>
+                      {vi ? "Tài liệu" : "Documents"}
+                    </option>
+                  </select>
+                ) : null}
+
+                {capabilities.features.multi_agent ? (
+                  <button
+                    type="button"
+                    aria-pressed={isMultiAgentMode}
+                    disabled={isAnalysisMode}
+                    data-testid="chat-multi-agent-toggle"
+                    onClick={() =>
+                      onSelectMode(isMultiAgentMode ? "standard" : "multi_agent")
+                    }
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45",
+                      isMultiAgentMode
+                        ? "border-primary/40 bg-primary-soft text-primary"
+                        : "border-transparent bg-canvas text-ink-muted hover:border-border hover:text-ink",
+                    )}
+                  >
+                    <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{vi ? "Nghiên cứu sâu" : "Research"}</span>
+                  </button>
+                ) : null}
+
+                {capabilities.features.interactive ? (
+                  <select
+                    aria-label={
+                      vi
+                        ? "Định dạng trả lời: tự động chọn văn bản hoặc khối trực quan"
+                        : "Response format: automatically choose text or visuals"
+                    }
+                    title={
+                      vi
+                        ? "Tự động chọn văn bản hoặc khối trực quan phù hợp, hoặc chọn một dạng cụ thể"
+                        : "Automatically choose text or visuals, or pick a specific visual"
+                    }
+                    data-testid="chat-visual-select"
+                    value={requestedVisual ?? ""}
+                    disabled={
+                      submitting ||
+                      isRunInFlight ||
+                      isAnalysisMode ||
+                      isMultiAgentMode
+                    }
+                    onChange={(e) =>
+                      onRequestedVisualChange(
+                        (e.target.value || null) as ChatVisualRequest | null,
+                      )
+                    }
+                    className="h-7 rounded-xl border border-border bg-canvas px-2 text-[11px] font-medium text-ink-secondary focus:border-primary focus:outline-none disabled:opacity-45"
+                  >
+                    <option value="">{vi ? "Tự động" : "Auto"}</option>
+                    <option value="parameter_chart">
+                      {vi ? "Biểu đồ tham số" : "Parameter chart"}
+                    </option>
+                    <option value="process">
+                      {vi ? "Sơ đồ quy trình" : "Process flow"}
+                    </option>
+                    <option value="pyramid">
+                      {vi ? "Tháp phân tầng" : "Pyramid"}
+                    </option>
+                  </select>
+                ) : null}
+              </>
             ) : null}
           </div>
 
@@ -763,6 +1206,7 @@ export function ChatComposer({
 
               {/* Separate user-authored keywords required when external_search is enabled */}
               {!isMultiAgentMode &&
+              !isDocumentsKnowledgeScope &&
               capabilities.features.external_search &&
               externalSearch ? (
                 <div className="mb-2 rounded-xl border border-primary/30 bg-primary-soft/30 px-2.5 py-2">
@@ -813,8 +1257,18 @@ export function ChatComposer({
               />
 
               {/* Bottom Controls Row: Attach, Model, Reasoning, Counter, Send/Stop */}
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                className={cn(
+                  "flex items-center justify-between gap-1.5",
+                  compact ? "mt-1.5 flex-nowrap" : "mt-2 flex-wrap gap-2",
+                )}
+              >
+                <div
+                  className={cn(
+                    "flex min-w-0 items-center gap-1.5",
+                    compact ? "flex-1 flex-nowrap" : "flex-wrap",
+                  )}
+                >
                   {canAttachImages ? (
                     <>
                       <input
@@ -840,7 +1294,10 @@ export function ChatComposer({
                             ? `Đính kèm tối đa ${capabilities.limits.images} ảnh (có thể dán Ctrl+V)`
                             : `Attach up to ${capabilities.limits.images} images (paste supported)`
                         }
-                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-border bg-canvas px-2 text-xs font-medium text-ink-secondary transition-colors hover:border-primary/40 hover:text-ink disabled:opacity-50"
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 rounded-xl border border-border bg-canvas text-xs font-medium text-ink-secondary transition-colors hover:border-primary/40 hover:text-ink disabled:opacity-50",
+                          compact ? "h-7 w-7 justify-center px-0" : "h-8 px-2",
+                        )}
                       >
                         {compact ? (
                           <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -862,7 +1319,12 @@ export function ChatComposer({
                       value={selectedModel}
                       disabled={submitting || isRunInFlight}
                       onChange={(e) => onSelectModel(e.target.value)}
-                      className="h-8 max-w-[160px] rounded-xl border border-border bg-canvas px-2 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none"
+                      className={cn(
+                        "rounded-xl border border-border bg-canvas px-2 font-medium text-ink-secondary focus:border-primary focus:outline-none",
+                        compact
+                          ? "h-7 min-w-0 max-w-[155px] truncate text-[11px]"
+                          : "h-8 max-w-[160px] text-xs",
+                      )}
                     >
                       {capabilities.models.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -872,8 +1334,8 @@ export function ChatComposer({
                     </select>
                   ) : null}
 
-                  {/* Reasoning selector ONLY when supported by active model */}
-                  {reasoningLevels.length > 0 ? (
+                  {/* Reasoning selector ONLY when supported by active model (shown in collapsible options when compact) */}
+                  {!compact && reasoningLevels.length > 0 ? (
                     <select
                       aria-label={vi ? "Mức suy luận" : "Reasoning level"}
                       data-testid="chat-reasoning-select"
@@ -895,7 +1357,7 @@ export function ChatComposer({
                     </select>
                   ) : null}
 
-                  {requestedVisual ? (
+                  {!compact && requestedVisual ? (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">
                       <BarChart3 className="h-3 w-3" aria-hidden="true" />
                       <span>{requestedVisual}</span>
@@ -903,7 +1365,7 @@ export function ChatComposer({
                   ) : null}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5">
                   {showCharCounter ? (
                     <span
                       data-testid="chat-char-count"
@@ -925,7 +1387,10 @@ export function ChatComposer({
                       data-testid="chat-stop-btn"
                       aria-label={vi ? "Dừng tạo câu trả lời" : "Stop generating"}
                       onClick={onCancelRun}
-                      className="!min-h-8 !rounded-full !border-danger/40 !px-3 !text-xs !text-danger hover:!bg-danger-bg"
+                      className={cn(
+                        "!rounded-full !border-danger/40 !text-xs !text-danger hover:!bg-danger-bg",
+                        compact ? "!min-h-7 !px-2.5" : "!min-h-8 !px-3",
+                      )}
                     >
                       {cancelling ? (
                         <Loader2
@@ -947,7 +1412,10 @@ export function ChatComposer({
                       data-testid="chat-send-btn"
                       aria-label={vi ? "Gửi tin nhắn" : "Send message"}
                       onClick={requestSend}
-                      className="!min-h-8 !w-8 !rounded-full !p-0"
+                      className={cn(
+                        "!rounded-full !p-0",
+                        compact ? "!min-h-7 !w-7" : "!min-h-8 !w-8",
+                      )}
                     >
                       {submitting ? (
                         <Loader2
