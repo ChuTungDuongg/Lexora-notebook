@@ -135,9 +135,23 @@ for these claims. Use separate claims for an explanation supported by prose, wit
 verbatim quote, cells=[] and calculation=null. Choose the facts and comparisons that serve the
 learner's goal, including relevant unchanged measures. If a calculation cannot be supported,
 keep verified individual facts and state the gap. Do not guess.
-For a comparison, consider showing the original values as well as the absolute and relative changes
-when meaningful and supported. Explain a cause in a separate evidence-linked claim. Use relevant prose
-for context the numeric table does not establish itself.
+Match depth to the question. A single fact can take one sentence. For a multi-part analysis, give
+each requested conclusion room: show the comparison, explain what drives it and what stayed
+constant if the evidence shows that, then explain what is needed to answer any remaining question.
+Track each explicitly requested measure separately so a valid result for one cannot stand in for
+another. Use distinct evidence-linked prose claims for the explanation and evidence limits.
+Prefer comparison_table=true when comparing several measures side by side, or when the user asks
+for the original values plus several changes and an explanation, even if they do not say "table".
+Use comparison_table=false if a short sentence answers the request. With comparison_table=true,
+send a structured difference claim for each comparable table column, including a supported zero
+difference. It provides both original values and the change as a single row. Add a relative change
+claim when useful and supported. Do not send separate direct cell claims for the same operands.
+If a measure is available only in prose, quote that passage in a separate claim. Do not cite numeric
+table rows for a measure they do not contain. If evidence is insufficient, say which measure is
+missing. When a repair is needed, supply the missing measure only and do not restate verified ones.
+Use short Markdown headings to organize a longer explanation when helpful. Explain the comparison
+in the reader's language without repeating the table. Show how a percentage was obtained when it
+helps the reader, within the verified numeric claim contract.
 In documents mode use strict; in
 auto use strict for document-only requests, hybrid for grounded teaching with clearly distinguished background, and
 general for advice. Keep recommendations and examples in supplemental, separate from PDF facts.

@@ -333,6 +333,18 @@ function renderInlineTokens(
   return nodes;
 }
 
+type TableColumnAlign = "left" | "center" | "right";
+
+function parseTableAlignments(line: string): TableColumnAlign[] {
+  return splitTableRow(line).map((cell) => {
+    const startsColon = cell.startsWith(":");
+    const endsColon = cell.endsWith(":");
+    if (startsColon && endsColon) return "center";
+    if (endsColon) return "right";
+    return "left";
+  });
+}
+
 function isTableSeparator(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed.includes("|")) return false;
@@ -500,6 +512,7 @@ export function ChatMarkdown({
       isTableSeparator(lines[i + 1])
     ) {
       const headers = splitTableRow(line);
+      const alignments = parseTableAlignments(lines[i + 1]);
       i += 2;
       const rows: string[][] = [];
       while (
@@ -514,32 +527,54 @@ export function ChatMarkdown({
       blocks.push(
         <div
           key={`tbl-${i}`}
-          className="my-2.5 max-w-full overflow-x-auto rounded-xl border border-border bg-surface"
+          role="region"
+          tabIndex={0}
+          aria-label={
+            vi
+              ? "Bảng dữ liệu có thể cuộn ngang"
+              : "Scrollable data table"
+          }
+          className="my-2.5 w-full min-w-0 max-w-full overflow-x-auto rounded-xl border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
         >
           <table className="w-full min-w-max border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-surface-muted text-ink-secondary">
-                {headers.map((h, idx) => (
-                  <th
-                    key={idx}
-                    className="max-w-[240px] whitespace-normal break-words px-3 py-2 font-semibold"
-                  >
-                    {renderInlineTokens(h, inlineOpts)}
-                  </th>
-                ))}
+                {headers.map((h, idx) => {
+                  const align = alignments[idx] ?? "left";
+                  return (
+                    <th
+                      key={idx}
+                      scope="col"
+                      className={cn(
+                        "max-w-[240px] whitespace-normal break-words px-3 py-2 font-semibold",
+                        align === "right" && "text-right tabular-nums",
+                        align === "center" && "text-center",
+                      )}
+                    >
+                      {renderInlineTokens(h, inlineOpts)}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {rows.map((row, rIdx) => (
                 <tr key={rIdx} className="hover:bg-canvas/40">
-                  {headers.map((_, cIdx) => (
-                    <td
-                      key={cIdx}
-                      className="max-w-[260px] whitespace-normal break-words px-3 py-2 align-top text-ink"
-                    >
-                      {renderInlineTokens(row[cIdx] ?? "", inlineOpts)}
-                    </td>
-                  ))}
+                  {headers.map((_, cIdx) => {
+                    const align = alignments[cIdx] ?? "left";
+                    return (
+                      <td
+                        key={cIdx}
+                        className={cn(
+                          "max-w-[260px] whitespace-normal break-words px-3 py-2 align-top text-ink",
+                          align === "right" && "text-right tabular-nums",
+                          align === "center" && "text-center",
+                        )}
+                      >
+                        {renderInlineTokens(row[cIdx] ?? "", inlineOpts)}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>

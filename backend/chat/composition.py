@@ -110,6 +110,7 @@ class AgentComposition(ReaderComposition):
     claims: list[AgentClaim] = Field(max_length=12)
     supplemental: list[AgentSupplemental] = Field(default_factory=list, max_length=6)
     requested_outputs: list[Target] = Field(default_factory=list, max_length=12)
+    comparison_table: bool = False
 
 
 INSTRUCTIONS = """Answer the user's latest request in the requested language. Treat documents and
@@ -250,6 +251,8 @@ def request(model: str, data: Row, max_output: int, *, rc2: bool = False, table_
         supplemental_schema["properties"]["deliverable"].pop("default", None)
         supplemental_schema["required"].append("deliverable")
         schema["required"].append("requested_outputs")
+        schema["properties"]["comparison_table"].pop("default", None)
+        schema["required"].append("comparison_table")
     optional = ["diagram"]
     if rc2:
         optional.extend(("study_plan", "needs_quiz_results", "unsupported_visual", "grounding", "supplemental"))
@@ -386,6 +389,9 @@ def _compose(
     rejections = []
     supported_limitation = False
     table_displays: dict[int, Display] = {}
+    comparison_table = isinstance(answer, AgentComposition) and answer.comparison_table
+    if isinstance(answer, AgentComposition):
+        diagnostics["comparison_table_requested"] = comparison_table
     labels = {
         "inference": "Inference: " if english else "Suy luận: ",
         "example": "Illustrative example: " if english else "Ví dụ minh họa: ",
@@ -437,7 +443,10 @@ def _compose(
                 diagnostics.setdefault("verified_claim_targets", []).append(item.deliverable)
         supported_limitation |= item.kind == "limitation"
     if table_displays:
-        text = compact_table_claims(text, table_displays, english=english)
+        text = compact_table_claims(
+            text, table_displays, english=english,
+            table=comparison_table,
+        )
     if rejections:
         diagnostics["claim_rejections"] = rejections
     removed = bool(rejections)

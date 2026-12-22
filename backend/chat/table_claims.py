@@ -36,10 +36,11 @@ class Display:
     base: str
     operation: str = ""
     change: str = ""
+    operands: tuple[TableCell, TableCell] | None = None
 
 
 def compact(
-    claims: list[tuple[str, list[str]]], displays: dict[int, Display], *, english: bool,
+    claims: list[tuple[str, list[str]]], displays: dict[int, Display], *, english: bool, table: bool = False,
 ) -> list[tuple[str, list[str]]]:
     comparisons: dict[tuple[tuple[str, int], ...], list[tuple[int, Display]]] = {}
     for index, display in displays.items():
@@ -47,6 +48,7 @@ def compact(
             comparisons.setdefault(display.cells, []).append((index, display))
     drop = set()
     used_facts = set()
+    tables: dict[tuple[str, str], list[tuple[int, str, str, str, str, str, str]]] = {}
     for group in comparisons.values():
         first_index, first = group[0]
         facts = [i for i, fact in displays.items()
@@ -60,6 +62,25 @@ def compact(
         change = ", ".join(changes)
         label = "Change" if english else "Thay đổi"
         claims[anchor] = (f"{first.base}. {label} {change}.", claims[first_index][1])
+        if table and first.operands:
+            before, after = first.operands
+            row = (before.header, before.row, after.row, before.value, after.value, change)
+            # The Markdown table grammar treats pipes and line breaks as structural.
+            # Keep complex source labels in their verified prose form.
+            if all(not set(value).intersection("|\r\n`[]*~<>") for value in row):
+                group_key = (first.cells[0][0], first.cells[1][0])
+                tables.setdefault(group_key, []).append((anchor, *row))
+    for rows in tables.values():
+        anchor = min(row[0] for row in rows)
+        sources = claims[anchor][1]
+        before, after = rows[0][2:4]
+        headers = ("Metric" if english else "Chỉ tiêu", before, after,
+                   "Change" if english else "Mức thay đổi")
+        values = [(metric, start, end, change) for _, metric, _, _, start, end, change in rows]
+        claims[anchor] = ("\n".join(
+            "| " + " | ".join(row) + " |" for row in [headers, ("---", "---:", "---:", "---:"), *values]
+        ), sources)
+        drop.update(index for index, *_ in rows if index != anchor)
     return [claim for index, claim in enumerate(claims) if index not in drop]
 
 
@@ -152,5 +173,5 @@ def render(
     base = f"{before.header} · {before.row} ({before.value}) → {after.row} ({after.value})"
     label = "Change" if english else "Thay đổi"
     display = Display(((baseline.source, before.column), (comparison.source, after.column)),
-                      base, calculation.operation, change)
+                      base, calculation.operation, change, (before, after))
     return f"{base}. {label} {change}.", [baseline.source, comparison.source], None, display

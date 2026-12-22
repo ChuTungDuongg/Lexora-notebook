@@ -695,6 +695,39 @@ def test_rc3_repair_preserves_citations_through_reader_block_decoding():
     assert [block["citation_ids"] for block in blocks] == [["old"], ["new"], ["another"]]
 
 
+def test_rc4_comparison_table_groups_verified_metrics_with_citations():
+    rows = {
+        key: dict(excerpt=excerpt, spans=[dict(block_id=key), dict(block_id="columns")])
+        for key, excerpt in [
+            ("a", "North | Site | Input (kg) | Output (kg) | 12 | 8"),
+            ("b", "South | Site | Input (kg) | Output (kg) | 9 | 8"),
+        ]
+    }
+    evidence = [dict(source=key, quote=None) for key in rows]
+    claims = [
+        dict(kind="fact", support="supported", text="", evidence=evidence, calculation=dict(
+            operation=operation, baseline=dict(source="a", column=column),
+            comparison=dict(source="b", column=column),
+        ))
+        for column, operation in [(1, "difference"), (1, "percent_change"), (2, "difference")]
+    ]
+    answer = dict(route="answer", language="vi", follow_up="", requested_count=None,
+                  checks=[], claims=claims, comparison_table=True)
+    status, blocks = validate_blocks(json.dumps(answer), rows, rc2=True, table_refs=True)
+    assert status == "completed"
+    assert len(blocks) == 1 and blocks[0]["citation_ids"] == ["a", "b"]
+    assert blocks[0]["text"].splitlines() == [
+        "| Chỉ tiêu | North | South | Mức thay đổi |",
+        "| --- | ---: | ---: | ---: |",
+        "| Input (kg) | 12 | 9 | −3 kg, −25 % |",
+        "| Output (kg) | 8 | 8 | 0 kg |",
+    ]
+    answer["comparison_table"] = False
+    status, blocks = validate_blocks(json.dumps(answer), rows, rc2=True, table_refs=True)
+    assert status == "completed"
+    assert len(blocks) == 2 and all("| ---" not in block["text"] for block in blocks)
+
+
 def test_rc3_legacy_quiz_gate_cannot_discard_a_verified_study_plan():
     answer = dict(
         route="answer", language="en", claims=[], follow_up="", grounding="general",

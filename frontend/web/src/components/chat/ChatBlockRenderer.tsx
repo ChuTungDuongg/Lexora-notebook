@@ -2142,7 +2142,7 @@ export function ChatBlockRenderer({
         data-block-id={block.block_id}
         data-message-id={messageId}
         data-message-revision={messageRevision}
-        className="space-y-1"
+        className="min-w-0 space-y-1"
       >
         <ChatMarkdown
           content={renderedBody}
@@ -2167,7 +2167,7 @@ export function ChatBlockRenderer({
       <div
         data-block-id={block.block_id}
         data-message-id={messageId}
-        className="space-y-1"
+        className="min-w-0 space-y-1"
       >
         <ChatMarkdown
           content={block.text || block.fallback || ""}
