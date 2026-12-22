@@ -1,8 +1,10 @@
 """Bounded Reader decisions. The model can request reads, never grant access."""
 
 import json
+import time
 from typing import Any, Literal, TypedDict
 
+from fastapi import HTTPException
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -10,6 +12,7 @@ from langsmith import tracing_context
 from psycopg.types.json import Jsonb
 from pydantic import Field
 
+from backend.ai.repository import LedgerError
 from backend.qa.evidence import authorize, digest, load, location, scope
 from backend.qa.schemas import Selection
 from backend.retrieval.schemas import Search, Strict
@@ -53,7 +56,7 @@ class State(TypedDict, total=False):
 
 def allowed_actions(scope_type: str, phase: Row, step: int = 1) -> list[str]:
     actions = ["answer"]
-    if step < MAX_CALLS and not phase.get("force_answer"):
+    if step < MAX_CALLS and not (phase.get("force_answer") or phase.get("repair")):
         if scope_type != "selection" and phase["catalog"]:
             actions.extend(("search", "page"))
         if "clarification_answer" not in phase:
@@ -67,9 +70,12 @@ def request(model: str, data: Row, output: int, scope_type: str, phase: Row) -> 
     actions = body["allowed_actions"] = allowed_actions(scope_type, phase)
     body["scope_catalog"] = phase["catalog"]
     body["table_source_ids"] = data.get("table_source_ids", [])
+    body["table_columns"] = data.get("table_columns", {})
     for key in ("tool_result", "clarification_answer"):
         if key in phase:
             body[key] = phase[key]
+    if phase.get("repair"):
+        body["repair_targets"] = phase["repair"]["targets"]
     payload["input"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     schema = payload["text"]["format"]["schema"]
     schema["properties"].update(
@@ -92,25 +98,48 @@ not ask for details the learner already gave. Provide concise options, at most o
 options if free text works best. The learner can skip; proceed with a safe assumption if possible.
 Clarification never authorizes external research, actions with side effects, or broader document access.
 For a non-answer action leave claims/checks/supplemental empty, diagram and study_plan null, and fill
-only the action's read or clarification field. For answer set both fields to null.
+only the action's read or clarification field. Leave requested_outputs empty for non-answer actions.
+For answer set read and clarification to null. List the meaningful, explicitly requested parts in
+requested_outputs, even if you did not produce one. Assign short stable integer IDs. Use one target
+per distinct factual comparison or explanation when the learner asks for several, and one target for
+each requested format such as a quiz, a diagram, or a self-check question. Tag a claim or supplemental
+paragraph with its target ID, or null for optional context. Use claim for a fact, comparison,
+calculation, explanation of why something happened, or a source limitation. The format follow_up
+is only for a question you ask the learner, never for explaining a part of their request.
+Before answering, check that each target
+has a corresponding output. Mark unavailable only when evidence or capabilities prevent delivery.
+Explain an important unavailable result in natural language. A request may have an empty target list
+when it needs no distinct components. If repair_targets is present, provide only those missing
+parts using the same IDs and existing evidence. Treat target descriptions as reminders of the
+learner's original request. Leave requested_outputs empty on repair.
 
 Answer in the learner's language, honoring their goal, level, current question and scope. Ground PDF
 facts, exact quotes and inferences in complete verbatim evidence with issued IDs. Preserve negations,
 direction, quantities and units. Distinguish a supported limitation from a missing result. Never
 guess missing source facts or claim to have seen an image from text.
-Table sources are identified in table_source_ids. For claims using a table, cite its row source ID with
-quote=null instead of transcribing a row. Read the header and cells together. Cite both rows for a
-comparison. For direct quotations and non-table claims provide complete verbatim evidence.
-Keep directly reported numbers separate from computed results. Preserve the units on table columns
-and each number you restate. If explaining a mechanism, cite the relevant evidence and separate its
-qualitative explanation from arithmetic. For an arithmetic difference or percentage change that is not explicitly
-stated in the evidence, supply a calculation with operation, baseline and comparison. Each operand
-names one of the claim's cited sources and the number with its unit there. Use one calculation per
-claim; give the signed result in the claim's text, explicitly negative for a decrease. Use null
-calculation for directly reported numbers, equivalent unit conversions and non-numerical claims.
-If a calculation cannot be supported, retain the individual facts and state the gap. Do not guess.
+Write for the learner in natural prose without classification prefixes. In the sentence itself,
+make clear when you are drawing an inference, assuming something, using an invented example, or
+adding information beyond the selected documents. Keep any limitation that affects the conclusion.
+For a teaching reply with an example or study plan, use one fitting emoji as a signpost at the start
+of one visible paragraph or step activity, such as 💡 for an example or 🎯 for practice.
+Choose the icon and placement to fit the topic. A second icon is optional for a longer reply.
+Keep emoji out of quotations, formulas, numeric fields and citation references.
+Table sources use row label | column headings | values. table_columns lists the selectable numeric
+column positions for each row source. Position 1 refers to the first value after the headings.
+Cite each referenced row with quote=null. For direct table facts set cells to the relevant
+{source, column} references and calculation=null. For a difference or percentage change set
+cells=[] and choose calculation.operation, baseline and comparison. Both operands must be
+{source, column} references to the same column in distinct rows, ordered from baseline to comparison.
+The server renders the selected facts or computes and renders the signed change. Leave text empty
+for these claims. Use separate claims for an explanation supported by prose, with a complete
+verbatim quote, cells=[] and calculation=null. Choose the facts and comparisons that serve the
+learner's goal, including relevant unchanged measures. If a calculation cannot be supported,
+keep verified individual facts and state the gap. Do not guess.
+For a comparison, consider showing the original values as well as the absolute and relative changes
+when meaningful and supported. Explain a cause in a separate evidence-linked claim. Use relevant prose
+for context the numeric table does not establish itself.
 In documents mode use strict; in
-auto use strict for document-only requests, hybrid for grounded teaching with labeled background, and
+auto use strict for document-only requests, hybrid for grounded teaching with clearly distinguished background, and
 general for advice. Keep recommendations and examples in supplemental, separate from PDF facts.
 Use study_plan for actionable time-bounded study advice. For a document-only plan, cite each activity
 with the relevant authorized passage and keep its unit of time in the minutes field. Use quiz_results and previous_turn as the
@@ -118,6 +147,8 @@ record of submitted answers and task status. Empty quiz_results only matters if 
 to review actual submissions. In that case explain what is missing and ask for their answers while
 still carrying out any other feasible request. Creating practice, teaching or planning does not
 require submitted answers. Do not guess learner errors or reveal unsubmitted solutions.
+If the learner asks you to ask one open-ended self-check question, put that single question in
+follow_up without revealing its answer. Use an interactive check when the learner asks for a quiz.
 When asked for practice, set requested_count and use complete choice_text, grounded explanations and
 distinct concepts. Use supported diagrams only when appropriate and keep every independent output.
 For unsupported visual formats use unsupported_visual and give a useful cited alternative if possible.
@@ -175,7 +206,7 @@ def describe(search: Any, ctx: Any, selected: Scope, versions: list[str]) -> lis
         ]
 
 
-def read_source(chat: Any, ctx: Any, rid: str) -> None:
+def read_source(chat: Any, ctx: Any, rid: str, step: int) -> None:
     with chat.db.transaction() as c:
         run = chat.validate(c, ctx, rid)
         phase = run["coverage"]["agent"]
@@ -190,7 +221,12 @@ def read_source(chat: Any, ctx: Any, rid: str) -> None:
         raise fail("INVALID_DOCUMENT_SCOPE", 422)
     refs = []
     repeated = read_key in phase.get("reads", [])
+    started = time.monotonic()
     if not repeated:
+        with chat.db.transaction() as c:
+            chat.validate(c, ctx, rid)
+            event(c, rid, "document.reading" if action == "page" else "retrieval.started",
+                  step_id=step, page_number=page)
         with chat.db.connect() as c:
             authorize(chat.search, c, ctx, version, page)
             if action == "page":
@@ -217,6 +253,10 @@ def read_source(chat: Any, ctx: Any, rid: str) -> None:
                 units.append(dict(version=version, revision=revision, hit=hit, ref=location(hit).model_dump()))
                 existing.add(digest(hit))
         remember_units(c, chat.search, ctx, run, units)
+        if not repeated:
+            event(c, rid, "document.read.completed" if action == "page" else "retrieval.completed",
+                  step_id=step, sources_count=len(units), page_number=page,
+                  duration_ms=int((time.monotonic() - started) * 1000))
         if units:
             event(c, rid, "sources.ready")
         phase.pop("read")
@@ -241,19 +281,42 @@ def execute(chat: Any, ctx: Any, rid: str, first_body: bytes, thread: str, resum
                 data, _ = build(c, chat.search, ctx, run, chat.settings.chat_memory_limit)
                 data.update(scope=run["scope"]["type"], knowledge_scope=run["options"]["knowledge_scope"])
             body = request(run["model"], data, phase["output"], run["scope"]["type"], phase)
-            if len(body) > 64000:
-                raise fail("CONTEXT_LIMIT", 422)
-            reserve_step(chat, ctx, rid, step, body, agentic=True)
+            try:
+                if len(body) > 64000:
+                    raise fail("CONTEXT_LIMIT", 422)
+                reserve_step(chat, ctx, rid, step, body, agentic=True)
+            except (LedgerError, HTTPException):
+                if not phase.get("repair"):
+                    raise
+                with chat.db.transaction() as c:
+                    current = chat.validate(c, ctx, rid)
+                    chat.preserve_verified(c, current, "RESERVATION_UNAVAILABLE")
+                return dict(phase="done", step=step)
         sources = set(json.loads(json.loads(body)["input"])["sources"])
-        chat.dispatch(ctx, rid, body, allowed=sources)
+        chat.dispatch(ctx, rid, body, allowed=sources, agent_step=step)
         with chat.db.connect() as c:
             row = one(c, "SELECT state,coverage FROM chat_runs WHERE id=%s", (rid,))
         action = row["coverage"]["agent"].get("action") if row["state"] == "running" else None
-        phase = "tool" if action in ("search", "page") else "clarify" if action == "ask_user" else "done"
+        phase = {"search": "tool", "page": "tool", "ask_user": "clarify", "repair": "choose"}.get(action, "done")
         return dict(phase=phase, step=step)
 
-    def tool(_: State) -> State:
-        read_source(chat, ctx, rid)
+    def tool(state: State) -> State:
+        step = state["step"]
+        try:
+            read_source(chat, ctx, rid, step)
+        except Exception:
+            with chat.db.transaction() as c:
+                active = c.execute(
+                    "SELECT 1 FROM chat_runs WHERE id=%s AND state='running' FOR UPDATE", (rid,),
+                ).fetchone()
+                started = c.execute(
+                    """SELECT 1 FROM chat_events WHERE run_id=%s AND step_id=%s
+                       AND kind IN ('retrieval.started','document.reading') LIMIT 1""",
+                    (rid, step),
+                ).fetchone()
+                if active and started:
+                    event(c, rid, "tool.failed", step_id=step)
+            raise
         return {}
 
     def clarify(_: State) -> State:
@@ -265,7 +328,9 @@ def execute(chat: Any, ctx: Any, rid: str, first_body: bytes, thread: str, resum
     graph.add_node("tool", tool)
     graph.add_node("clarify", clarify)
     graph.add_edge(START, "choose")
-    graph.add_conditional_edges("choose", lambda s: s["phase"], {"tool": "tool", "clarify": "clarify", "done": END})
+    graph.add_conditional_edges(
+        "choose", lambda s: s["phase"], {"tool": "tool", "clarify": "clarify", "choose": "choose", "done": END},
+    )
     graph.add_edge("tool", "choose")
     graph.add_edge("clarify", "choose")
     with PostgresSaver.from_conn_string(chat.db.database_url) as saver, tracing_context(enabled=False):

@@ -101,3 +101,113 @@ body {
 }
 @media(prefers-reduced-motion:no-preference){.lx-product-preview .source-sentence{animation:reading-reveal 900ms ease-out both}}
 @keyframes reading-reveal{from{opacity:.3;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* Shared ChatComposer native select picker (progressive enhancement via base-select) */
+.lx-composer-select:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--color-ring) 75%, transparent);
+  outline-offset: 0;
+  border-radius: 0.625rem;
+}
+
+@supports (appearance: base-select) {
+  .lx-composer-select,
+  .lx-composer-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .lx-composer-select {
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+  }
+
+  .lx-composer-select:disabled {
+    cursor: not-allowed;
+  }
+
+  .lx-composer-select::picker-icon {
+    color: var(--color-ink-muted);
+    font-size: 0.7em;
+    margin-inline-start: auto;
+    transition: transform var(--duration-fast) ease;
+  }
+
+  .lx-composer-select:open::picker-icon {
+    transform: rotate(180deg);
+  }
+
+  .lx-composer-select--custom-chevron::picker-icon {
+    display: none;
+  }
+
+  .lx-composer-select::picker(select) {
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    box-shadow: 0 10px 26px -8px rgba(16, 24, 40, 0.14), 0 2px 6px -1px rgba(16, 24, 40, 0.06);
+    padding: 4px;
+    margin-block: 4px;
+    min-width: min(anchor-size(width), calc(100vw - 1.5rem));
+    max-width: min(260px, calc(100vw - 1.5rem));
+    max-height: min(240px, 42vh);
+    overflow-y: auto;
+  }
+
+  @supports (anchor-name: --lx-composer-pill) and (position-anchor: --lx-composer-pill) {
+    .lx-composer-select-pill {
+      anchor-scope: --lx-composer-pill;
+      anchor-name: --lx-composer-pill;
+    }
+
+    .lx-composer-select-pill > .lx-composer-select::picker(select) {
+      position-anchor: --lx-composer-pill;
+      inset: auto;
+      position-area: block-end span-inline-end;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      min-width: min(anchor-size(width), calc(100vw - 1.5rem));
+    }
+  }
+
+  [data-theme="dark"] .lx-composer-select::picker(select) {
+    box-shadow: 0 14px 30px -8px rgba(0, 0, 0, 0.48), 0 2px 8px -1px rgba(0, 0, 0, 0.3);
+  }
+
+  .lx-composer-select option {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    border-radius: 10px;
+    padding: 0.375rem 0.625rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--color-ink);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  }
+
+  .lx-composer-select option:hover,
+  .lx-composer-select option:focus-visible {
+    background-color: var(--color-surface-muted);
+    color: var(--color-ink);
+    outline: none;
+  }
+
+  .lx-composer-select option:checked {
+    background-color: var(--color-primary-soft);
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+
+  .lx-composer-select option:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .lx-composer-select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    font-size: 0.75em;
+    color: var(--color-primary);
+  }
+}

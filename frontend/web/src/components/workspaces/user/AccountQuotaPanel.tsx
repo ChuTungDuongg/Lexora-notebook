@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Calendar,
@@ -20,20 +20,18 @@ import {
 } from "lucide-react";
 import { Badge, Button, Select } from "@/components/ui";
 import {
+  fetchUserDailyUsage,
   type AiOperationItem,
   type AuthMeResponse,
+  type UserDailyUsagePoint,
   type UserQuotaResponse,
   type UserQuotaServiceRow,
   type UserWorkspaceResponse,
 } from "@/lib/api";
-import { LanguageToggle, useLocale } from "@/lib/i18n";
+import { LanguageToggle, type Locale, useLocale } from "@/lib/i18n";
 import { ThemeToggle } from "@/lib/theme";
 import { cn, formatTimestamp } from "@/lib/utils";
-import {
-  VISION_PURPOSES,
-  formatEstimatedCost,
-  visionPurposeLabel,
-} from "@/lib/vision";
+import { VISION_PURPOSES, visionPurposeLabel } from "@/lib/vision";
 import { workspaceText } from "@/lib/workspace-copy";
 
 export type SettingsSubTab =
@@ -60,6 +58,450 @@ const DEFAULT_PREFS: AiPrefs = {
   strictCitations: true,
   customInstruction: "",
 };
+
+function accountServiceLabel(service: string, locale: Locale): string {
+  const vi = locale === "vi";
+  switch (service) {
+    case "qa":
+      return vi ? "Chat AI" : "AI Chat";
+    case "translate":
+      return vi ? "Dịch PDF song ngữ" : "PDF Translation";
+    case "vision_ocr":
+      return vi ? "OCR ảnh" : "Image OCR";
+    case "table_extraction":
+      return vi ? "Đọc bảng" : "Table extraction";
+    case "figure_understanding":
+      return vi ? "Phân tích hình" : "Figure understanding";
+    default:
+      return visionPurposeLabel(service, locale);
+  }
+}
+
+function parseUtcDate(dateStr: string): Date | null {
+  const parts = dateStr.split("-");
+  if (parts.length !== 3) return null;
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
+    return null;
+  }
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function formatShortDate(dateStr: string, locale: Locale): string {
+  const d = parseUtcDate(dateStr);
+  if (!d) return dateStr;
+  return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+function formatFullDate(dateStr: string, locale: Locale): string {
+  const d = parseUtcDate(dateStr);
+  if (!d) return dateStr;
+  return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+function formatMonthLabel(dateStr: string, locale: Locale): string {
+  const d = parseUtcDate(dateStr);
+  if (!d) return "";
+  return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
+    month: "short",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+function heatmapLevel(tokens: number, maxTokens: number): 0 | 1 | 2 | 3 | 4 {
+  if (tokens <= 0 || maxTokens <= 0) return 0;
+  const ratio = tokens / maxTokens;
+  if (ratio <= 0.25) return 1;
+  if (ratio <= 0.5) return 2;
+  if (ratio <= 0.75) return 3;
+  return 4;
+}
+
+const HEATMAP_LEVEL_CLASS: Record<0 | 1 | 2 | 3 | 4, string> = {
+  0: "bg-slate-200/80 dark:bg-slate-800/90",
+  1: "bg-primary/25 dark:bg-primary/30",
+  2: "bg-primary/45 dark:bg-primary/50",
+  3: "bg-primary/70 dark:bg-primary/75",
+  4: "bg-primary dark:bg-primary",
+};
+
+function DailyTokenUsageSection({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [days, setDays] = useState<UserDailyUsagePoint[]>([]);
+  const [timezone, setTimezone] = useState<string>("UTC");
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
+  const [activeBarDay, setActiveBarDay] = useState<UserDailyUsagePoint | null>(
+    null,
+  );
+  const [activeHeatDay, setActiveHeatDay] =
+    useState<UserDailyUsagePoint | null>(null);
+
+  const retry = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setReloadNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetchUserDailyUsage(84, controller.signal)
+      .then((res) => {
+        if (!active) return;
+        const normalized = Array.isArray(res.days)
+          ? res.days.map((item) => ({
+              date: String(item.date),
+              tokens: Math.max(0, Number(item.tokens ?? 0)),
+            }))
+          : [];
+        setDays(normalized);
+        setTimezone(res.timezone || "UTC");
+        setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : vi
+              ? "Không thể tải lịch sử token theo ngày."
+              : "Failed to load daily token history.";
+        setError(msg);
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [reloadNonce, vi]);
+
+  const last30Days = useMemo(() => days.slice(-30), [days]);
+  const max30Tokens = useMemo(
+    () => last30Days.reduce((m, d) => Math.max(m, d.tokens), 0),
+    [last30Days],
+  );
+  const total30Tokens = useMemo(
+    () => last30Days.reduce((sum, d) => sum + d.tokens, 0),
+    [last30Days],
+  );
+
+  const max84Tokens = useMemo(
+    () => days.reduce((m, d) => Math.max(m, d.tokens), 0),
+    [days],
+  );
+  const total84Tokens = useMemo(
+    () => days.reduce((sum, d) => sum + d.tokens, 0),
+    [days],
+  );
+
+  // Build Monday-first 12-week calendar columns (each column has 7 weekday slots: 0=Mon .. 6=Sun)
+  const heatmapWeeks = useMemo(() => {
+    if (!days.length) return [] as Array<{ label: string; cells: Array<UserDailyUsagePoint | null> }>;
+    const firstDate = parseUtcDate(days[0].date);
+    const leadingBlanks = firstDate ? (firstDate.getUTCDay() + 6) % 7 : 0;
+    const padded: Array<UserDailyUsagePoint | null> = [
+      ...Array.from({ length: leadingBlanks }, () => null),
+      ...days,
+    ];
+    while (padded.length % 7 !== 0) {
+      padded.push(null);
+    }
+
+    const weeks: Array<{ label: string; cells: Array<UserDailyUsagePoint | null> }> = [];
+    let prevMonth = "";
+    for (let i = 0; i < padded.length; i += 7) {
+      const cells = padded.slice(i, i + 7);
+      const firstReal = cells.find((c): c is UserDailyUsagePoint => c !== null);
+      let label = "";
+      if (firstReal) {
+        const monthKey = firstReal.date.slice(0, 7);
+        if (monthKey !== prevMonth) {
+          label = formatMonthLabel(firstReal.date, locale);
+          prevMonth = monthKey;
+        }
+      }
+      weeks.push({ label, cells });
+    }
+    return weeks;
+  }, [days, locale]);
+
+  const formatTokenCount = (n: number) =>
+    `${n.toLocaleString(vi ? "vi-VN" : "en-US")} ${vi ? "token" : n === 1 ? "token" : "tokens"}`;
+
+  const selectedBar = activeBarDay ?? last30Days[last30Days.length - 1] ?? null;
+  const selectedHeat = activeHeatDay ?? days[days.length - 1] ?? null;
+
+  if (loading) {
+    return (
+      <div
+        data-testid="daily-usage-loading"
+        className="space-y-4 rounded-2xl border border-border bg-surface p-5"
+      >
+        <div className="h-4 w-48 animate-pulse rounded bg-surface-muted" />
+        <div className="h-32 w-full animate-pulse rounded-xl bg-surface-muted" />
+        <div className="h-24 w-full animate-pulse rounded-xl bg-surface-muted" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div
+        data-testid="daily-usage-error"
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger-bg/60 px-5 py-4 text-xs text-danger"
+      >
+        <span>{error}</span>
+        <Button variant="secondary" onClick={retry}>
+          {vi ? "Thử lại" : "Retry"}
+        </Button>
+      </div>
+    );
+  }
+
+  if (days.length === 0) {
+    return (
+      <div
+        data-testid="daily-usage-empty"
+        className="rounded-2xl border border-border bg-surface px-5 py-4 text-xs text-ink-muted"
+      >
+        {vi
+          ? "Chưa có dữ liệu sử dụng token theo ngày."
+          : "No daily token usage data available yet."}
+      </div>
+    );
+  }
+
+  const weekdayLabels = vi
+    ? ["T2", "", "T4", "", "T6", "", "CN"]
+    : ["Mon", "", "Wed", "", "Fri", "", "Sun"];
+
+  const mid30Index = Math.floor((last30Days.length - 1) / 2);
+
+  return (
+    <div className="space-y-6">
+      {/* 30-day Daily Token Bar Chart */}
+      <section
+        data-testid="daily-usage-chart-30d"
+        aria-label={vi ? "Lịch sử token 30 ngày gần nhất" : "30-day daily token usage"}
+        className="min-w-0 overflow-hidden rounded-2xl border border-border bg-surface p-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-ink">
+              {vi ? "Token đã dùng theo ngày (30 ngày gần nhất)" : "Daily tokens used (last 30 days)"}
+            </h3>
+            <p className="mt-0.5 text-[11px] text-ink-muted">
+              {vi ? "Tổng 30 ngày:" : "30-day total:"}{" "}
+              <span className="font-mono font-semibold text-ink">
+                {formatTokenCount(total30Tokens)}
+              </span>
+            </p>
+          </div>
+          {selectedBar ? (
+            <div
+              aria-live="polite"
+              className="rounded-lg border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink-secondary"
+            >
+              <span className="font-medium text-ink">
+                {formatFullDate(selectedBar.date, locale)}
+              </span>
+              {" · "}
+              <span className="font-mono font-semibold text-primary">
+                {formatTokenCount(selectedBar.tokens)}
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="mt-4">
+          <div
+            className="flex h-32 items-end gap-[2px] border-b border-border pb-1 sm:gap-1"
+            role="group"
+            aria-label={vi ? "Biểu đồ cột token 30 ngày" : "30-day token bar chart"}
+          >
+            {last30Days.map((day) => {
+              const pct =
+                max30Tokens > 0 && day.tokens > 0
+                  ? Math.max(6, Math.round((day.tokens / max30Tokens) * 100))
+                  : 0;
+              const isSelected = selectedBar?.date === day.date;
+              const label = `${formatFullDate(day.date, locale)}: ${formatTokenCount(day.tokens)}`;
+              return (
+                <button
+                  key={day.date}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  onMouseEnter={() => setActiveBarDay(day)}
+                  onFocus={() => setActiveBarDay(day)}
+                  onClick={() => setActiveBarDay(day)}
+                  className={cn(
+                    "group flex h-full min-w-0 flex-1 flex-col justify-end rounded-t-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  )}
+                >
+                  <span
+                    style={{ height: pct > 0 ? `${pct}%` : "2px" }}
+                    className={cn(
+                      "block w-full rounded-t-sm transition-colors",
+                      day.tokens === 0
+                        ? "bg-slate-200 dark:bg-slate-800"
+                        : isSelected
+                          ? "bg-primary"
+                          : "bg-primary/65 group-hover:bg-primary",
+                    )}
+                  />
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-ink-muted">
+            <span>{formatShortDate(last30Days[0].date, locale)}</span>
+            {last30Days[mid30Index] ? (
+              <span>{formatShortDate(last30Days[mid30Index].date, locale)}</span>
+            ) : null}
+            <span>
+              {formatShortDate(last30Days[last30Days.length - 1].date, locale)}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* 12-week Activity Calendar Heatmap */}
+      <section
+        data-testid="daily-usage-heatmap-12w"
+        aria-label={vi ? "Lưới nhiệt hoạt động 12 tuần" : "12-week activity heatmap"}
+        className="min-w-0 overflow-hidden rounded-2xl border border-border bg-surface p-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-ink">
+              {vi ? "Hoạt động 12 tuần gần nhất" : "Last 12 weeks activity"}
+            </h3>
+            <p className="mt-0.5 text-[11px] text-ink-muted">
+              {vi ? "Tổng 12 tuần:" : "12-week total:"}{" "}
+              <span className="font-mono font-semibold text-ink">
+                {formatTokenCount(total84Tokens)}
+              </span>
+              {" · "}
+              <span className="font-mono">{timezone}</span>
+            </p>
+          </div>
+          {selectedHeat ? (
+            <div
+              aria-live="polite"
+              className="rounded-lg border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink-secondary"
+            >
+              <span className="font-medium text-ink">
+                {formatFullDate(selectedHeat.date, locale)}
+              </span>
+              {" · "}
+              <span className="font-mono font-semibold text-primary">
+                {formatTokenCount(selectedHeat.tokens)}
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="mt-4 overflow-x-auto pb-1">
+          <div className="inline-flex min-w-fit items-start gap-2">
+            {/* Weekday axis */}
+            <div
+              aria-hidden="true"
+              className="grid grid-rows-7 gap-1 pt-5 text-[10px] leading-none text-ink-muted"
+            >
+              {weekdayLabels.map((lbl, idx) => (
+                <span key={idx} className="flex h-3.5 items-center sm:h-4">
+                  {lbl}
+                </span>
+              ))}
+            </div>
+
+            {/* Week columns */}
+            <div className="flex gap-1">
+              {heatmapWeeks.map((week, wIdx) => (
+                <div key={wIdx} className="flex flex-col gap-1">
+                  <span className="h-4 text-[10px] leading-4 text-ink-muted">
+                    {week.label}
+                  </span>
+                  <div className="grid grid-rows-7 gap-1">
+                    {week.cells.map((cell, dIdx) => {
+                      if (!cell) {
+                        return (
+                          <span
+                            key={`empty-${wIdx}-${dIdx}`}
+                            className="h-3.5 w-3.5 rounded-[3px] sm:h-4 sm:w-4"
+                            aria-hidden="true"
+                          />
+                        );
+                      }
+                      const level = heatmapLevel(cell.tokens, max84Tokens);
+                      const isSelected = selectedHeat?.date === cell.date;
+                      const label = `${formatFullDate(cell.date, locale)}: ${formatTokenCount(cell.tokens)}`;
+                      return (
+                        <button
+                          key={cell.date}
+                          type="button"
+                          title={label}
+                          aria-label={label}
+                          data-date={cell.date}
+                          data-tokens={cell.tokens}
+                          onMouseEnter={() => setActiveHeatDay(cell)}
+                          onFocus={() => setActiveHeatDay(cell)}
+                          onClick={() => setActiveHeatDay(cell)}
+                          className={cn(
+                            "h-3.5 w-3.5 rounded-[3px] transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-4 sm:w-4",
+                            HEATMAP_LEVEL_CLASS[level],
+                            isSelected
+                              ? "ring-1 ring-ink/60 ring-offset-1 ring-offset-surface"
+                              : "",
+                          )}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Legend: Ít / Nhiều */}
+        <div className="mt-3 flex items-center justify-end gap-1.5 text-[11px] text-ink-muted">
+          <span>{vi ? "Ít" : "Less"}</span>
+          {([0, 1, 2, 3, 4] as const).map((lvl) => (
+            <span
+              key={lvl}
+              aria-hidden="true"
+              className={cn(
+                "h-3 w-3 rounded-[3px]",
+                HEATMAP_LEVEL_CLASS[lvl],
+              )}
+            />
+          ))}
+          <span>{vi ? "Nhiều" : "More"}</span>
+        </div>
+      </section>
+    </div>
+  );
+}
 
 function WaveMeshArt() {
   return (
@@ -155,40 +597,23 @@ export function AccountQuotaPanel({
   const settledTokens = quota?.settled_tokens ?? workspaceData.plan.used_tokens;
   const heldTokens = quota?.held_tokens ?? 0;
 
-  // Build service breakdown (including OCR ảnh, Đọc bảng, Phân tích hình) from quota.service_breakdown
-  // or derived from usageHistory, always distinguishing provider_tokens vs plan_charged_tokens and null cost vs 0.
+  // Build service breakdown using only plan-charged tokens (user_charged_tokens / plan_charged_tokens).
   const serviceRows: Array<{
     service: string;
-    calls: number;
-    cacheHits: number;
-    providerTokens: number;
-    planChargedTokens: number;
-    estimatedCost: number | null;
-    pricingStatus: string | null;
+    chargedTokens: number;
   }> = (() => {
     const map = new Map<
       string,
       {
         service: string;
-        calls: number;
-        cacheHits: number;
-        providerTokens: number;
-        planChargedTokens: number;
-        estimatedCost: number | null;
-        pricingStatus: string | null;
+        chargedTokens: number;
       }
     >();
 
-    // Ensure the 3 Vision services always appear in the breakdown for transparency.
     for (const purpose of VISION_PURPOSES) {
       map.set(purpose, {
         service: purpose,
-        calls: 0,
-        cacheHits: 0,
-        providerTokens: 0,
-        planChargedTokens: 0,
-        estimatedCost: null,
-        pricingStatus: "unpriced",
+        chargedTokens: 0,
       });
     }
 
@@ -197,15 +622,9 @@ export function AccountQuotaPanel({
         const key = String(r.service || "other");
         map.set(key, {
           service: key,
-          calls: Number(r.operation_count ?? r.call_count ?? 0),
-          cacheHits: Number(r.cache_hits ?? 0),
-          providerTokens: Number(r.provider_tokens ?? 0),
-          planChargedTokens: Number(
+          chargedTokens: Number(
             r.user_charged_tokens ?? r.plan_charged_tokens ?? 0,
           ),
-          estimatedCost:
-            r.estimated_cost === undefined ? null : r.estimated_cost,
-          pricingStatus: r.pricing_status ?? null,
         });
       }
     } else {
@@ -213,21 +632,9 @@ export function AccountQuotaPanel({
         const key = String(op.operation_type || "other");
         const cur = map.get(key) ?? {
           service: key,
-          calls: 0,
-          cacheHits: 0,
-          providerTokens: 0,
-          planChargedTokens: 0,
-          estimatedCost: null,
-          pricingStatus: "unpriced",
+          chargedTokens: 0,
         };
-        cur.calls += 1;
-        if (op.reused) cur.cacheHits += 1;
-        cur.providerTokens += Number(op.provider_tokens ?? op.actual_tokens ?? 0);
-        cur.planChargedTokens += Number(op.plan_charged_tokens ?? 0);
-        if (typeof op.estimated_cost === "number") {
-          cur.estimatedCost = (cur.estimatedCost ?? 0) + op.estimated_cost;
-          cur.pricingStatus = op.pricing_status ?? "priced";
-        }
+        cur.chargedTokens += Number(op.plan_charged_tokens ?? 0);
         map.set(key, cur);
       }
     }
@@ -245,7 +652,7 @@ export function AccountQuotaPanel({
       if (ia !== -1 || ib !== -1) {
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
       }
-      return b.providerTokens - a.providerTokens;
+      return b.chargedTokens - a.chargedTokens;
     });
   })();
 
@@ -484,73 +891,37 @@ export function AccountQuotaPanel({
                 </div>
               </div>
 
-              {/* Vision & Service Token Breakdown (strictly distinguishes Provider vs Plan tokens & Unpriced vs 0) */}
+              {/* Service Token Breakdown */}
               <div
                 data-testid="quota-vision-breakdown"
                 className="overflow-hidden rounded-2xl border border-border bg-surface"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
-                  <div>
-                    <h3 className="text-sm font-semibold text-ink">
-                      {vi
-                        ? "Chi tiết theo dịch vụ · OCR ảnh, Đọc bảng, Phân tích hình"
-                        : "Usage by service · Image OCR, Table extraction, Figure understanding"}
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-ink-muted">
-                      {vi
-                        ? "Tách bạch token provider, token trừ vào gói và trạng thái đơn giá (không quy đổi tiền khi chưa có giá)."
-                        : "Separates provider tokens, plan-charged tokens, and unpriced status (never converts to currency without pricing)."}
-                    </p>
-                  </div>
+                <div className="border-b border-border px-5 py-3.5">
+                  <h3 className="text-sm font-semibold text-ink">
+                    {vi ? "Chi tiết theo dịch vụ" : "Usage by service"}
+                  </h3>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold text-ink-muted">
-                        <th scope="col" className="px-4 py-2.5">
+                        <th scope="col" className="px-5 py-2.5">
                           {vi ? "Dịch vụ" : "Service"}
                         </th>
-                        <th scope="col" className="px-4 py-2.5 text-right">
-                          {vi ? "Lượt / Cache" : "Ops / Cache"}
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-right">
-                          {vi ? "Token provider" : "Provider tokens"}
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-right">
-                          {vi ? "Token trừ gói" : "Plan charged"}
-                        </th>
-                        <th scope="col" className="px-4 py-2.5 text-right">
-                          {vi ? "Chi phí" : "Cost"}
+                        <th scope="col" className="px-5 py-2.5 text-right">
+                          {vi ? "Token đã dùng" : "Tokens used"}
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {serviceRows.map((row) => (
                         <tr key={row.service} data-service={row.service}>
-                          <td className="px-4 py-2.5 font-medium text-ink">
-                            {visionPurposeLabel(row.service, locale)}
+                          <td className="px-5 py-2.5 font-medium text-ink">
+                            {accountServiceLabel(row.service, locale)}
                           </td>
-                          <td className="px-4 py-2.5 text-right font-mono text-ink-secondary">
-                            {row.calls.toLocaleString(vi ? "vi-VN" : "en-US")}
-                            {row.cacheHits > 0
-                              ? ` · ${row.cacheHits} cache`
-                              : ""}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono text-ink">
-                            {row.providerTokens.toLocaleString(
+                          <td className="px-5 py-2.5 text-right font-mono font-semibold text-ink">
+                            {row.chargedTokens.toLocaleString(
                               vi ? "vi-VN" : "en-US",
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink">
-                            {row.planChargedTokens.toLocaleString(
-                              vi ? "vi-VN" : "en-US",
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono text-ink-muted">
-                            {formatEstimatedCost(
-                              row.estimatedCost,
-                              row.pricingStatus,
-                              locale,
                             )}
                           </td>
                         </tr>
@@ -559,6 +930,9 @@ export function AccountQuotaPanel({
                   </table>
                 </div>
               </div>
+
+              {/* 30-day Daily Token Chart & 12-week Activity Heatmap */}
+              <DailyTokenUsageSection locale={locale} />
 
               {quota && (!quota.can_use_ai || !quota.can_upload_new_pdf) ? (
                 <div

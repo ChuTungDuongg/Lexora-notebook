@@ -2109,6 +2109,34 @@ export function ChatBlockRenderer({
   if (block.kind === "text") {
     const textBody = block.text ?? block.fallback ?? "";
     const hasInlineRefs = /\[\d{1,3}\]/.test(textBody);
+    const trimmedBody = textBody.trimEnd();
+    const lastLine = trimmedBody.split(/\r?\n/).pop()?.trim() ?? "";
+    const canAppendInline =
+      !hasInlineRefs &&
+      blockCitationEntries.length > 0 &&
+      Boolean(onOpenCitation) &&
+      trimmedBody.length > 0 &&
+      !lastLine.startsWith("```") &&
+      !lastLine.endsWith("$$") &&
+      !lastLine.includes("|");
+
+    let renderedBody = textBody;
+    let showFallbackChips = !hasInlineRefs;
+
+    if (canAppendInline) {
+      const inlineMarkers = blockCitationEntries
+        .map(({ citation }) => {
+          const origIdx = citations.findIndex((c) => c.id === citation.id);
+          return origIdx >= 0 ? `[${origIdx + 1}]` : null;
+        })
+        .filter((marker): marker is string => marker !== null);
+
+      if (inlineMarkers.length > 0) {
+        renderedBody = `${trimmedBody} ${inlineMarkers.join(" ")}`;
+        showFallbackChips = false;
+      }
+    }
+
     return (
       <div
         data-block-id={block.block_id}
@@ -2117,14 +2145,14 @@ export function ChatBlockRenderer({
         className="space-y-1"
       >
         <ChatMarkdown
-          content={textBody}
+          content={renderedBody}
           messageId={messageId}
           citations={citations}
           resolvingCitationKey={resolvingCitationKey}
           activeCitationId={activeCitationId}
           onOpenCitation={onOpenCitation}
         />
-        {!hasInlineRefs ? citationChips : null}
+        {showFallbackChips ? citationChips : null}
       </div>
     );
   }

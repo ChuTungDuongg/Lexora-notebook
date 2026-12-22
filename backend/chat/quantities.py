@@ -3,6 +3,7 @@
 import calendar
 import re
 import unicodedata
+from dataclasses import dataclass
 from fractions import Fraction
 
 # Dimensions are explicit so that equal digits with different units cannot match.
@@ -127,20 +128,30 @@ def rc3_quantities(text: str, inherited_unit: str = "") -> list[Quantity]:
     return results
 
 
-def numeric_evidence(text: str, *, table: bool) -> list[tuple[Quantity, str | None]]:
-    """Interpret the current extractor's label | headers | values layout."""
+@dataclass(frozen=True)
+class TableCell:
+    column: int
+    row: str
+    header: str
+    value: str
+    quantity: Quantity
+
+
+def table_cells(text: str) -> dict[int, TableCell]:
+    """Use one-based value-column positions, including gaps for nonnumeric cells."""
     parts = text.split(" | ")
     count = len(parts) // 2
-    if not table or len(parts) % 2 or count < 2:
-        return [(amount, None) for amount in rc3_quantities(text)]
-    result = [(amount, None) for amount in rc3_quantities(parts[0])]
-    for header, cell in zip(parts[2:count + 1], parts[count + 1:], strict=True):
+    if len(parts) % 2 or count < 2:
+        return {}
+    result = {}
+    for column, (header, cell) in enumerate(zip(parts[2:count + 1], parts[count + 1:], strict=True), 1):
         normalized_header = " ".join(header.casefold().split())
         unit = _COLUMN_UNIT.search(normalized_header)
-        if not re.fullmatch(rf"(?:{_CURRENCY}\s*)?{_NUMBER}(?:\s*(?:{_UNIT}|{_CURRENCY}))?", cell.casefold()):
+        if not re.fullmatch(rf"(?:[+-]?{_CURRENCY}\s*)?{_NUMBER}(?:\s*(?:{_UNIT}|{_CURRENCY}))?", cell.casefold()):
             continue
-        result.extend((amount, normalized_header)
-                      for amount in rc3_quantities(cell, unit["unit"] if unit else ""))
+        amounts = rc3_quantities(cell, unit["unit"] if unit else "")
+        if len(amounts) == 1 and amounts[0][0] != "conflicting_units":
+            result[column] = TableCell(column, parts[0], header, cell, amounts[0])
     return result
 
 

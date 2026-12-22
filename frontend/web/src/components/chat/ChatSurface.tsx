@@ -384,22 +384,6 @@ export function ChatSurface({
             </span>
           ) : null}
 
-          {/* Compact Quota Balance Pill (detailed costs stay in Account page) */}
-          {!compact && quota && onOpenAccountQuota ? (
-            <button
-              type="button"
-              onClick={onOpenAccountQuota}
-              title={
-                vi
-                  ? "Xem chi tiết hạn mức & chi phí trong trang Tài khoản"
-                  : "View detailed quota & costs in Account"
-              }
-              className="hidden rounded-lg border border-border bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-secondary transition-colors hover:border-primary/40 hover:text-ink md:inline-flex"
-            >
-              {quota.available_tokens.toLocaleString(vi ? "vi-VN" : "en-US")} tok
-            </button>
-          ) : null}
-
           {compact ? (
             <>
               <button
@@ -609,6 +593,7 @@ export function ChatSurface({
 
       {/* Interactive Clarification Card (paused awaiting_approval with clarification, distinct from consent approval) */}
       {state.activeRun?.status === "awaiting_approval" &&
+      state.activeRun.conversation_id === state.activeConversationId &&
       !state.activeRun.approval &&
       state.activeRun.clarification ? (
         <ChatClarificationCard
@@ -616,12 +601,15 @@ export function ChatSurface({
           clarification={state.activeRun.clarification}
           busy={
             state.submittingClarificationId ===
-            state.activeRun.clarification.id
+              state.activeRun.clarification.id || state.cancelling
           }
           compact={compact}
+          draft={state.clarificationDraft}
+          onDraftChange={(nextDraft) => store.setClarificationDraft(nextDraft)}
+          onCancelRun={() => store.cancelActiveRun()}
           onSubmit={(kind, value) => {
             if (!state.activeRun?.clarification) return;
-            void store.submitClarification(
+            return store.submitClarification(
               state.activeRun.run_id,
               state.activeRun.clarification.id,
               kind,
@@ -672,10 +660,18 @@ export function ChatSurface({
         onSendAnalysis={(analysis, text) => void handleSendAnalysis(analysis, text)}
         onRetry={() => {
           if (state.pendingTurnRetry) {
-            void store.sendTurn({ retryOverride: state.pendingTurnRetry });
+            void store
+              .sendTurn({ retryOverride: state.pendingTurnRetry })
+              .then((conv) => {
+                if (conv && !conv.temporary) {
+                  onConversationCreated?.(conv.id);
+                }
+              });
           }
         }}
         onCancelRun={() => void store.cancelActiveRun()}
+        quota={quota}
+        onOpenAccountQuota={onOpenAccountQuota}
         compact={compact}
       />
 

@@ -7,6 +7,7 @@ import time
 import uuid
 from contextlib import nullcontext
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -883,6 +884,24 @@ class TokenLedgerRepository:
                 ):
                     by_id[row["operation_id"]]["attempts"].append(dict(row))
             return dict(operations=operations, total=count, limit=limit, offset=offset, is_sample_data=False)
+
+    def daily_usage(self, user_id: str, days: int, *, now: int | None = None) -> list[Row]:
+        seconds_per_day = 24 * 60 * 60
+        end = timestamp(now) // seconds_per_day + 1
+        start = end - days
+        with self.db.connect() as conn:
+            usage = dict(conn.execute(
+                """SELECT created_at / %s AS day, SUM(delta_settled)
+                   FROM token_ledger_entries
+                   WHERE user_id=%s AND bucket='total' AND entry_type='settle_plan'
+                     AND created_at >= %s AND created_at < %s
+                   GROUP BY 1""",
+                (seconds_per_day, user_id, start * seconds_per_day, end * seconds_per_day),
+            ).fetchall())
+        return [
+            dict(date=datetime.fromtimestamp(day * seconds_per_day, UTC).date(), tokens=usage.get(day, 0))
+            for day in range(start, end)
+        ]
 
     def verify_ledger_invariants(self, user_id: str, billing_period: str) -> Row:
         with self.db.connect() as conn:

@@ -68,9 +68,16 @@ def claim(
     return resource, False
 
 
-def event(c: Any, rid: str, *types: str) -> None:
+def event(
+    c: Any, rid: str, *types: str, step_id: int | None = None,
+    duration_ms: int | None = None, sources_count: int | None = None, page_number: int | None = None,
+) -> None:
     for name in types:
-        c.execute("INSERT INTO chat_events(run_id,kind) VALUES(%s,%s)", (rid, name))
+        c.execute(
+            """INSERT INTO chat_events(run_id,kind,step_id,duration_ms,sources_count,page_number)
+               VALUES(%s,%s,%s,%s,%s,%s)""",
+            (rid, name, step_id, duration_ms, sources_count, page_number),
+        )
 
 
 def conversation(c: Any, ctx: Any, cid: str, now: int, lock: bool = False) -> Row:

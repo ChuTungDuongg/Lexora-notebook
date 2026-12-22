@@ -399,6 +399,16 @@ export interface UserUsageHistoryResponse {
   offset: number;
 }
 
+export interface UserDailyUsagePoint {
+  date: string;
+  tokens: number;
+}
+
+export interface UserDailyUsageResponse {
+  timezone: string;
+  days: UserDailyUsagePoint[];
+}
+
 export interface CreateAiOperationPayload {
   operation_type: "qa" | "translate";
   model: string;
@@ -1324,6 +1334,17 @@ export async function fetchUserUsageHistory(
   const qs = sp.toString();
   return apiFetch<UserUsageHistoryResponse>(
     `/api/user/usage${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+}
+
+export async function fetchUserDailyUsage(
+  days = 84,
+  signal?: AbortSignal,
+): Promise<UserDailyUsageResponse> {
+  const sp = new URLSearchParams({ days: String(days) });
+  return apiFetch<UserDailyUsageResponse>(
+    `/api/user/usage/daily?${sp.toString()}`,
     { signal },
   );
 }

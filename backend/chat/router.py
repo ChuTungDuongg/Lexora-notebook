@@ -226,6 +226,8 @@ def delete(s: Service, ctx: AuthCtxDep, cid: str, body: Confirm, key: Key) -> Ro
 
 def message(c: Any, s: Chat, ctx: Any, row: Any) -> Row:
     data = dict(row)
+    data.pop("activity_status", None)
+    data.pop("agentic", None)
     if not data.get("proposal") or data["proposal"]["expires_at"] <= s.now():
         data.pop("proposal", None)
     hits = check_sources(c, s.search, ctx, data["run_id"])
@@ -259,13 +261,25 @@ def messages(s: Service, ctx: AuthCtxDep, cid: str, cursor: str | None = None, l
         rows = c.execute(
             """SELECT m.id,m.role,m.parent_message_id,m.run_id,m.revision,m.body AS text,m.blocks,
             CASE WHEN m.role='assistant' THEN r.coverage->'proposal' ELSE NULL END proposal,
-            CASE WHEN m.role='user' THEN r.options->'attachment_ids' ELSE '[]'::jsonb END attachment_ids,r.scope,m.created_at
+            CASE WHEN m.role='user' THEN r.options->'attachment_ids' ELSE '[]'::jsonb END attachment_ids,
+            r.scope,m.created_at,r.state AS activity_status,r.coverage ? 'agent' AS agentic
             FROM chat_messages m JOIN chat_runs r ON m.run_id=r.id WHERE m.conversation_id=%s AND m.position<%s
             ORDER BY position DESC LIMIT %s""",
             (cid, before, limit + 1),
         ).fetchall()
         items = [message(c, s, ctx, r) for r in reversed(rows[:limit])]
-        return dict(conversation=obj, items=items, next_cursor=items[0]["id"] if len(rows) > limit else None)
+        activity = {r["run_id"]: dict(status=r["activity_status"], events=[])
+                    for r in rows[:limit] if r["role"] == "assistant" and r["agentic"]}
+        if activity:
+            events = c.execute(
+                """SELECT run_id,event_id,kind,timestamp_ms,step_id,duration_ms,sources_count,page_number
+                   FROM chat_events WHERE run_id=ANY(%s) AND timestamp_ms IS NOT NULL ORDER BY event_id""",
+                (list(activity),),
+            )
+            for ev in events:
+                activity[ev["run_id"]]["events"].append(public_event(ev))
+        return dict(conversation=obj, items=items, activity=activity,
+                    next_cursor=items[0]["id"] if len(rows) > limit else None)
 
 
 @router.post("/conversations/{cid}/turns")
@@ -289,35 +303,42 @@ def run(s: Service, ctx: AuthCtxDep, rid: str) -> Row:
     return s.read(ctx, rid)
 
 
-def event_batch(s: Chat, ctx: Any, rid: str, cursor: int) -> tuple[list[tuple[int, str]], bool]:
+def event_batch(s: Chat, ctx: Any, rid: str, cursor: int) -> tuple[list[Row], bool]:
     with s.db.connect() as c:
         now = s.now()
         live(c, ctx, now)
         r = run_row(c, ctx, rid, now)
         check_sources(c, s.search, ctx, rid)
         rows = c.execute(
-            "SELECT event_id,kind FROM chat_events WHERE run_id=%s AND event_id>%s ORDER BY event_id LIMIT 200",
+            """SELECT run_id,event_id,kind,timestamp_ms,step_id,duration_ms,sources_count,page_number
+               FROM chat_events WHERE run_id=%s AND event_id>%s ORDER BY event_id LIMIT 200""",
             (rid, cursor),
         ).fetchall()
         return rows, r["state"] not in ("pending", "running")
 
 
-def event_payload(rid: str, rows: list[tuple[int, str]]) -> str:
+def public_event(row: Row) -> Row:
+    fields = ("timestamp_ms", "step_id", "duration_ms", "sources_count", "page_number")
+    return dict(event_id=row["event_id"], run_id=row["run_id"], type=row["kind"],
+                **{key: row[key] for key in fields if row[key] is not None})
+
+
+def event_payload(rows: list[Row]) -> str:
     return "".join(
-        f"id: {i}\nevent: {kind}\ndata: " + json.dumps(dict(event_id=i, run_id=rid, type=kind)) + "\n\n"
-        for i, kind in rows
+        f"id: {row['event_id']}\nevent: {row['kind']}\ndata: " + json.dumps(public_event(row)) + "\n\n"
+        for row in rows
     )
 
 
 async def follow_events(
-    s: Chat, ctx: Any, rid: str, cursor: int, rows: list[tuple[int, str]], paused: bool
+    s: Chat, ctx: Any, rid: str, cursor: int, rows: list[Row], paused: bool
 ) -> AsyncIterator[str]:
     deadline = time.monotonic() + 15
     heartbeat = time.monotonic()
     while True:
         if rows:
-            cursor = rows[-1][0]
-            yield event_payload(rid, rows)
+            cursor = rows[-1]["event_id"]
+            yield event_payload(rows)
         elif time.monotonic() >= heartbeat:
             yield ": keepalive\n\n"
             heartbeat = time.monotonic() + 4
@@ -345,7 +366,7 @@ def events(
     rows, paused = event_batch(s, ctx, rid, cursor)
     headers = {"X-Accel-Buffering": "no", "Cache-Control": "private, no-store, no-transform"}
     if not follow:
-        return Response(event_payload(rid, rows), media_type="text/event-stream", headers=headers)
+        return Response(event_payload(rows), media_type="text/event-stream", headers=headers)
     return StreamingResponse(
         follow_events(s, ctx, rid, cursor, rows, paused),
         media_type="text/event-stream",
@@ -390,7 +411,7 @@ def clarify(
             phase["clarification_answer"] = dict(question=pending["question"], kind=body.kind, value=value)
             set_phase(c, rid, phase)
             c.execute("UPDATE chat_runs SET state='running' WHERE id=%s", (rid,))
-            event(c, rid, "progress")
+            event(c, rid, "clarification.resumed")
     if not old:
         tasks.add_task(s.execute, ctx, rid, b"", "clarification")
         response.status_code = 202

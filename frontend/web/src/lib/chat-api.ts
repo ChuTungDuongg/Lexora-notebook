@@ -219,10 +219,16 @@ export interface ChatMessage {
   proposal?: ChatMessageProposal | null;
 }
 
+export interface ChatMessageActivityRecord {
+  status: ChatRunStatus;
+  events: ChatRunEvent[];
+}
+
 export interface ChatMessagesResponse {
   items: ChatMessage[];
   next_cursor: string | null;
   conversation: ChatConversation;
+  activity?: Record<string, ChatMessageActivityRecord>;
 }
 
 export type ChatRunStatus =
@@ -316,6 +322,11 @@ export interface ChatRunEvent {
   run_id: string;
   conversation_id?: string;
   type: string;
+  timestamp_ms?: number;
+  step_id?: number;
+  duration_ms?: number;
+  sources_count?: number;
+  page_number?: number;
   label?: string;
   text?: string;
   delta?: string;
@@ -1239,6 +1250,37 @@ export async function readChatRunEventBatch(
       if (!rawType) return;
 
       // Never pass unvalidated deltas, model thoughts, raw labels, or private data fields to UI.
+      const timestampMs =
+        typeof parsed.timestamp_ms === "number" &&
+        Number.isFinite(parsed.timestamp_ms) &&
+        parsed.timestamp_ms > 0
+          ? Math.trunc(parsed.timestamp_ms)
+          : undefined;
+      const stepId =
+        typeof parsed.step_id === "number" &&
+        Number.isSafeInteger(parsed.step_id) &&
+        parsed.step_id >= 0
+          ? parsed.step_id
+          : undefined;
+      const durationMs =
+        typeof parsed.duration_ms === "number" &&
+        Number.isFinite(parsed.duration_ms) &&
+        parsed.duration_ms >= 0
+          ? Math.round(parsed.duration_ms)
+          : undefined;
+      const sourcesCount =
+        typeof parsed.sources_count === "number" &&
+        Number.isSafeInteger(parsed.sources_count) &&
+        parsed.sources_count >= 0
+          ? parsed.sources_count
+          : undefined;
+      const pageNumber =
+        typeof parsed.page_number === "number" &&
+        Number.isSafeInteger(parsed.page_number) &&
+        parsed.page_number >= 1
+          ? parsed.page_number
+          : undefined;
+
       const ev: ChatRunEvent = {
         event_id: eventId,
         run_id: parsed.run_id,
@@ -1246,6 +1288,11 @@ export async function readChatRunEventBatch(
           ? { conversation_id: parsed.conversation_id }
           : {}),
         type: rawType,
+        ...(timestampMs !== undefined ? { timestamp_ms: timestampMs } : {}),
+        ...(stepId !== undefined ? { step_id: stepId } : {}),
+        ...(durationMs !== undefined ? { duration_ms: durationMs } : {}),
+        ...(sourcesCount !== undefined ? { sources_count: sourcesCount } : {}),
+        ...(pageNumber !== undefined ? { page_number: pageNumber } : {}),
       };
       lastEventId = eventId;
       if (
@@ -1254,6 +1301,7 @@ export async function readChatRunEventBatch(
         ev.type === "run.cancelled" ||
         ev.type === "run.insufficient_evidence" ||
         ev.type === "approval.required" ||
+        ev.type === "clarification.required" ||
         ev.type === "run.awaiting_approval"
       ) {
         sawTerminalEvent = true;

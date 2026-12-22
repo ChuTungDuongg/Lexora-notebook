@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from pathlib import Path
 from uuid import uuid4
 
 import pymupdf
@@ -664,7 +665,8 @@ def test_rc2_retrieves_with_scoped_parent_goal(client, monkeypatch):
     assert requests == ["Cho tôi ví dụ khác."]
 
 
-def test_rc2_quiz_submission_is_scoped_persistent_and_meter_free(client, monkeypatch):
+@pytest.mark.parametrize("agentic", [False, True], ids=["rc2-rollback", "rc3"])
+def test_quiz_submission_is_scoped_persistent_and_meter_free(client, monkeypatch, agentic):
     chat = client.app.state.chat
     monkeypatch.setenv("LEXORA_SERVER_LUNA_API_KEY", "fixture-only")
     sentence = "The valve closes when the pressure falls."
@@ -672,20 +674,30 @@ def test_rc2_quiz_submission_is_scoped_persistent_and_meter_free(client, monkeyp
     chat.settings = chat.provider.settings = replace(
         chat.settings, ai_provider_mode="luna", ai_luna_model_verified=True, ai_luna_model_id="gpt-6-luna",
         ai_online_budget_tokens=100000, chat_online_budget_tokens=80000, chat_grounded_composition=True,
-        chat_reader_rc2=True,
+        chat_reader_rc2=True, chat_agentic_rag=agentic,
     )
     inputs = []
 
     def answer(body, attempt):
         data = json.loads(json.loads(body)["input"])
+        if agentic and not data["sources"]:
+            reply = rc3_answer(action="search", read=dict(document=1, query="pressure valve", page=None))
+            return Outcome(Usage(100, 50, 0), json.dumps(reply))
         inputs.append(data)
         source = next(key for key, text in data["sources"].items() if sentence in text)
         evidence = [dict(source=source, quote=sentence)]
-        reply = dict(route="answer", language="en", follow_up="", diagram=None, requested_count=1, claims=[],
-                     checks=[dict(concept="closure", priority="core", evidence=evidence, check=dict(
-                         question="What happens when the pressure falls?", hint="Think about the valve.",
-                         answers=[dict(label="It closes", explanation=sentence),
-                                  dict(label="It opens", explanation="That reverses its action.")], correct=0))])
+        checks = [dict(concept="closure", priority="core", evidence=evidence, check=dict(
+            question="What happens when the pressure falls?", hint="Think about the valve.",
+            answers=[dict(label="It closes", explanation=sentence),
+                     dict(label="It opens", explanation="That reverses its action.")], correct=0))]
+        if agentic and len(inputs) == 1:
+            checks.append(dict(concept="trigger", priority="core", evidence=evidence, check=dict(
+                question="Which pressure change triggers the valve?", hint="Consider the direction of change.",
+                answers=[dict(label="A pressure drop", explanation=sentence),
+                         dict(label="A pressure rise", explanation="That reverses the direction.")], correct=0)))
+        fields = dict(route="answer", language="en", follow_up="", diagram=None, requested_count=len(checks),
+                      claims=[], checks=checks)
+        reply = rc3_answer(**fields) if agentic else fields
         return Outcome(Usage(100, 50, 0), json.dumps(reply))
 
     monkeypatch.setattr(chat.provider, "answer", answer)
@@ -693,17 +705,22 @@ def test_rc2_quiz_submission_is_scoped_persistent_and_meter_free(client, monkeyp
     path = start(client)
     first = send(client, path, "Create a pressure valve quiz.", scope=scope)
     assert first["status"] == "completed"
+    assert ("allowed_actions" in inputs[0]) == agentic
     mid = first["message_id"]
     result_path = path + f"/messages/{mid}/quick-check-choices"
+    message = client.get(URL + path + "/messages").json()["items"][-1]
+    check_blocks = [block for block in message["blocks"] if block["kind"] == "quick_check"]
+    assert len(check_blocks) == (2 if agentic else 1)
+    block_id = check_blocks[0]["block_id"]
     assert client.get(URL + result_path).json() == {"choices": {}}
-    assert write(client, result_path + "/check", {"choice": 4}, method="PUT").status_code == 422
-    other_path = start(client) + f"/messages/{mid}/quick-check-choices/check"
+    assert write(client, result_path + f"/{block_id}", {"choice": 4}, method="PUT").status_code == 422
+    other_path = start(client) + f"/messages/{mid}/quick-check-choices/{block_id}"
     assert write(client, other_path, {"choice": 1}, method="PUT").status_code == 404
     for choice in (1, 1, 0):
-        assert write(client, result_path + "/check", {"choice": choice}, method="PUT").json() == {
+        assert write(client, result_path + f"/{block_id}", {"choice": choice}, method="PUT").json() == {
             "choice": 1, "passed": False,
         }
-    assert client.get(URL + result_path).json() == {"choices": {"check": 1}}
+    assert client.get(URL + result_path).json() == {"choices": {block_id: 1}}
     assert len(inputs) == 1
     send(client, path, "Explain my pressure valve mistakes.", scope=scope, parent_message_id=mid)
     assert inputs[0]["quiz_results"] == []
@@ -758,6 +775,22 @@ def test_rc3_changes_search_after_no_evidence(client, monkeypatch, rc3_scope):
     assert inputs[2]["allowed_actions"] == ["answer"] and inputs[2]["tool_result"]["new_sources"] == 2
     assert run["usage"]["provider_tokens"] == 300
     assert sentence in client.get(URL + path + "/messages").json()["items"][-1]["text"]
+    events = client.get(f"{URL}/runs/{run['run_id']}/events").text
+    assert events.count("event: retrieval.started\n") == 2
+    assert events.count("event: retrieval.completed\n") == 2
+    assert events.index("event: retrieval.started\n") < events.index("event: retrieval.completed\n")
+    assert "unfindable cactus flowers" not in events
+    all_events = [json.loads(line[6:]) for line in events.splitlines() if line.startswith("data: ")]
+    search = [event for event in all_events if event["type"] == "retrieval.completed"]
+    assert [(event["step_id"], event["sources_count"]) for event in search] == [(1, 0), (2, 2)]
+    assert all(event["timestamp_ms"] > 0 and event["duration_ms"] >= 0 for event in search)
+    replay = client.get(f"{URL}/runs/{run['run_id']}/events", headers={"Last-Event-ID": str(search[0]["event_id"])})
+    assert [json.loads(line[6:]) for line in replay.text.splitlines() if line.startswith("data: ")] == [
+        event for event in all_events if event["event_id"] > search[0]["event_id"]
+    ]
+    history = client.get(URL + path + "/messages").json()
+    assert history["activity"][run["run_id"]] == dict(status="completed", events=all_events)
+    assert all("activity_status" not in message and "agentic" not in message for message in history["items"])
 
 
 def test_rc3_answers_directly_without_retrieval(client, monkeypatch, rc3_scope):
@@ -779,6 +812,200 @@ def test_rc3_answers_directly_without_retrieval(client, monkeypatch, rc3_scope):
     run = send(client, start(client), "Suggest a way to study.", scope=scope)
     assert run["status"] == "completed" and run["usage"]["provider_tokens"] == 100
     assert len(calls) == 1
+    message = client.get(f"{URL}/conversations/{run['conversation_id']}/messages").json()["items"][-1]
+    assert message["text"] == "Review your notes before rereading."
+    assert "event: retrieval." not in client.get(f"{URL}/runs/{run['run_id']}/events").text
+
+
+@pytest.mark.parametrize("result", ["recovered", "budget", "invalid"])
+def test_rc3_repairs_only_missing_deliverable_and_preserves_output(client, monkeypatch, rc3_scope, result):
+    from backend.chat import agentic
+    from backend.chat.store import fail
+
+    scope, _ = rc3_scope
+    chat = client.app.state.chat
+    calls = []
+    explanation = "Review how the valve behaves when pressure changes."
+    question = "What would you check if the valve stayed open?"
+
+    def answer(body, attempt):
+        data = json.loads(json.loads(body)["input"])
+        calls.append(data)
+        if len(calls) == 1:
+            reply = rc3_answer(
+                requested_outputs=[
+                    dict(id=1, goal="Suggest how to review", format="supplemental", unavailable=False),
+                    dict(id=2, goal="Ask a question", format="follow_up", unavailable=False),
+                ],
+                supplemental=[dict(kind="recommendation", text=explanation, deliverable=1)],
+            )
+        else:
+            assert data["allowed_actions"] == ["answer"]
+            assert [target["id"] for target in data["repair_targets"]] == [2]
+            if result == "invalid":
+                return Outcome(Usage(90, 10, 0), "invalid response")
+            reply = rc3_answer(follow_up=question, supplemental=[
+                dict(kind="recommendation", text="This optional replacement should be ignored.", deliverable=1)
+            ])
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    def budget_unavailable(*args, **kwargs):
+        raise fail("PROVIDER_BUDGET_EXCEEDED", 429)
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    if result == "budget":
+        monkeypatch.setattr(agentic, "reserve_step", budget_unavailable)
+    path = start(client)
+    run = send(client, path, "Suggest a way to review, and ask me one question.", scope=scope)
+    assert run["status"] == "completed", run
+    assert len(calls) == (1 if result == "budget" else 2)
+    assert run["usage"]["provider_tokens"] == len(calls) * 100
+    message = client.get(URL + path + "/messages").json()["items"][-1]
+    assert explanation in message["text"] and "optional replacement" not in message["text"]
+    assert (question in message["text"]) == (result == "recovered")
+    with chat.db.connect() as conn:
+        diagnostics = conn.execute(
+            "SELECT coverage->'response_diagnostics' FROM chat_runs WHERE id=%s", (run["run_id"],),
+        ).fetchone()[0]
+    assert diagnostics["task_outcome"] == ("completed" if result == "recovered" else "partial")
+    assert "repair_targets" not in diagnostics
+
+
+@pytest.mark.parametrize("action", ["page", "search_failure"])
+def test_rc3_activity_follows_page_read_or_tool_failure(client, monkeypatch, rc3_scope, action):
+    scope, sentence = rc3_scope
+    chat = client.app.state.chat
+    calls = []
+
+    def answer(body, attempt):
+        data = json.loads(json.loads(body)["input"])
+        calls.append(data)
+        if len(calls) == 1:
+            read = (dict(document=1, query=None, page=2) if action == "page"
+                    else dict(document=1, query="private fixture argument", page=None))
+            reply = rc3_answer(action="page" if action == "page" else "search", read=read)
+        else:
+            source = next(key for key, excerpt in data["sources"].items() if sentence in excerpt)
+            reply = rc3_answer(grounding="strict", claims=[
+                dict(kind="inference", support="supported", text=sentence,
+                     evidence=[dict(source=source, quote=sentence)])
+            ])
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    def failed_search(*args, **kwargs):
+        raise RuntimeError("private fixture error")
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    if action == "search_failure":
+        monkeypatch.setattr(chat.search, "search", failed_search)
+    path = start(client)
+    run = send(client, path, "Help me understand the valve.", scope=scope, knowledge_scope="documents")
+    events = client.get(f"{URL}/runs/{run['run_id']}/events").text
+    details = {ev["type"]: ev for line in events.splitlines() if line.startswith("data: ")
+               for ev in [json.loads(line[6:])]}
+    if action == "page":
+        assert run["status"] == "completed", run
+        assert details["document.reading"]["page_number"] == details["document.read.completed"]["page_number"] == 2
+        assert details["document.read.completed"]["sources_count"] == 1
+        assert details["verification.completed"]["step_id"] == 2
+        assert "retrieval.started" not in details
+        assert client.get(URL + path + "/messages").json()["items"][-1]["text"] == sentence
+    else:
+        assert run["status"] == "failed" and len(calls) == 1
+        assert details["tool.failed"]["step_id"] == details["retrieval.started"]["step_id"] == 1
+        assert "retrieval.completed" not in details and "private fixture" not in events
+
+
+def test_rc3_can_cancel_after_live_retrieval_starts(client, monkeypatch, rc3_scope):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    scope, _ = rc3_scope
+    chat = client.app.state.chat
+    entered, release = Event(), Event()
+    original_search = chat.search.search
+    calls = []
+
+    def answer(body, attempt):
+        calls.append(attempt)
+        reply = rc3_answer(action="search", read=dict(document=1, query="pressure valve", page=None))
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    def search(*args, **kwargs):
+        entered.set()
+        assert release.wait(12)
+        return original_search(*args, **kwargs)
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    monkeypatch.setattr(chat.search, "search", search)
+    path = start(client)
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(send, client, path, "Search the valve document.", scope=scope)
+        try:
+            assert entered.wait(10)
+            rid = client.get(URL + path).json()["active_run_id"]
+            run_path = f"/runs/{rid}"
+            activity = client.get(URL + run_path + "/events").text
+            assert "event: retrieval.started\n" in activity and "event: retrieval.completed\n" not in activity
+            assert write(client, run_path + "/cancel", {}).json()["status"] == "cancelled"
+        finally:
+            release.set()
+        run = future.result()
+    assert run["status"] == "cancelled" and run["usage"]["provider_tokens"] == 100 and len(calls) == 1
+    activity = client.get(URL + run_path + "/events").text
+    assert "event: run.cancelled\n" in activity
+    assert "event: retrieval.completed\n" not in activity and "event: tool.failed\n" not in activity
+
+
+def test_rc3_publishes_only_verified_table_relationships(client, monkeypatch, rc3_scope):
+    chat = client.app.state.chat
+    market = Path(__file__).resolve().parents[1] / "docs" / "samples" / "market-days.pdf"
+    version = add(client, dict(client.headers), market.read_bytes(), key="market")
+    inputs = []
+
+    def answer(body, attempt):
+        request = json.loads(body)
+        data = json.loads(request["input"])
+        inputs.append(data)
+        if not data["table_source_ids"]:
+            reply = rc3_answer(action="search", read=dict(document=1, query="March April baskets sales dollars costs", page=None))
+        else:
+            rows = {source: data["sources"][source] for source in data["table_source_ids"]}
+            march = next(source for source, row in rows.items() if row.startswith("March |"))
+            april = next(source for source, row in rows.items() if row.startswith("April |"))
+            assert data["table_columns"][march] == data["table_columns"][april] == [1, 2]
+            evidence = [dict(source=source, quote=None) for source in (march, april)]
+            cost = "The vendor did not record any costs."
+            source = next(source for source, text in data["sources"].items() if cost in text)
+            reply = rc3_answer(language="vi", grounding="strict", claims=[
+                dict(kind="fact", support="supported", text="Tháng 3 là $1,500, tháng 4 là $1,200.",
+                     evidence=evidence),
+                dict(kind="fact", support="supported", text="", evidence=evidence,
+                     cells=[dict(source=march, column=2), dict(source=april, column=2)]),
+                *[dict(kind="fact", support="supported", text=text, evidence=evidence,
+                       calculation=dict(operation=operation, baseline=dict(source=march, column=2),
+                                        comparison=dict(source=april, column=2)))
+                  for operation, text in (("difference", "Lợi nhuận tăng $300."),
+                                          ("percent_change", "Doanh thu giảm 25%."))],
+                dict(kind="limitation", support="supported", text="Tài liệu không ghi chi phí.",
+                     evidence=[dict(source=source, quote=cost)]),
+            ])
+        return Outcome(Usage(90, 10, 0), json.dumps(reply))
+
+    monkeypatch.setattr(chat.provider, "answer", answer)
+    path = start(client)
+    run = send(client, path, "So sánh doanh thu tháng 3 và tháng 4.", knowledge_scope="documents",
+               scope=dict(type="document", document_version_id=version))
+    assert run["status"] == "completed", json.dumps((run, [data["sources"] for data in inputs]), indent=2)
+    assert len(inputs) in (1, 2) and run["usage"]["provider_tokens"] == 100 * len(inputs)
+    message = client.get(URL + path + "/messages").json()["items"][-1]
+    assert "Tháng 3 là $1,500" not in message["text"]
+    assert "Lợi nhuận tăng" not in message["text"] and "Doanh thu giảm" not in message["text"]
+    comparison = next(block for block in message["blocks"] if "Sales in dollars" in block["text"])
+    assert comparison["text"] == "Sales in dollars · March (1,200) → April (1,500). Thay đổi +300 $, +25 %."
+    assert len(comparison["citation_ids"]) == 2
+    assert message["text"].count("Sales in dollars") == 1
+    assert all(fragment in message["text"] for fragment in ("+300 $", "+25 %", "Tài liệu không ghi chi phí."))
 
 
 @pytest.mark.parametrize("kind,value,expected", [("choice", "1", "Beginner"), ("text", "I know the basics", "I know the basics"),
@@ -817,6 +1044,9 @@ def test_rc3_clarification_resumes_once(client, monkeypatch, rc3_scope, kind, va
     assert write(client, run_path + "/clarification", choice, "answer-once").status_code == 200
     assert write(client, run_path + "/clarification", choice, "answer-again").status_code == 409
     assert len(inputs) == 2
+    events = client.get(URL + run_path + "/events").text
+    assert events.count("event: clarification.required\n") == 1
+    assert events.count("event: clarification.resumed\n") == 1
 
 
 def test_rc3_cancel_pending_clarification_without_another_charge(client, monkeypatch, rc3_scope):

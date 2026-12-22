@@ -13,12 +13,14 @@ import {
   SkipForward,
   Sparkles,
   X,
+  XCircle,
 } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import type {
   ChatClarificationKind,
   ChatRunClarification,
 } from "@/lib/chat-api";
+import type { ChatClarificationDraft } from "@/lib/chat-store";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -27,41 +29,62 @@ export function ChatClarificationCard({
   clarification,
   busy = false,
   compact = false,
+  draft,
+  onDraftChange,
   onSubmit,
+  onCancelRun,
 }: {
   runId: string;
   clarification: ChatRunClarification;
   busy?: boolean;
   compact?: boolean;
-  onSubmit: (kind: ChatClarificationKind, value: string | null) => void;
+  draft?: ChatClarificationDraft | null;
+  onDraftChange?: (draft: ChatClarificationDraft | null) => void;
+  onSubmit: (
+    kind: ChatClarificationKind,
+    value: string | null,
+  ) => void | Promise<unknown>;
+  onCancelRun?: () => void | Promise<unknown>;
 }) {
   const { locale } = useLocale();
   const vi = locale === "vi";
 
   const clarificationKey = `${runId}:${clarification.id}`;
-  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
-  const [selectionState, setSelectionState] = useState<{
-    key: string;
-    optionId: string | null;
-    customText: string;
-  }>({
+  const [localDraft, setLocalDraft] = useState<ChatClarificationDraft>({
     key: clarificationKey,
     optionId: null,
     customText: "",
+    dismissed: false,
   });
 
   const composingRef = useRef(false);
+  const inFlightKeyRef = useRef<string | null>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const isDismissed = dismissedKey === clarificationKey;
-  const activeSelection =
-    selectionState.key === clarificationKey
-      ? selectionState
-      : { key: clarificationKey, optionId: null, customText: "" };
+  const isControlled = onDraftChange !== undefined;
+  const rawDraft = isControlled ? draft : localDraft;
+  const activeDraft: ChatClarificationDraft =
+    rawDraft && rawDraft.key === clarificationKey
+      ? rawDraft
+      : {
+          key: clarificationKey,
+          optionId: null,
+          customText: "",
+          dismissed: false,
+        };
 
-  const selectedOptionId = activeSelection.optionId;
-  const customText = activeSelection.customText;
+  const commitDraft = (next: ChatClarificationDraft) => {
+    if (isControlled) {
+      onDraftChange(next);
+    } else {
+      setLocalDraft(next);
+    }
+  };
+
+  const isDismissed = activeDraft.dismissed;
+  const selectedOptionId = activeDraft.optionId;
+  const customText = activeDraft.customText;
   const trimmedText = customText.trim();
   const options = Array.isArray(clarification.options)
     ? clarification.options
@@ -70,49 +93,97 @@ export function ChatClarificationCard({
   const canSend =
     !busy && (Boolean(selectedOptionId) || trimmedText.length > 0);
 
+  const triggerSubmit = (
+    kind: ChatClarificationKind,
+    value: string | null,
+  ) => {
+    if (busy || inFlightKeyRef.current === clarificationKey) return;
+    const keyAtSubmit = clarificationKey;
+    inFlightKeyRef.current = keyAtSubmit;
+    void Promise.resolve(onSubmit(kind, value)).finally(() => {
+      if (inFlightKeyRef.current === keyAtSubmit) {
+        inFlightKeyRef.current = null;
+      }
+    });
+  };
+
   const selectOption = (optionId: string) => {
-    setSelectionState({
+    if (busy || inFlightKeyRef.current === clarificationKey) return;
+    commitDraft({
       key: clarificationKey,
       optionId,
       customText: "",
+      dismissed: activeDraft.dismissed,
     });
   };
 
   const updateCustomText = (value: string) => {
-    setSelectionState({
+    if (busy || inFlightKeyRef.current === clarificationKey) return;
+    commitDraft({
       key: clarificationKey,
       optionId: null,
       customText: value,
+      dismissed: activeDraft.dismissed,
     });
   };
 
   const handleSend = () => {
-    if (busy) return;
+    if (busy || inFlightKeyRef.current === clarificationKey) return;
     if (selectedOptionId) {
-      onSubmit("choice", selectedOptionId);
+      triggerSubmit("choice", selectedOptionId);
       return;
     }
     if (trimmedText.length > 0) {
-      onSubmit("text", trimmedText);
+      triggerSubmit("text", trimmedText);
     }
   };
 
   const handleSkip = () => {
-    if (busy) return;
-    onSubmit("skip", null);
+    if (busy || inFlightKeyRef.current === clarificationKey) return;
+    triggerSubmit("skip", null);
+  };
+
+  const handleCancelRun = () => {
+    if (busy || inFlightKeyRef.current === clarificationKey || !onCancelRun) {
+      return;
+    }
+    const keyAtCancel = clarificationKey;
+    inFlightKeyRef.current = keyAtCancel;
+    void Promise.resolve(onCancelRun()).finally(() => {
+      if (inFlightKeyRef.current === keyAtCancel) {
+        inFlightKeyRef.current = null;
+      }
+    });
   };
 
   const handleCloseLocal = () => {
-    setDismissedKey(clarificationKey);
+    if (busy || inFlightKeyRef.current === clarificationKey) return;
+    commitDraft({
+      ...activeDraft,
+      key: clarificationKey,
+      dismissed: true,
+    });
   };
 
   const handleReopenLocal = () => {
-    setDismissedKey(null);
+    commitDraft({
+      ...activeDraft,
+      key: clarificationKey,
+      dismissed: false,
+    });
   };
 
-  const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+  const handleCardKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (
+      composingRef.current ||
+      e.nativeEvent.isComposing ||
+      e.keyCode === 229
+    ) {
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       handleCloseLocal();
     }
   };
@@ -136,7 +207,7 @@ export function ChatClarificationCard({
       e.preventDefault();
       if (e.repeat) return;
       if (selectedOptionId === options[index].id && !busy) {
-        onSubmit("choice", options[index].id);
+        triggerSubmit("choice", options[index].id);
       } else {
         selectOption(options[index].id);
       }
@@ -234,6 +305,7 @@ export function ChatClarificationCard({
           </div>
           <button
             type="button"
+            disabled={busy}
             data-testid="chat-clarification-close-btn"
             onClick={handleCloseLocal}
             title={
@@ -246,7 +318,7 @@ export function ChatClarificationCard({
                 ? "Ẩn tạm câu hỏi làm rõ"
                 : "Hide clarifying question"
             }
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink disabled:opacity-45"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -324,6 +396,7 @@ export function ChatClarificationCard({
           <input
             ref={inputRef}
             type="text"
+            maxLength={1000}
             value={customText}
             disabled={busy}
             data-testid="chat-clarification-text-input"
@@ -348,6 +421,19 @@ export function ChatClarificationCard({
             className="h-9 min-w-0 flex-1 rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-primary disabled:opacity-50"
           />
           <div className="flex shrink-0 items-center justify-end gap-1.5">
+            {onCancelRun ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                data-testid="chat-clarification-cancel-btn"
+                onClick={handleCancelRun}
+                className="!min-h-9 !rounded-xl !px-3 !text-xs"
+              >
+                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{vi ? "Hủy lượt" : "Cancel run"}</span>
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="secondary"
