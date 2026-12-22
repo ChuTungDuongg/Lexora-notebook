@@ -97,7 +97,16 @@ jobs:
           if-no-files-found: ignore
       - name: Dependency advisory scan
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        run: python -m pip_audit --local
+        run: |
+          $pillow = python -c "from importlib.metadata import version; print(version('pillow'))"
+          $auditArgs = @('--local')
+          # Lexora does not use ImageMath. Pillow 13.1.0 is scheduled for 2027-01-02.
+          # https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9
+          if ($pillow -eq '13.0.0' -and [DateTime]::UtcNow -lt [DateTime]::new(2027, 1, 9)) {
+            Write-Output '::warning::Temporary CVE-2026-137940 exception for Pillow 13.0.0 through 2027-01-08 UTC.'
+            $auditArgs += @('--ignore-vuln', 'CVE-2026-137940')
+          }
+          python -m pip_audit @auditArgs
 
   web-frontend:
     runs-on: ubuntu-latest
