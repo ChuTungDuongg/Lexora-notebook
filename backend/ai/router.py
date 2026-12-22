@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from backend.security import AuthCtxDep, DbDep, SettingsDep, verify_csrf
 
 from .repository import LedgerError, TokenLedgerRepository
-from .schemas import CreateAiOperationRequest, QuotaSummaryResponse, UsageHistoryResponse
+from .schemas import CreateAiOperationRequest, DailyUsageResponse, QuotaSummaryResponse, UsageHistoryResponse
 
 ai_router = APIRouter(prefix='/api', tags=['ai'])
 
@@ -53,6 +53,13 @@ def list_ai_operations(request: Request, ctx: AuthCtxDep, db: DbDep, settings: S
                        limit: Annotated[int, Query(ge=1, le=200)] = 50,
                        offset: Annotated[int, Query(ge=0)] = 0) -> dict[str, Any]:
     return usage(request, ctx, db, settings, billing_period, limit, offset)
+
+
+@ai_router.get('/user/usage/daily', response_model=DailyUsageResponse)
+def daily_usage(request: Request, ctx: AuthCtxDep, db: DbDep, settings: SettingsDep,
+                days: Annotated[int, Query(ge=1, le=366)] = 84) -> dict[str, Any]:
+    authorize(request, ctx, db)
+    return dict(days=TokenLedgerRepository(db, settings).daily_usage(ctx.user.id, days))
 
 
 @ai_router.post('/ai/operations', dependencies=[Depends(verify_csrf)])

@@ -1,4 +1,5 @@
 """Server-owned accounting fields never enter the create request."""
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -122,6 +123,16 @@ class UsageHistoryResponse(StrictModel):
     limit: int
     offset: int
     is_sample_data: Literal[False] = False
+
+
+class DailyTokenUsage(StrictModel):
+    date: date
+    tokens: int = Field(ge=0)
+
+
+class DailyUsageResponse(StrictModel):
+    timezone: Literal["UTC"] = "UTC"
+    days: list[DailyTokenUsage]
 
 
 class LedgerReconcileResponse(StrictModel):

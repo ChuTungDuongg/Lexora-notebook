@@ -1579,6 +1579,54 @@ export function ReaderWorkspace({
     chatState.capabilitiesStatus === "ready" &&
     Boolean(chatState.capabilities?.enabled);
 
+  // Restore & remember the active Reader chat conversation ID (opaque IDs only, per user+doc)
+  // so reloading Reader restores an active run / pending clarification card cleanly.
+  const readerRestoreKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chatV1Enabled || accessDenied || detail?.document.id !== documentId) {
+      return;
+    }
+    const restoreKey = `${session.user.id}:${documentId}`;
+    if (readerRestoreKeyRef.current !== restoreKey) {
+      readerRestoreKeyRef.current = restoreKey;
+      const snap = chatStore.getSnapshot();
+      if (snap.activeConversationId) {
+        chatStore.rememberReaderConversation(
+          documentId,
+          snap.activeConversationId,
+        );
+        if (snap.activeConversation?.active_run_id && !snap.activeRun) {
+          void chatStore.reconcileActiveRun();
+        }
+      } else {
+        const savedConvId =
+          chatStore.getRememberedReaderConversation(documentId);
+        if (savedConvId) {
+          void chatStore.openConversation(savedConvId, {
+            silentNotFound: true,
+          });
+        }
+      }
+      return;
+    }
+    if (chatState.activeConversationId) {
+      chatStore.rememberReaderConversation(
+        documentId,
+        chatState.activeConversationId,
+      );
+    } else {
+      chatStore.clearReaderConversation(documentId);
+    }
+  }, [
+    accessDenied,
+    chatState.activeConversationId,
+    chatStore,
+    chatV1Enabled,
+    detail?.document.id,
+    documentId,
+    session.user.id,
+  ]);
+
   // Sync Reader span selections to shared Chat v1 scope when selection scope is active.
   useEffect(() => {
     if (!chatV1Enabled || !activeVersion) return;
@@ -1965,6 +2013,7 @@ export function ReaderWorkspace({
         notebooks={libraryNotebooks}
         documents={libraryDocuments}
         quota={quota}
+        onOpenAccountQuota={() => router.push("/app?section=account")}
         panelControls={renderPanelControls("ai")}
         readerContext={{
           documentId: detail.document.id,

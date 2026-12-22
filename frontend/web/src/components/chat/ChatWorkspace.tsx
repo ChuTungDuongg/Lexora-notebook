@@ -98,8 +98,13 @@ export function ChatWorkspace({
 
     const snap = store.getSnapshot();
     if (initialConversationId) {
-      if (snap.activeConversationId !== initialConversationId) {
+      if (
+        snap.activeConversationId !== initialConversationId ||
+        (!snap.activeConversation && !snap.messagesLoading)
+      ) {
         void store.openConversation(initialConversationId);
+      } else if (snap.activeConversation?.active_run_id && !snap.activeRun) {
+        void store.reconcileActiveRun();
       }
     } else if (
       snap.activeConversationId &&
@@ -130,6 +135,7 @@ export function ChatWorkspace({
   // Escape key closes mobile drawer or right sources panel smoothly.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === "Escape") {
         if (mobileSidebarOpen) setMobileSidebarOpen(false);
         else if (rightDrawerOpen) setRightDrawerOpen(false);

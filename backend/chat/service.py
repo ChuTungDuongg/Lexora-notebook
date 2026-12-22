@@ -16,7 +16,7 @@ from backend.ai.responses import Outcome
 from backend.qa.evidence import digest
 from backend.vision.service import budget
 
-from . import composition
+from . import agentic, composition, delivery
 from .content import (
     PROMPT_VERSION,
     STRUCTURED_OUTPUT,
@@ -28,7 +28,7 @@ from .content import (
     verify,
     wants_source_process,
 )
-from .context import build, reading_task, remember_units, retrieval_continuity, retrieve
+from .context import build, catalog, reading_task, remember_units, retrieval_continuity, retrieve
 from .overview import sections
 from .practice import aligned, practice_request
 from .proposals import proposal, validate_bound
@@ -127,6 +127,8 @@ class Chat:
             interactive=True,
             quick_check_choices=self.settings.chat_reader_rc2 and self.settings.chat_grounded_composition,
             knowledge_scope=self.settings.chat_reader_rc2 and self.settings.chat_grounded_composition,
+            agentic_rag=self.settings.chat_agentic_rag and self.settings.chat_reader_rc2
+            and self.settings.chat_grounded_composition,
             evidence=True,
             analysis=sandbox,
             temporary=True,
@@ -189,21 +191,27 @@ class Chat:
         )
         if t.knowledge_scope == "documents" and not compose:
             raise fail("DOCUMENT_SCOPE_REQUIRED", 422)
+        rc3 = compose and rc2 and self.settings.chat_agentic_rag
         continuity = None
-        if compose and rc2 and t.parent_message_id:
+        if compose and rc2 and not rc3 and t.parent_message_id:
             with self.db.connect() as c:
                 conv = conversation(c, ctx, cid, now)
                 if conv["last_message_id"] == t.parent_message_id and not conv["active_run_id"]:
                     continuity = retrieval_continuity(c, self.search, ctx, cid, t)
-        units, coverage = retrieve(
-            self.search,
-            ctx,
-            t,
-            read_small_page=compose or process and self.settings.chat_grounded_composition,
-            read_small_document=compose,
-            rc2=compose and rc2,
-            continuity=continuity,
-        )
+        if rc3:
+            versions, coverage = catalog(self.search, ctx, t.scope)
+            units = retrieve(self.search, ctx, t, rc2=True)[0] if t.scope.selection else []
+            coverage.update(
+                agent=dict(versions=versions, catalog=agentic.describe(self.search, ctx, t.scope, versions),
+                           output=6000),
+                reading_task=dict(summary=None, teaching=None),
+            )
+        else:
+            units, coverage = retrieve(
+                self.search, ctx, t,
+                read_small_page=compose or process and self.settings.chat_grounded_composition,
+                read_small_document=compose, rc2=compose and rc2, continuity=continuity,
+            )
         if compose:
             coverage["grounded_composition"] = True
             if rc2:
@@ -302,7 +310,7 @@ class Chat:
                     "UPDATE chat_runs SET coverage=coverage||%s WHERE id=%s",
                     (Jsonb({"summary_context": summary_context}), rid),
                 )
-            if data["scoped"] and not data["sources"] and not (compose and rc2 and t.knowledge_scope == "auto"):
+            if data["scoped"] and not data["sources"] and not (rc3 or compose and rc2 and t.knowledge_scope == "auto"):
                 complete(
                     c,
                     r,
@@ -324,11 +332,14 @@ class Chat:
                 if rc2:
                     data["scope"] = t.scope.type
                     data["knowledge_scope"] = t.knowledge_scope
-                practice = practice_request(t.text) if rc2 else None
-                output = STRUCTURED_OUTPUT
-                if practice and practice[1] > 1:
-                    output = min(9600, output + 900 * practice[1])
-                body = composition.request(model, data, output, rc2=rc2)
+                if rc3:
+                    body = agentic.request(model, data, coverage["agent"]["output"], t.scope.type, coverage["agent"])
+                else:
+                    practice = practice_request(t.text) if rc2 else None
+                    output = STRUCTURED_OUTPUT
+                    if practice and practice[1] > 1:
+                        output = min(9600, output + 900 * practice[1])
+                    body = composition.request(model, data, output, rc2=rc2)
             else:
                 body = prepare(model, data) if multi else payload(model, data)
             if len(body) > 64000:
@@ -379,7 +390,7 @@ class Chat:
             if reused:
                 raise fail("IDEMPOTENCY_CONFLICT", 409)
             c.execute("UPDATE ai_operations SET is_simulated=%s WHERE id=%s", (int(mock), op["id"]))
-            prompt_version = "reader-rc2.1.1" if compose and rc2 else PROMPT_VERSION
+            prompt_version = "reader-rc3" if rc3 else "reader-rc2.1.1" if compose and rc2 else PROMPT_VERSION
             c.execute(
                 "INSERT INTO chat_meter(operation_id,model,prompt_version,run_id) VALUES(%s,%s,%s,%s)",
                 (op["id"], model, "review-1" if multi else prompt_version, rid),
@@ -407,7 +418,9 @@ class Chat:
                 else {}
             )
             approval = None
-            if r["state"] == "awaiting_approval":
+            phase = r["coverage"].get("agent")
+            clarification = phase.get("clarification") if phase and r["state"] == "awaiting_approval" else None
+            if r["state"] == "awaiting_approval" and phase is None:
                 a = one(c, "SELECT * FROM chat_actions WHERE run_id=%s", (rid,))
                 approval = dict(
                     action_id=a["id"],
@@ -428,11 +441,12 @@ class Chat:
                 billing_status=billing,
                 reason=r["reason"],
                 is_simulated=r["simulated"],
-                coverage={k: v for k, v in r["coverage"].items() if k != "response_diagnostics"},
+                coverage={k: v for k, v in r["coverage"].items() if k not in ("response_diagnostics", "agent")},
                 operation_id=r["operation_id"],
                 approval=approval,
+                **({"clarification": clarification} if clarification else {}),
                 usage=aggregate(c, rid, ctx.user.id)
-                if r["options"].get("mode") == "multi_agent"
+                if phase is not None or r["options"].get("mode") == "multi_agent"
                 else dict(
                     held_tokens=hold if pending else 0,
                     reserved_tokens=hold,
@@ -588,6 +602,9 @@ class Chat:
                 r = self.validate(c, ctx, rid)
                 action = c.execute("SELECT id,kind FROM chat_actions WHERE run_id=%s", (rid,)).fetchone()
                 thread = r["thread_id"]
+            if "agent" in r["coverage"]:
+                agentic.execute(self, ctx, rid, body, thread, decision == "clarification")
+                return
             g = StateGraph(State)
             review = StateGraph(State)
             review.add_node("find_evidence", stage(1))
@@ -648,7 +665,7 @@ class Chat:
                 if isinstance(exc, HTTPException) and isinstance(exc.detail, dict)
                 else "CHAT_ERROR"
             )
-            self.abort(rid, code)
+            self.abort(rid, exc.code if isinstance(exc, LedgerError) else code)
 
     def abort(self, rid: str, code: str) -> None:
         with self.db.transaction() as c:
@@ -662,6 +679,20 @@ class Chat:
                 elif op["status"] == "dispatched":
                     unknown(c, op["id"], self.now())
             complete(c, dict(row), self.now(), "failed", reason=code)
+
+    def preserve_verified(self, c: Any, row: Row, reason: str) -> None:
+        """Finish a repair that failed admission or produced no usable response."""
+        phase = dict(row["coverage"]["agent"])
+        repair = phase.pop("repair")
+        phase.pop("action", None)
+        agentic.set_phase(c, row["id"], phase)
+        blocks = repair["blocks"]
+        diagnostics = dict(row["coverage"].get("response_diagnostics", {}),
+                           task_outcome="partial", repair_outcome=reason,
+                           delivered_kinds=[block["kind"] for block in blocks])
+        c.execute("UPDATE chat_runs SET coverage=coverage||%s WHERE id=%s",
+                  (Jsonb({"response_diagnostics": diagnostics}), row["id"]))
+        complete(c, dict(row), self.now(), "completed", blocks)
 
     def analyze(self, ctx: Any, rid: str) -> None:
         from .sandbox import wait_for_job
@@ -696,18 +727,22 @@ class Chat:
                 c.execute("DELETE FROM chat_jobs WHERE id=%s AND owner_id=%s", (rid, ctx.user.id))
 
     def dispatch(
-        self, ctx: Any, rid: str, body: bytes, step: int = 0, allowed: set[str] | None = None
+        self, ctx: Any, rid: str, body: bytes, step: int = 0, allowed: set[str] | None = None,
+        *, agent_step: int | None = None,
     ) -> list[str]:
         with self.db.transaction() as c:
             r = self.validate(c, ctx, rid)
             oid = r["operation_id"]
             attempt = self.repo.mark_dispatched(ctx.user.id, oid, self.now(), conn=c)["id"]
             c.execute("UPDATE chat_runs SET state='running' WHERE id=%s", (rid,))
-            event(c, rid, f"review.step.{step}" if step else "progress")
+            if agent_step is None:
+                event(c, rid, f"review.step.{step}" if step else "progress")
         start = time.monotonic()
         try:
             with self.db.transaction() as c:
                 self.validate(c, ctx, rid)
+                if agent_step is not None:
+                    event(c, rid, "agent.processing", step_id=agent_step)
         except (HTTPException, LedgerError):
             self.repo.release_operation(
                 ctx.user.id,
@@ -751,6 +786,7 @@ class Chat:
             if op["status"] not in ("dispatched", "unknown"):
                 return None
             diagnostics: Row = dict(row["coverage"].get("response_diagnostics", {})) if row else {}
+            repair = (row["coverage"].get("agent") or {}).get("repair") if row else None
 
             def save_diagnostics() -> None:
                 if diagnostics:
@@ -761,6 +797,19 @@ class Chat:
                         (Jsonb({"response_diagnostics": diagnostics}), rid),
                     )
 
+            def preserve_repair(reason: str) -> bool:
+                if not repair:
+                    return False
+                try:
+                    live(c, ctx, now)
+                    conversation(c, ctx, row["conversation_id"], now)
+                    check_sources(c, self.search, ctx, rid)
+                except HTTPException:
+                    complete(c, dict(row), now, "failed", reason="SOURCE_CHANGED")
+                else:
+                    self.preserve_verified(c, row, reason)
+                return True
+
             use = result.usage
             if not use:
                 if result.rejected:
@@ -770,13 +819,9 @@ class Chat:
                 if row:
                     diagnostics["category"] = result.issue or "PROVIDER_ERROR"
                     save_diagnostics()
-                    complete(
-                        c,
-                        dict(row),
-                        now,
-                        "failed",
-                        reason="PROVIDER_REJECTED" if result.rejected else "USAGE_UNKNOWN",
-                    )
+                    reason = "PROVIDER_REJECTED" if result.rejected else "USAGE_UNKNOWN"
+                    if row["state"] in ACTIVE and not preserve_repair(reason):
+                        complete(c, dict(row), now, "failed", reason=reason)
                 return None
             self.repo._record(
                 c, op, attempt, "chat_" + attempt, use.input + use.output, False, 1, True, None, None, now
@@ -802,7 +847,8 @@ class Chat:
                     if row["coverage"].get("reader_rc2") and result.issue == "OUTPUT_TRUNCATED"
                     else "INVALID_RESPONSE"
                 )
-                complete(c, dict(row), now, "failed", reason=reason)
+                if not preserve_repair(reason):
+                    complete(c, dict(row), now, "failed", reason=reason)
                 return None
             try:
                 live(c, ctx, now)
@@ -820,11 +866,34 @@ class Chat:
                     if reader_rc2 else ""
                 )
                 try:
+                    output = result.output
+                    phase = row["coverage"].get("agent")
+                    verification_started = None
+                    verified = {} if repair else diagnostics
+                    if phase is not None:
+                        step_number = one(c, "SELECT step FROM chat_meter WHERE operation_id=%s", (oid,))["step"]
+                        diagnostics.setdefault("agent_sources", {})[str(step_number)] = sorted(hits)
+                        actions = agentic.allowed_actions(row["scope"]["type"], phase, step_number)
+                        action, output, phase = agentic.take_decision(output, actions, phase)
+                        phase.setdefault("decisions", []).append(action)
+                        agentic.set_phase(c, rid, phase)
+                        if action != "answer":
+                            save_diagnostics()
+                            return None
+                        verification_started = time.monotonic()
+                        event(c, rid, "verification.started", step_id=step_number)
                     state, blocks = composition.validate_blocks(
-                        result.output, hits, diagnostics, rc2=reader_rc2,
+                        output, hits, verified, rc2=reader_rc2,
                         requested_visual=row["options"].get("visual"), question=question,
-                        knowledge_scope=row["options"].get("knowledge_scope", "auto"),
+                        knowledge_scope=("documents" if repair and repair["strict"]
+                                         else row["options"].get("knowledge_scope", "auto")),
+                        table_refs=phase is not None,
+                        repair_targets=[delivery.Target.model_validate(item) for item in repair["targets"]]
+                        if repair else None,
                     )
+                    if verification_started is not None:
+                        event(c, rid, "verification.completed", step_id=step_number,
+                              duration_ms=int((time.monotonic() - verification_started) * 1000))
                 except ValueError as exc:
                     diagnostics["category"] = (
                         "SCHEMA_VALIDATION_FAILED"
@@ -836,8 +905,50 @@ class Chat:
                         else "STRUCTURED_OUTPUT_INVALID"
                     )
                     save_diagnostics()
-                    complete(c, dict(row), now, "failed", reason="INVALID_RESPONSE")
+                    if not preserve_repair("INVALID_RESPONSE"):
+                        complete(c, dict(row), now, "failed", reason="INVALID_RESPONSE")
                 else:
+                    targets = verified.pop("repair_targets", [])
+                    if phase and "clarification_answer" in phase:
+                        record = phase["clarification_answer"]
+                        recap = record["question"]
+                        if record["value"]:
+                            recap += "\n\nBạn chọn: " + record["value"]
+                        if not repair:
+                            blocks.insert(0, plain(recap, 0))
+                    if repair:
+                        additions = verified.get("delivery", [])
+                        diagnostics["repair_delivery"] = additions
+                        diagnostics["repair_rejections"] = {
+                            k: v for k, v in verified.items() if "rejection" in k or k == "invalid_blocks"
+                        }
+                        if any(item["validated"] for item in additions):
+                            blocks = delivery.combine(repair["blocks"], blocks)
+                            unresolved = bool(
+                                targets or repair["remaining"] or len(blocks) == len(repair["blocks"])
+                            )
+                            diagnostics["repair_outcome"] = "partial" if unresolved else "recovered"
+                            diagnostics["task_outcome"] = "partial" if unresolved else "completed"
+                            state = "completed"
+                            phase.pop("repair")
+                            phase.pop("action", None)
+                            agentic.set_phase(c, rid, phase)
+                        else:
+                            save_diagnostics()
+                            self.preserve_verified(c, row, "NO_VALIDATED_ADDITIONS")
+                            return None
+                    elif targets and phase is not None and state == "completed":
+                        partial_quiz = any(block["kind"] == "quick_check" for block in blocks)
+                        eligible = [target for target in targets if not (partial_quiz and target["format"] == "quiz")]
+                        if eligible and step_number < agentic.MAX_CALLS:
+                            phase.update(action="repair", repair=dict(
+                                blocks=blocks, targets=eligible,
+                                remaining=len(eligible) != len(targets),
+                                strict=diagnostics.get("grounding_policy") == "strict",
+                            ))
+                            agentic.set_phase(c, rid, phase)
+                            save_diagnostics()
+                            return None
                     if row["coverage"].get("reader_rc2"):
                         diagnostics["delivered_kinds"] = [block["kind"] for block in blocks]
                     save_diagnostics()

@@ -13,10 +13,12 @@ import {
   AlertCircle,
   ArrowUp,
   BarChart3,
+  BookOpen,
   Calculator,
   Clock,
   Globe,
   ImagePlus,
+  LayoutTemplate,
   Loader2,
   Paperclip,
   Quote,
@@ -27,7 +29,11 @@ import {
   X,
 } from "lucide-react";
 import { Badge, Button, Dialog } from "@/components/ui";
-import type { DocumentItem, NotebookItem } from "@/lib/api";
+import type {
+  DocumentItem,
+  NotebookItem,
+  UserQuotaResponse,
+} from "@/lib/api";
 import {
   ANNOTATION_MAX_NOTE_LENGTH,
   DEFAULT_IMAGE_TURN_TOKEN_CAP,
@@ -92,6 +98,8 @@ export function ChatComposer({
   onSendAnalysis,
   onRetry,
   onCancelRun,
+  quota,
+  onOpenAccountQuota,
   compact = false,
   autoFocus = false,
 }: {
@@ -134,6 +142,8 @@ export function ChatComposer({
   onSendAnalysis: (payload: ChatAnalysisPayload, text: string) => void;
   onRetry: () => void;
   onCancelRun: () => void;
+  quota?: UserQuotaResponse | null;
+  onOpenAccountQuota?: () => void;
   compact?: boolean;
   autoFocus?: boolean;
 }) {
@@ -145,11 +155,85 @@ export function ChatComposer({
   const composingRef = useRef(false);
   const compactOptionsTriggerRef = useRef<HTMLButtonElement>(null);
   const compactOptionsPanelRef = useRef<HTMLDivElement>(null);
+  const quotaWrapperRef = useRef<HTMLDivElement>(null);
 
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [paidImageConfirmOpen, setPaidImageConfirmOpen] = useState(false);
   const [compactOptionsOpen, setCompactOptionsOpen] = useState(false);
+  const [quotaPopoverOpen, setQuotaPopoverOpen] = useState(false);
+  const [quotaHovering, setQuotaHovering] = useState(false);
+  const [quotaFocused, setQuotaFocused] = useState(false);
+
+  const quotaInfo = useMemo(() => {
+    if (!quota) return null;
+    const available =
+      typeof quota.available_tokens === "number" &&
+      Number.isFinite(quota.available_tokens)
+        ? quota.available_tokens
+        : null;
+    if (available === null) return null;
+    const totalLimit =
+      typeof quota.total?.granted === "number" &&
+      Number.isFinite(quota.total.granted) &&
+      quota.total.granted > 0
+        ? quota.total.granted
+        : typeof quota.plan_tokens === "number" &&
+            Number.isFinite(quota.plan_tokens) &&
+            quota.plan_tokens > 0
+          ? quota.plan_tokens
+          : null;
+    const hasTotal = totalLimit !== null && totalLimit > 0;
+    const drawRatio = hasTotal
+      ? Math.max(0, Math.min(1, available / totalLimit))
+      : null;
+    const numLocale = vi ? "vi-VN" : "en-US";
+    const availableFormatted = available.toLocaleString(numLocale);
+    const totalFormatted = hasTotal
+      ? totalLimit.toLocaleString(numLocale)
+      : null;
+    const label = hasTotal
+      ? vi
+        ? `Còn ${availableFormatted} / ${totalFormatted} token`
+        : `${availableFormatted} / ${totalFormatted} tokens remaining`
+      : vi
+        ? `Còn ${availableFormatted} token`
+        : `${availableFormatted} tokens remaining`;
+    return {
+      available,
+      totalLimit,
+      hasTotal,
+      drawRatio,
+      availableFormatted,
+      totalFormatted,
+      label,
+    };
+  }, [quota, vi]);
+
+  const showQuotaTooltip = quotaPopoverOpen || quotaHovering || quotaFocused;
+
+  useEffect(() => {
+    if (!quotaPopoverOpen) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (target && quotaWrapperRef.current?.contains(target)) return;
+      setQuotaPopoverOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setQuotaPopoverOpen(false);
+        setQuotaFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [quotaPopoverOpen]);
 
   const activeModel = useMemo(
     () =>
@@ -231,11 +315,13 @@ export function ChatComposer({
       !isTerminalRunStatus(activeRun.status) &&
       activeRun.status !== "awaiting_approval",
   );
+  const isAwaitingUserAction = activeRun?.status === "awaiting_approval";
 
   const canSend =
     !isAnalysisMode &&
     !submitting &&
     !isRunInFlight &&
+    !isAwaitingUserAction &&
     !hasUploading &&
     !hasErrorAttachment &&
     !missingResearchQuery &&
@@ -276,6 +362,7 @@ export function ChatComposer({
       setCompactOptionsOpen(false);
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         setCompactOptionsOpen(false);
@@ -843,9 +930,10 @@ export function ChatComposer({
                     <div className="space-y-1">
                       <label
                         htmlFor="chat-compact-knowledge-scope"
-                        className="block text-[11px] font-medium text-ink-secondary"
+                        className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary"
                       >
-                        {vi ? "Phạm vi kiến thức" : "Knowledge scope"}
+                        <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{vi ? "Nguồn" : "Source"}</span>
                       </label>
                       <select
                         id="chat-compact-knowledge-scope"
@@ -877,15 +965,17 @@ export function ChatComposer({
                           )
                         }
                         className={cn(
-                          "h-8 w-full rounded-xl border px-2.5 text-xs font-medium focus:border-primary focus:outline-none disabled:opacity-45",
+                          "lx-composer-select h-8 w-full rounded-xl border px-2.5 text-xs font-medium focus:border-primary focus:outline-none disabled:opacity-45",
                           isDocumentsKnowledgeScope
                             ? "border-primary/40 bg-primary-soft text-primary"
                             : "border-border bg-canvas text-ink-secondary",
                         )}
                       >
-                        <option value="auto">{vi ? "Tự động" : "Auto"}</option>
+                        <option value="auto">
+                          {vi ? "Nguồn · Tự động" : "Source · Auto"}
+                        </option>
                         <option value="documents" disabled={!hasSelectedPdfScope}>
-                          {vi ? "Tài liệu" : "Documents"}
+                          {vi ? "Nguồn · Tài liệu" : "Source · Documents"}
                         </option>
                       </select>
                     </div>
@@ -895,9 +985,13 @@ export function ChatComposer({
                     <div className="space-y-1">
                       <label
                         htmlFor="chat-compact-visual-select"
-                        className="block text-[11px] font-medium text-ink-secondary"
+                        className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary"
                       >
-                        {vi ? "Định dạng trả lời" : "Response format"}
+                        <LayoutTemplate
+                          className="h-3 w-3 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>{vi ? "Dạng" : "Format"}</span>
                       </label>
                       <select
                         id="chat-compact-visual-select"
@@ -924,17 +1018,19 @@ export function ChatComposer({
                             (e.target.value || null) as ChatVisualRequest | null,
                           )
                         }
-                        className="h-8 w-full rounded-xl border border-border bg-canvas px-2.5 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none disabled:opacity-45"
+                        className="lx-composer-select h-8 w-full rounded-xl border border-border bg-canvas px-2.5 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none disabled:opacity-45"
                       >
-                        <option value="">{vi ? "Tự động" : "Auto"}</option>
+                        <option value="">
+                          {vi ? "Dạng · Tự động" : "Format · Auto"}
+                        </option>
                         <option value="parameter_chart">
-                          {vi ? "Biểu đồ tham số" : "Parameter chart"}
+                          {vi ? "Dạng · Biểu đồ tham số" : "Format · Parameter chart"}
                         </option>
                         <option value="process">
-                          {vi ? "Sơ đồ quy trình" : "Process flow"}
+                          {vi ? "Dạng · Sơ đồ quy trình" : "Format · Process flow"}
                         </option>
                         <option value="pyramid">
-                          {vi ? "Tháp phân tầng" : "Pyramid"}
+                          {vi ? "Dạng · Tháp phân tầng" : "Format · Pyramid"}
                         </option>
                       </select>
                     </div>
@@ -959,7 +1055,7 @@ export function ChatComposer({
                             e.target.value ? e.target.value : null,
                           )
                         }
-                        className="h-8 w-full rounded-xl border border-border bg-canvas px-2.5 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none"
+                        className="lx-composer-select h-8 w-full rounded-xl border border-border bg-canvas px-2.5 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none"
                       >
                         <option value="">
                           {vi ? "Suy luận: Mặc định" : "Reasoning: Default"}
@@ -1025,46 +1121,58 @@ export function ChatComposer({
                 ) : null}
 
                 {knowledgeScopeEnabled ? (
-                  <select
-                    aria-label={
-                      vi
-                        ? "Phạm vi kiến thức: Tự động hoặc chỉ Tài liệu đã chọn"
-                        : "Knowledge scope: Auto or selected Documents"
-                    }
-                    title={
-                      !hasSelectedPdfScope
-                        ? vi
-                          ? "Chọn một PDF trước để dùng chế độ Tài liệu"
-                          : "Select a PDF first to use Documents mode"
-                        : vi
-                          ? "Chọn Tự động hoặc chỉ dùng Tài liệu đã chọn"
-                          : "Choose Auto or selected Documents only"
-                    }
-                    data-testid="chat-knowledge-scope-select"
-                    value={isDocumentsKnowledgeScope ? "documents" : "auto"}
-                    disabled={
-                      submitting ||
-                      isRunInFlight ||
-                      isAnalysisMode ||
-                      isMultiAgentMode
-                    }
-                    onChange={(e) =>
-                      onKnowledgeScopeChange(
-                        e.target.value === "documents" ? "documents" : "auto",
-                      )
-                    }
+                  <div
                     className={cn(
-                      "h-7 rounded-xl border px-2 text-[11px] font-medium focus:border-primary focus:outline-none disabled:opacity-45",
+                      "lx-composer-select-pill inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border px-2 text-[11px] font-medium transition-colors focus-within:border-primary",
                       isDocumentsKnowledgeScope
                         ? "border-primary/40 bg-primary-soft text-primary"
                         : "border-border bg-canvas text-ink-secondary",
+                      (submitting ||
+                        isRunInFlight ||
+                        isAnalysisMode ||
+                        isMultiAgentMode) &&
+                        "opacity-45",
                     )}
                   >
-                    <option value="auto">{vi ? "Tự động" : "Auto"}</option>
-                    <option value="documents" disabled={!hasSelectedPdfScope}>
-                      {vi ? "Tài liệu" : "Documents"}
-                    </option>
-                  </select>
+                    <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <select
+                      aria-label={
+                        vi
+                          ? "Phạm vi kiến thức: Tự động hoặc chỉ Tài liệu đã chọn"
+                          : "Knowledge scope: Auto or selected Documents"
+                      }
+                      title={
+                        !hasSelectedPdfScope
+                          ? vi
+                            ? "Chọn một PDF trước để dùng chế độ Tài liệu"
+                            : "Select a PDF first to use Documents mode"
+                          : vi
+                            ? "Chọn Tự động hoặc chỉ dùng Tài liệu đã chọn"
+                            : "Choose Auto or selected Documents only"
+                      }
+                      data-testid="chat-knowledge-scope-select"
+                      value={isDocumentsKnowledgeScope ? "documents" : "auto"}
+                      disabled={
+                        submitting ||
+                        isRunInFlight ||
+                        isAnalysisMode ||
+                        isMultiAgentMode
+                      }
+                      onChange={(e) =>
+                        onKnowledgeScopeChange(
+                          e.target.value === "documents" ? "documents" : "auto",
+                        )
+                      }
+                      className="lx-composer-select h-full bg-transparent text-[11px] font-medium text-current focus:outline-none"
+                    >
+                      <option value="auto">
+                        {vi ? "Nguồn · Tự động" : "Source · Auto"}
+                      </option>
+                      <option value="documents" disabled={!hasSelectedPdfScope}>
+                        {vi ? "Nguồn · Tài liệu" : "Source · Documents"}
+                      </option>
+                    </select>
+                  </div>
                 ) : null}
 
                 {capabilities.features.multi_agent ? (
@@ -1089,43 +1197,60 @@ export function ChatComposer({
                 ) : null}
 
                 {capabilities.features.interactive ? (
-                  <select
-                    aria-label={
-                      vi
-                        ? "Định dạng trả lời: tự động chọn văn bản hoặc khối trực quan"
-                        : "Response format: automatically choose text or visuals"
-                    }
-                    title={
-                      vi
-                        ? "Tự động chọn văn bản hoặc khối trực quan phù hợp, hoặc chọn một dạng cụ thể"
-                        : "Automatically choose text or visuals, or pick a specific visual"
-                    }
-                    data-testid="chat-visual-select"
-                    value={requestedVisual ?? ""}
-                    disabled={
-                      submitting ||
-                      isRunInFlight ||
-                      isAnalysisMode ||
-                      isMultiAgentMode
-                    }
-                    onChange={(e) =>
-                      onRequestedVisualChange(
-                        (e.target.value || null) as ChatVisualRequest | null,
-                      )
-                    }
-                    className="h-7 rounded-xl border border-border bg-canvas px-2 text-[11px] font-medium text-ink-secondary focus:border-primary focus:outline-none disabled:opacity-45"
+                  <div
+                    className={cn(
+                      "lx-composer-select-pill inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border border-border bg-canvas px-2 text-[11px] font-medium text-ink-secondary transition-colors focus-within:border-primary",
+                      (submitting ||
+                        isRunInFlight ||
+                        isAnalysisMode ||
+                        isMultiAgentMode) &&
+                        "opacity-45",
+                    )}
                   >
-                    <option value="">{vi ? "Tự động" : "Auto"}</option>
-                    <option value="parameter_chart">
-                      {vi ? "Biểu đồ tham số" : "Parameter chart"}
-                    </option>
-                    <option value="process">
-                      {vi ? "Sơ đồ quy trình" : "Process flow"}
-                    </option>
-                    <option value="pyramid">
-                      {vi ? "Tháp phân tầng" : "Pyramid"}
-                    </option>
-                  </select>
+                    <LayoutTemplate
+                      className="h-3 w-3 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <select
+                      aria-label={
+                        vi
+                          ? "Định dạng trả lời: tự động chọn văn bản hoặc khối trực quan"
+                          : "Response format: automatically choose text or visuals"
+                      }
+                      title={
+                        vi
+                          ? "Tự động chọn văn bản hoặc khối trực quan phù hợp, hoặc chọn một dạng cụ thể"
+                          : "Automatically choose text or visuals, or pick a specific visual"
+                      }
+                      data-testid="chat-visual-select"
+                      value={requestedVisual ?? ""}
+                      disabled={
+                        submitting ||
+                        isRunInFlight ||
+                        isAnalysisMode ||
+                        isMultiAgentMode
+                      }
+                      onChange={(e) =>
+                        onRequestedVisualChange(
+                          (e.target.value || null) as ChatVisualRequest | null,
+                        )
+                      }
+                      className="lx-composer-select h-full bg-transparent text-[11px] font-medium text-current focus:outline-none"
+                    >
+                      <option value="">
+                        {vi ? "Dạng · Tự động" : "Format · Auto"}
+                      </option>
+                      <option value="parameter_chart">
+                        {vi ? "Dạng · Biểu đồ tham số" : "Format · Parameter chart"}
+                      </option>
+                      <option value="process">
+                        {vi ? "Dạng · Sơ đồ quy trình" : "Format · Process flow"}
+                      </option>
+                      <option value="pyramid">
+                        {vi ? "Dạng · Tháp phân tầng" : "Format · Pyramid"}
+                      </option>
+                    </select>
+                  </div>
                 ) : null}
               </>
             ) : null}
@@ -1256,17 +1381,17 @@ export function ChatComposer({
                 className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
               />
 
-              {/* Bottom Controls Row: Attach, Model, Reasoning, Counter, Send/Stop */}
+              {/* Bottom Controls Row: Attach, Model, Quota Donut, Reasoning, Counter, Send/Stop */}
               <div
                 className={cn(
-                  "flex items-center justify-between gap-1.5",
-                  compact ? "mt-1.5 flex-nowrap" : "mt-2 flex-wrap gap-2",
+                  "flex flex-wrap items-center justify-between gap-1.5",
+                  compact ? "mt-1.5" : "mt-2 gap-2",
                 )}
               >
                 <div
                   className={cn(
-                    "flex min-w-0 items-center gap-1.5",
-                    compact ? "flex-1 flex-nowrap" : "flex-wrap",
+                    "flex min-w-0 flex-wrap items-center gap-1.5",
+                    compact && "flex-1",
                   )}
                 >
                   {canAttachImages ? (
@@ -1320,7 +1445,7 @@ export function ChatComposer({
                       disabled={submitting || isRunInFlight}
                       onChange={(e) => onSelectModel(e.target.value)}
                       className={cn(
-                        "rounded-xl border border-border bg-canvas px-2 font-medium text-ink-secondary focus:border-primary focus:outline-none",
+                        "lx-composer-select rounded-xl border border-border bg-canvas px-2 font-medium text-ink-secondary focus:border-primary focus:outline-none",
                         compact
                           ? "h-7 min-w-0 max-w-[155px] truncate text-[11px]"
                           : "h-8 max-w-[160px] text-xs",
@@ -1334,6 +1459,135 @@ export function ChatComposer({
                     </select>
                   ) : null}
 
+                  {/* Compact Quota Donut next to model selector */}
+                  {quotaInfo ? (() => {
+                    const radius = 7;
+                    const circumference = 2 * Math.PI * radius;
+                    const isDepleted = quotaInfo.available <= 0;
+                    const isLow =
+                      quotaInfo.hasTotal &&
+                      quotaInfo.drawRatio !== null &&
+                      quotaInfo.drawRatio <= 0.15;
+                    const strokeColorClass = isDepleted
+                      ? "text-danger"
+                      : isLow
+                        ? "text-warning"
+                        : "text-primary";
+                    return (
+                      <div
+                        ref={quotaWrapperRef}
+                        className="relative inline-flex shrink-0 items-center"
+                        onMouseEnter={() => setQuotaHovering(true)}
+                        onMouseLeave={() => setQuotaHovering(false)}
+                        onFocus={() => setQuotaFocused(true)}
+                        onBlur={(e) => {
+                          if (
+                            !quotaWrapperRef.current?.contains(
+                              e.relatedTarget as Node | null,
+                            )
+                          ) {
+                            setQuotaFocused(false);
+                          }
+                        }}
+                      >
+                        <button
+                          type="button"
+                          data-testid="chat-quota-donut"
+                          aria-label={quotaInfo.label}
+                          aria-expanded={showQuotaTooltip}
+                          title={quotaInfo.label}
+                          onClick={() => setQuotaPopoverOpen((v) => !v)}
+                          className={cn(
+                            "inline-flex shrink-0 items-center justify-center rounded-xl border border-border bg-canvas transition-colors hover:border-primary/40 focus:border-primary focus:outline-none",
+                            compact ? "h-7 w-7" : "h-8 w-8",
+                          )}
+                        >
+                          <svg
+                            viewBox="0 0 20 20"
+                            className="h-4 w-4"
+                            aria-hidden="true"
+                          >
+                            <circle
+                              cx="10"
+                              cy="10"
+                              r={radius}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                              strokeDasharray={
+                                !quotaInfo.hasTotal ? "2.5 2.5" : undefined
+                              }
+                              className={
+                                isDepleted
+                                  ? "text-danger/30"
+                                  : "text-border"
+                              }
+                            />
+                            {quotaInfo.hasTotal &&
+                            quotaInfo.drawRatio !== null &&
+                            quotaInfo.drawRatio > 0 ? (
+                              <circle
+                                cx="10"
+                                cy="10"
+                                r={radius}
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeDasharray={circumference}
+                                strokeDashoffset={
+                                  circumference * (1 - quotaInfo.drawRatio)
+                                }
+                                transform="rotate(-90 10 10)"
+                                className={strokeColorClass}
+                              />
+                            ) : null}
+                            {isDepleted ? (
+                              <circle
+                                cx="10"
+                                cy="10"
+                                r="2"
+                                fill="currentColor"
+                                className="text-danger"
+                              />
+                            ) : null}
+                          </svg>
+                        </button>
+
+                        {showQuotaTooltip ? (
+                          <div className="absolute bottom-full left-0 z-30 pb-1.5">
+                            <div
+                              role="tooltip"
+                              data-testid="chat-quota-tooltip"
+                              className="w-max max-w-[230px] rounded-xl border border-border bg-surface px-2.5 py-2 text-[11px] text-ink shadow-lg"
+                            >
+                              <p className="font-mono font-medium text-ink">
+                                {quotaInfo.label}
+                              </p>
+                              {onOpenAccountQuota ? (
+                                <button
+                                  type="button"
+                                  data-testid="chat-quota-account-link"
+                                  onClick={() => {
+                                    setQuotaPopoverOpen(false);
+                                    setQuotaHovering(false);
+                                    setQuotaFocused(false);
+                                    onOpenAccountQuota();
+                                  }}
+                                  className="mt-1 block text-left text-[11px] font-medium text-primary hover:underline"
+                                >
+                                  {vi
+                                    ? "Xem chi tiết hạn mức"
+                                    : "View quota details"}
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })() : null}
+
                   {/* Reasoning selector ONLY when supported by active model (shown in collapsible options when compact) */}
                   {!compact && reasoningLevels.length > 0 ? (
                     <select
@@ -1344,7 +1598,7 @@ export function ChatComposer({
                       onChange={(e) =>
                         onSelectReasoning(e.target.value ? e.target.value : null)
                       }
-                      className="h-8 rounded-xl border border-border bg-canvas px-2 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none"
+                      className="lx-composer-select h-8 rounded-xl border border-border bg-canvas px-2 text-xs font-medium text-ink-secondary focus:border-primary focus:outline-none"
                     >
                       <option value="">
                         {vi ? "Suy luận: Mặc định" : "Reasoning: Default"}

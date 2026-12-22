@@ -4,8 +4,11 @@ import {
   type QaSelectionItem,
 } from "./api";
 import {
+  applyAllowlistedRunEvent,
+  createEmptyRunActivity,
   getActivityEventLabel,
-  parseAllowedActivityEventType,
+  mergeRunActivityMaps,
+  parseServerActivityMap,
   type ChatRunActivity,
 } from "./chat-activity";
 import {
@@ -14,6 +17,7 @@ import {
   type ChatAnnotation,
   type ChatAttachmentUploadResponse,
   type ChatCapabilitiesResponse,
+  type ChatClarificationKind,
   type ChatConversation,
   type ChatEvidenceItem,
   type ChatKnowledgeScope,
@@ -63,6 +67,7 @@ import {
   resolveChatCitation,
   saveChatEvidence,
   saveChatQuickCheckChoice,
+  submitChatRunClarification,
   uploadChatAttachment,
 } from "./chat-api";
 import type { PdfHighlightTarget } from "./translation-context";
@@ -127,6 +132,13 @@ export interface ChatPracticeItemState {
   selfGrade?: "again" | "known" | null;
 }
 
+export interface ChatClarificationDraft {
+  key: string;
+  optionId: string | null;
+  customText: string;
+  dismissed: boolean;
+}
+
 export interface ChatErrorBanner {
   code?: string;
   status?: number;
@@ -166,9 +178,11 @@ export interface ChatStoreSnapshot {
   submitting: boolean;
   cancelling: boolean;
   decidingActionId: string | null;
+  submittingClarificationId: string | null;
 
   // Composer state (shared across Full Chat & Reader!)
   draftText: string;
+  clarificationDraft: ChatClarificationDraft | null;
   selectedModel: string;
   selectedReasoning: string | null;
   selectedMode: "standard" | "multi_agent" | "analysis";
@@ -215,6 +229,194 @@ export interface ChatStoreSnapshot {
 }
 
 const READER_RETURN_STORAGE_KEY = "lexora_chat_reader_return_v1";
+const READER_CONV_STORAGE_KEY = "lexora_chat_reader_conv_v1";
+const READER_CONV_MAX_ENTRIES = 20;
+const PENDING_CLARIFICATION_DRAFT_STORAGE_KEY =
+  "lexora_chat_pending_clarification_draft_v1";
+
+interface StoredPendingClarificationDraft {
+  userId: string;
+  runId: string;
+  clarificationId: string;
+  clarificationDraft: ChatClarificationDraft | null;
+  composerDraftText: string;
+}
+
+function clearStoredPendingClarificationDraft() {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PENDING_CLARIFICATION_DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+function pruneStoredPendingClarificationDraftForUser(userId: string) {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    const raw = window.sessionStorage.getItem(
+      PENDING_CLARIFICATION_DRAFT_STORAGE_KEY,
+    );
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || parsed.userId !== userId) {
+      clearStoredPendingClarificationDraft();
+    }
+  } catch {
+    clearStoredPendingClarificationDraft();
+  }
+}
+
+function readStoredPendingClarificationDraft(
+  userId: string,
+  runId: string,
+  clarificationId: string,
+): StoredPendingClarificationDraft | null {
+  if (typeof window === "undefined" || !userId || !runId || !clarificationId) {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(
+      PENDING_CLARIFICATION_DRAFT_STORAGE_KEY,
+    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || parsed.userId !== userId) {
+      clearStoredPendingClarificationDraft();
+      return null;
+    }
+    if (
+      parsed.runId !== runId ||
+      parsed.clarificationId !== clarificationId
+    ) {
+      return null;
+    }
+    const expectedKey = `${runId}:${clarificationId}`;
+    let clarificationDraft: ChatClarificationDraft | null = null;
+    const rawDraft = parsed.clarificationDraft;
+    if (rawDraft && typeof rawDraft === "object" && !Array.isArray(rawDraft)) {
+      const d = rawDraft as Record<string, unknown>;
+      if (d.key === expectedKey) {
+        clarificationDraft = {
+          key: expectedKey,
+          optionId: typeof d.optionId === "string" ? d.optionId : null,
+          customText: typeof d.customText === "string" ? d.customText : "",
+          dismissed: Boolean(d.dismissed),
+        };
+      }
+    }
+    const composerDraftText =
+      typeof parsed.composerDraftText === "string"
+        ? parsed.composerDraftText
+        : "";
+    return {
+      userId,
+      runId,
+      clarificationId,
+      clarificationDraft,
+      composerDraftText,
+    };
+  } catch {
+    clearStoredPendingClarificationDraft();
+    return null;
+  }
+}
+
+function writeStoredPendingClarificationDraft(
+  entry: StoredPendingClarificationDraft | null,
+) {
+  if (typeof window === "undefined") return;
+  if (!entry || !entry.userId || !entry.runId || !entry.clarificationId) {
+    clearStoredPendingClarificationDraft();
+    return;
+  }
+  const hasClarificationContent = Boolean(
+    entry.clarificationDraft &&
+      (entry.clarificationDraft.optionId ||
+        entry.clarificationDraft.customText ||
+        entry.clarificationDraft.dismissed),
+  );
+  if (!entry.composerDraftText && !hasClarificationContent) {
+    clearStoredPendingClarificationDraft();
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(
+      PENDING_CLARIFICATION_DRAFT_STORAGE_KEY,
+      JSON.stringify(entry),
+    );
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+function clearStoredReaderConversations() {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(READER_CONV_STORAGE_KEY);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+function readStoredReaderConversationMap(
+  userId: string,
+): Record<string, string> {
+  if (typeof window === "undefined" || !userId) return {};
+  try {
+    const raw = window.sessionStorage.getItem(READER_CONV_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || parsed.userId !== userId) {
+      clearStoredReaderConversations();
+      return {};
+    }
+    const rawByDoc = parsed.byDoc;
+    if (!rawByDoc || typeof rawByDoc !== "object" || Array.isArray(rawByDoc)) {
+      clearStoredReaderConversations();
+      return {};
+    }
+    const clean: Record<string, string> = {};
+    for (const [docId, convId] of Object.entries(
+      rawByDoc as Record<string, unknown>,
+    )) {
+      if (
+        typeof docId === "string" &&
+        docId.length > 0 &&
+        typeof convId === "string" &&
+        convId.length > 0
+      ) {
+        clean[docId] = convId;
+      }
+    }
+    return clean;
+  } catch {
+    clearStoredReaderConversations();
+    return {};
+  }
+}
+
+function writeStoredReaderConversationMap(
+  userId: string | null,
+  byDoc: Record<string, string>,
+) {
+  if (typeof window === "undefined") return;
+  const entries = Object.entries(byDoc).filter(([d, c]) => d && c);
+  if (!userId || entries.length === 0) {
+    clearStoredReaderConversations();
+    return;
+  }
+  const trimmed = Object.fromEntries(entries.slice(-READER_CONV_MAX_ENTRIES));
+  try {
+    // Store ONLY opaque user/document/conversation IDs (no PDF or message content).
+    window.sessionStorage.setItem(
+      READER_CONV_STORAGE_KEY,
+      JSON.stringify({ userId, byDoc: trimmed }),
+    );
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
 
 function clearStoredReaderReturn() {
   if (typeof window === "undefined") return;
@@ -326,8 +528,10 @@ function createInitialSnapshot(): ChatStoreSnapshot {
     submitting: false,
     cancelling: false,
     decidingActionId: null,
+    submittingClarificationId: null,
 
     draftText: "",
+    clarificationDraft: null,
     selectedModel: "lexora_ai",
     selectedReasoning: null,
     selectedMode: "standard",
@@ -494,32 +698,6 @@ function extractLastUserScope(messages: ChatMessage[]): ChatScope | null {
   return null;
 }
 
-function applyAllowlistedRunEvent(
-  current: ChatRunActivity,
-  ev: ChatRunEvent,
-): ChatRunActivity | null {
-  const allowedType = parseAllowedActivityEventType(ev.type);
-  if (!allowedType) return null;
-  if (current.steps.some((s) => s.eventId === ev.event_id)) {
-    return null;
-  }
-  const now = Date.now();
-  const prevSteps = current.steps;
-  const lastStep = prevSteps.length > 0 ? prevSteps[prevSteps.length - 1] : null;
-  const nextSteps =
-    lastStep && lastStep.type === allowedType
-      ? [
-          ...prevSteps.slice(0, -1),
-          { eventId: ev.event_id, type: allowedType, at: now },
-        ]
-      : [...prevSteps, { eventId: ev.event_id, type: allowedType, at: now }];
-  return {
-    ...current,
-    currentType: allowedType,
-    steps: nextSteps,
-  };
-}
-
 export const LOCAL_OUTGOING_MESSAGE_PREFIX = "local_outgoing_";
 
 export function isLocalOutgoingMessage(
@@ -603,6 +781,7 @@ export class ChatStoreController {
   private listAbort: AbortController | null = null;
   private messagesAbort: AbortController | null = null;
   private turnAbort: AbortController | null = null;
+  private clarificationAbort: AbortController | null = null;
   private runWatchAbort: AbortController | null = null;
   private citationAbort: AbortController | null = null;
   private memoryAbort: AbortController | null = null;
@@ -611,6 +790,11 @@ export class ChatStoreController {
 
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private submittingLock = false;
+  private clarificationSubmittingLock = false;
+  private pendingClarificationAttempt: {
+    fingerprint: string;
+    idempotencyKey: string;
+  } | null = null;
   private scopeChangeVersion = 0;
   private unauthorizedHandler: (() => void) | null = null;
   private quotaChangedHandler: (() => void) | null = null;
@@ -646,10 +830,21 @@ export class ChatStoreController {
   bindSession(userId: string, csrfToken: string) {
     this.csrfToken = csrfToken;
     if (this.state.userId === userId) return;
-    // Only restore a same-user Reader return anchor on cold load / page reload (never across accounts).
-    const restoredReaderReturn =
-      this.state.userId === null ? readStoredReaderReturn(userId) : null;
-    this.wipeAll({ keepSessionReaderReturn: Boolean(restoredReaderReturn) });
+    // Only restore same-user session anchors on cold load / page reload (never across accounts).
+    const isColdLoad = this.state.userId === null;
+    const restoredReaderReturn = isColdLoad
+      ? readStoredReaderReturn(userId)
+      : null;
+    if (isColdLoad) {
+      // Prune any stale other-user Reader conversation IDs while preserving same-user IDs.
+      readStoredReaderConversationMap(userId);
+      pruneStoredPendingClarificationDraftForUser(userId);
+    }
+    this.wipeAll({
+      keepSessionReaderReturn: Boolean(restoredReaderReturn),
+      keepSessionReaderConv: isColdLoad,
+      keepSessionPendingDraft: isColdLoad,
+    });
     this.setState({
       userId,
       ...(restoredReaderReturn ? { readerReturn: restoredReaderReturn } : {}),
@@ -657,9 +852,21 @@ export class ChatStoreController {
     void this.loadCapabilities();
   }
 
-  wipeAll(options: { keepSessionReaderReturn?: boolean } = {}) {
+  wipeAll(
+    options: {
+      keepSessionReaderReturn?: boolean;
+      keepSessionReaderConv?: boolean;
+      keepSessionPendingDraft?: boolean;
+    } = {},
+  ) {
     if (!options.keepSessionReaderReturn) {
       clearStoredReaderReturn();
+    }
+    if (!options.keepSessionReaderConv) {
+      clearStoredReaderConversations();
+    }
+    if (!options.keepSessionPendingDraft) {
+      clearStoredPendingClarificationDraft();
     }
     this.epoch += 1;
     this.conversationEpoch += 1;
@@ -669,6 +876,8 @@ export class ChatStoreController {
     this.messagesAbort?.abort();
     this.turnAbort?.abort();
     this.turnAbort = null;
+    this.clarificationAbort?.abort();
+    this.clarificationAbort = null;
     this.runWatchAbort?.abort();
     this.citationAbort?.abort();
     this.memoryAbort?.abort();
@@ -691,6 +900,8 @@ export class ChatStoreController {
       }
     }
     this.submittingLock = false;
+    this.clarificationSubmittingLock = false;
+    this.pendingClarificationAttempt = null;
     this.scopeChangeVersion = 0;
     this.state = createInitialSnapshot();
     for (const listener of this.listeners) {
@@ -1017,7 +1228,11 @@ export class ChatStoreController {
     this.messagesAbort?.abort();
     this.turnAbort?.abort();
     this.turnAbort = null;
+    this.clarificationAbort?.abort();
+    this.clarificationAbort = null;
     this.submittingLock = false;
+    this.clarificationSubmittingLock = false;
+    this.pendingClarificationAttempt = null;
     this.dropUnacceptedLocalOutgoing(this.state.activeConversationId);
     const canTemp = Boolean(this.state.capabilities?.features.temporary);
     const temporary = Boolean(options.temporary && canTemp);
@@ -1043,6 +1258,7 @@ export class ChatStoreController {
       streamingText: "",
       lastEventId: 0,
       submitting: false,
+      submittingClarificationId: null,
       temporaryMode: temporary,
       pendingTurnRetry: null,
       pendingDecisionRetry: null,
@@ -1056,7 +1272,10 @@ export class ChatStoreController {
     });
   }
 
-  async openConversation(conversationId: string) {
+  async openConversation(
+    conversationId: string,
+    options: { silentNotFound?: boolean } = {},
+  ) {
     if (!conversationId) return;
     if (this.state.capabilitiesStatus !== "ready") {
       this.setState({ activeConversationId: conversationId });
@@ -1076,7 +1295,11 @@ export class ChatStoreController {
       this.conversationEpoch += 1;
       this.turnAbort?.abort();
       this.turnAbort = null;
+      this.clarificationAbort?.abort();
+      this.clarificationAbort = null;
       this.submittingLock = false;
+      this.clarificationSubmittingLock = false;
+      this.pendingClarificationAttempt = null;
       this.dropUnacceptedLocalOutgoing(this.state.activeConversationId);
     }
     const scopeVersionAtStart = this.scopeChangeVersion;
@@ -1093,7 +1316,13 @@ export class ChatStoreController {
       messagesNextCursor: null,
       activeRun: null,
       runActivity: switchingConversation ? null : this.state.runActivity,
-      ...(switchingConversation ? { runActivityByRunId: {}, submitting: false } : {}),
+      ...(switchingConversation
+        ? {
+            runActivityByRunId: {},
+            submitting: false,
+            submittingClarificationId: null,
+          }
+        : {}),
       progressLabel: null,
       streamingText: "",
       lastEventId: switchingConversation ? 0 : this.state.lastEventId,
@@ -1138,6 +1367,14 @@ export class ChatStoreController {
         (switchingConversation ||
           (this.state.scope.type === "none" && restoredScope !== null));
 
+      const serverActivity = parseServerActivityMap(
+        res.activity,
+        res.conversation.id,
+      );
+      const nextActivityByRunId = switchingConversation
+        ? serverActivity
+        : mergeRunActivityMaps(this.state.runActivityByRunId, serverActivity);
+
       this.upsertConversationInList(res.conversation);
       this.setState({
         activeConversationId: res.conversation.id,
@@ -1146,6 +1383,7 @@ export class ChatStoreController {
         messages: reconciledMessages,
         messagesNextCursor: res.next_cursor ?? null,
         messagesLoading: false,
+        runActivityByRunId: nextActivityByRunId,
         ...(canRestoreScope
           ? {
               scope: restoredScope ?? { type: "none" },
@@ -1172,6 +1410,16 @@ export class ChatStoreController {
         if (this.handleAuthFailure(err)) return;
         if (err.status === 403 || err.status === 404) {
           this.deleteLocalOutgoing(conversationId);
+          this.clearRememberedConversationById(conversationId);
+          if (options.silentNotFound) {
+            this.setState({
+              activeConversationId: null,
+              activeConversation: null,
+              messages: [],
+              verifiedCitation: null,
+            });
+            return;
+          }
           this.setState({
             activeConversation: null,
             messages: [],
@@ -1221,9 +1469,15 @@ export class ChatStoreController {
       const nextMessages = pending
         ? this.mergeLocalOutgoingIntoMessages(combined, pending)
         : combined;
+      const olderActivity = parseServerActivityMap(res.activity, convId);
+      const nextActivityByRunId = mergeRunActivityMaps(
+        this.state.runActivityByRunId,
+        olderActivity,
+      );
       this.setState({
         messages: nextMessages,
         messagesNextCursor: res.next_cursor ?? null,
+        runActivityByRunId: nextActivityByRunId,
         loadingOlderMessages: false,
       });
       void this.hydrateQuickCheckChoices(convId, older);
@@ -1325,6 +1579,7 @@ export class ChatStoreController {
       );
       if (ep !== this.epoch) return false;
       this.deleteLocalOutgoing(conversationId);
+      this.clearRememberedConversationById(conversationId);
       const nextList = this.state.conversations.filter(
         (c) => c.id !== conversationId,
       );
@@ -1333,7 +1588,11 @@ export class ChatStoreController {
         this.stopRunWatch();
         this.turnAbort?.abort();
         this.turnAbort = null;
+        this.clarificationAbort?.abort();
+        this.clarificationAbort = null;
         this.submittingLock = false;
+        this.clarificationSubmittingLock = false;
+        this.pendingClarificationAttempt = null;
         this.setState({
           conversations: nextList,
           activeConversationId: null,
@@ -1346,6 +1605,8 @@ export class ChatStoreController {
           progressLabel: null,
           streamingText: "",
           submitting: false,
+          submittingClarificationId: null,
+          clarificationDraft: null,
           pendingTurnRetry: null,
           pendingDecisionRetry: null,
           verifiedCitation: null,
@@ -1374,8 +1635,127 @@ export class ChatStoreController {
 
   /* ========================= Composer State ========================= */
 
+  private persistPendingClarificationDraft(
+    override: {
+      clarificationDraft?: ChatClarificationDraft | null;
+      draftText?: string;
+    } = {},
+  ) {
+    const userId = this.state.userId;
+    const run = this.state.activeRun;
+    if (
+      !userId ||
+      !run ||
+      run.status !== "awaiting_approval" ||
+      run.approval ||
+      !run.clarification
+    ) {
+      return;
+    }
+    const clarificationId = run.clarification.id;
+    const expectedKey = `${run.run_id}:${clarificationId}`;
+    const rawDraft =
+      override.clarificationDraft !== undefined
+        ? override.clarificationDraft
+        : this.state.clarificationDraft;
+    const clarificationDraft =
+      rawDraft && rawDraft.key === expectedKey ? rawDraft : null;
+    const composerDraftText =
+      override.draftText !== undefined
+        ? override.draftText
+        : this.state.draftText;
+
+    writeStoredPendingClarificationDraft({
+      userId,
+      runId: run.run_id,
+      clarificationId,
+      clarificationDraft,
+      composerDraftText,
+    });
+  }
+
+  private restorePendingClarificationDraft(run: ChatRun): {
+    clarificationDraft?: ChatClarificationDraft;
+    draftText?: string;
+  } {
+    const userId = this.state.userId;
+    if (
+      !userId ||
+      run.status !== "awaiting_approval" ||
+      run.approval ||
+      !run.clarification
+    ) {
+      return {};
+    }
+    const stored = readStoredPendingClarificationDraft(
+      userId,
+      run.run_id,
+      run.clarification.id,
+    );
+    if (!stored) return {};
+    const patch: {
+      clarificationDraft?: ChatClarificationDraft;
+      draftText?: string;
+    } = {};
+    if (!this.state.clarificationDraft && stored.clarificationDraft) {
+      patch.clarificationDraft = stored.clarificationDraft;
+    }
+    if (!this.state.draftText && stored.composerDraftText) {
+      patch.draftText = stored.composerDraftText;
+    }
+    return patch;
+  }
+
   setDraftText(text: string) {
     this.setState({ draftText: text });
+    this.persistPendingClarificationDraft({ draftText: text });
+  }
+
+  setClarificationDraft(draft: ChatClarificationDraft | null) {
+    this.setState({ clarificationDraft: draft });
+    this.persistPendingClarificationDraft({ clarificationDraft: draft });
+  }
+
+  rememberReaderConversation(documentId: string, conversationId: string) {
+    const userId = this.state.userId;
+    if (!userId || !documentId || !conversationId) return;
+    const map = readStoredReaderConversationMap(userId);
+    if (map[documentId] === conversationId) return;
+    delete map[documentId];
+    map[documentId] = conversationId;
+    writeStoredReaderConversationMap(userId, map);
+  }
+
+  clearReaderConversation(documentId: string) {
+    const userId = this.state.userId;
+    if (!userId || !documentId) return;
+    const map = readStoredReaderConversationMap(userId);
+    if (!(documentId in map)) return;
+    delete map[documentId];
+    writeStoredReaderConversationMap(userId, map);
+  }
+
+  private clearRememberedConversationById(conversationId: string) {
+    const userId = this.state.userId;
+    if (!userId || !conversationId) return;
+    const map = readStoredReaderConversationMap(userId);
+    let changed = false;
+    for (const [docId, cid] of Object.entries(map)) {
+      if (cid === conversationId) {
+        delete map[docId];
+        changed = true;
+      }
+    }
+    if (changed) {
+      writeStoredReaderConversationMap(userId, map);
+    }
+  }
+
+  getRememberedReaderConversation(documentId: string): string | null {
+    const userId = this.state.userId;
+    if (!userId || !documentId) return null;
+    const map = readStoredReaderConversationMap(userId);
+    return map[documentId] ?? null;
   }
 
   setSelectedModel(modelId: string) {
@@ -2401,15 +2781,9 @@ export class ChatStoreController {
 
       const initialActivity: ChatRunActivity | null =
         !isTerminalRunStatus(run.status) && run.status !== "awaiting_approval"
-          ? {
-              runId: run.run_id,
-              conversationId: run.conversation_id,
-              startedAt: Date.now(),
-              endedAt: null,
-              status: run.status,
-              currentType: null,
-              steps: [],
-            }
+          ? createEmptyRunActivity(run.run_id, run.conversation_id, run.status, {
+              liveStartedAtMs: Date.now(),
+            })
           : null;
 
       this.setState({
@@ -2432,10 +2806,10 @@ export class ChatStoreController {
         submitting: false,
         progressLabel:
           run.status === "awaiting_approval"
-            ? "Tạm dừng chờ bạn xác nhận"
-            : isTerminalRunStatus(run.status)
-              ? null
-              : "Đang xử lý yêu cầu…",
+            ? run.clarification && !run.approval
+              ? "Chờ bạn làm rõ yêu cầu"
+              : "Tạm dừng chờ bạn xác nhận"
+            : null,
         streamingText: "",
         lastEventId: 0,
       });
@@ -2527,6 +2901,36 @@ export class ChatStoreController {
     }
   }
 
+  private clearClarificationDraftIfStale(run: ChatRun) {
+    const activeClarificationKey =
+      run.status === "awaiting_approval" && !run.approval && run.clarification
+        ? `${run.run_id}:${run.clarification.id}`
+        : null;
+    if (activeClarificationKey === null) {
+      clearStoredPendingClarificationDraft();
+    }
+    const draft = this.state.clarificationDraft;
+    if (!draft || !draft.key.startsWith(`${run.run_id}:`)) return undefined;
+    if (draft.key !== activeClarificationKey) {
+      clearStoredPendingClarificationDraft();
+      return null;
+    }
+    return undefined;
+  }
+
+  async reconcileActiveRun() {
+    const conv = this.state.activeConversation;
+    if (!conv?.active_run_id) return;
+    if (
+      this.state.activeRun?.run_id === conv.active_run_id &&
+      (this.state.activeRun.status === "awaiting_approval" ||
+        isTerminalRunStatus(this.state.activeRun.status))
+    ) {
+      return;
+    }
+    await this.attachAndWatchRun(conv.active_run_id, conv.id);
+  }
+
   private async attachAndWatchRun(runId: string, conversationId: string) {
     const ep = this.epoch;
     try {
@@ -2534,9 +2938,19 @@ export class ChatStoreController {
       if (ep !== this.epoch || this.state.activeConversationId !== conversationId) {
         return;
       }
+      const nextDraft = this.clearClarificationDraftIfStale(run);
+      const restoredDraft =
+        nextDraft === null ? {} : this.restorePendingClarificationDraft(run);
       this.setState({
         activeRun: run,
         runsById: this.recordRun(run),
+        ...(nextDraft === null ? { clarificationDraft: null } : restoredDraft),
+        progressLabel:
+          run.status === "awaiting_approval"
+            ? run.clarification && !run.approval
+              ? "Chờ bạn làm rõ yêu cầu"
+              : "Tạm dừng chờ bạn xác nhận"
+            : null,
       });
       if (isTerminalRunStatus(run.status)) {
         await this.refreshConversationAfterRun(conversationId, {
@@ -2546,7 +2960,15 @@ export class ChatStoreController {
         void this.watchRun(run);
       }
     } catch (err: unknown) {
-      if (err instanceof ApiError) this.handleAuthFailure(err);
+      if (ep !== this.epoch || this.state.activeConversationId !== conversationId) {
+        return;
+      }
+      if (err instanceof ApiError) {
+        if (this.handleAuthFailure(err)) return;
+        this.setState({
+          error: { code: err.code, status: err.status, message: err.message },
+        });
+      }
     }
   }
 
@@ -2565,28 +2987,21 @@ export class ChatStoreController {
     let currentActivity: ChatRunActivity = existingActivity
       ? {
           ...existingActivity,
-          endedAt: null,
+          liveStartedAtMs: existingActivity.liveStartedAtMs ?? Date.now(),
           status: initialRun.status,
           currentType:
-            existingActivity.currentType === "approval.required"
+            existingActivity.currentType === "approval.required" ||
+            existingActivity.currentType === "clarification.required"
               ? null
               : existingActivity.currentType,
         }
-      : {
-          runId,
-          conversationId: convId,
-          startedAt: Date.now(),
-          endedAt: null,
-          status: initialRun.status,
-          currentType: null,
-          steps: [],
-        };
+      : createEmptyRunActivity(runId, convId, initialRun.status, {
+          liveStartedAtMs: Date.now(),
+        });
 
     let lastEventId =
       this.state.activeRun?.run_id === runId ? this.state.lastEventId : 0;
-    const seenEventIds = new Set<number>(
-      currentActivity.steps.map((s) => s.eventId),
-    );
+    const seenEventIds = new Set<number>(currentActivity.seenEventIds);
     for (const id of seenEventIds) {
       if (id > lastEventId) lastEventId = id;
     }
@@ -2687,12 +3102,13 @@ export class ChatStoreController {
         currentActivity = {
           ...currentActivity,
           status: latest.status,
-          endedAt: isSettled ? Date.now() : null,
         };
 
+        const nextDraft = this.clearClarificationDraftIfStale(latest);
         this.setState({
           activeRun: latest,
           runsById: this.recordRun(latest),
+          ...(nextDraft === null ? { clarificationDraft: null } : {}),
           runActivity: currentActivity,
           runActivityByRunId: {
             ...this.state.runActivityByRunId,
@@ -2700,7 +3116,12 @@ export class ChatStoreController {
           },
           lastEventId,
           ...(latest.status === "awaiting_approval"
-            ? { progressLabel: "Tạm dừng chờ bạn xác nhận" }
+            ? {
+                progressLabel:
+                  latest.clarification && !latest.approval
+                    ? "Chờ bạn làm rõ yêu cầu"
+                    : "Tạm dừng chờ bạn xác nhận",
+              }
             : isTerminalRunStatus(latest.status)
               ? { progressLabel: null }
               : {}),
@@ -2778,10 +3199,25 @@ export class ChatStoreController {
         { settledRunId: options.settledRunId ?? null },
       );
       if (this.state.activeConversationId === conversationId) {
+        const serverActivity = parseServerActivityMap(
+          res.activity,
+          conversationId,
+        );
+        const nextActivityByRunId = mergeRunActivityMaps(
+          this.state.runActivityByRunId,
+          serverActivity,
+        );
+        const nextRunActivity =
+          this.state.runActivity &&
+          nextActivityByRunId[this.state.runActivity.runId]
+            ? nextActivityByRunId[this.state.runActivity.runId]
+            : this.state.runActivity;
         this.setState({
           activeConversation: res.conversation,
           messages: reconciledMessages,
           messagesNextCursor: res.next_cursor ?? null,
+          runActivity: nextRunActivity,
+          runActivityByRunId: nextActivityByRunId,
           streamingText: "",
         });
       }
@@ -2803,9 +3239,11 @@ export class ChatStoreController {
       ) {
         return;
       }
+      const nextDraft = this.clearClarificationDraftIfStale(latest);
       this.setState({
         activeRun: latest,
         runsById: this.recordRun(latest),
+        ...(nextDraft === null ? { clarificationDraft: null } : {}),
       });
       if (isTerminalRunStatus(latest.status) || latest.status === "awaiting_approval") {
         await this.refreshConversationAfterRun(latest.conversation_id, {
@@ -2828,7 +3266,11 @@ export class ChatStoreController {
     if (!run || this.state.cancelling) return;
     const ep = this.epoch;
     this.stopRunWatch();
-    this.setState({ cancelling: true });
+    this.clarificationAbort?.abort();
+    this.clarificationAbort = null;
+    this.clarificationSubmittingLock = false;
+    this.pendingClarificationAttempt = null;
+    this.setState({ cancelling: true, submittingClarificationId: null });
     try {
       const updated = await cancelChatRun(run.run_id, {
         csrfToken: this.csrfToken,
@@ -2839,13 +3281,14 @@ export class ChatStoreController {
           ? {
               ...this.state.runActivity,
               status: updated.status,
-              endedAt: isTerminalRunStatus(updated.status) ? Date.now() : null,
             }
           : this.state.runActivity;
+      const nextDraft = this.clearClarificationDraftIfStale(updated);
       this.setState({
         activeRun: updated,
         runsById: this.recordRun(updated),
         runActivity: finishedActivity,
+        ...(nextDraft === null ? { clarificationDraft: null } : {}),
         ...(finishedActivity
           ? {
               runActivityByRunId: {
@@ -2982,6 +3425,167 @@ export class ChatStoreController {
           },
         });
       }
+    }
+  }
+
+  /* ========================= Clarification Response ========================= */
+
+  async submitClarification(
+    runId: string,
+    clarificationId: string,
+    kind: ChatClarificationKind,
+    value: string | null,
+  ): Promise<boolean> {
+    if (
+      this.clarificationSubmittingLock ||
+      this.state.submittingClarificationId ||
+      this.state.cancelling
+    ) {
+      return false;
+    }
+    if (
+      this.state.activeRun?.run_id !== runId ||
+      this.state.activeRun?.clarification?.id !== clarificationId
+    ) {
+      return false;
+    }
+
+    const ep = this.epoch;
+    const convEp = this.conversationEpoch;
+    const normalizedValue =
+      kind === "skip"
+        ? null
+        : typeof value === "string"
+          ? value.normalize("NFC").trim()
+          : null;
+
+    if (kind !== "skip" && !normalizedValue) {
+      return false;
+    }
+
+    const fingerprint = JSON.stringify([
+      runId,
+      clarificationId,
+      kind,
+      normalizedValue,
+    ]);
+    const idempotencyKey =
+      this.pendingClarificationAttempt &&
+      this.pendingClarificationAttempt.fingerprint === fingerprint
+        ? this.pendingClarificationAttempt.idempotencyKey
+        : generateChatIdempotencyKey("clarify");
+    this.pendingClarificationAttempt = { fingerprint, idempotencyKey };
+
+    this.clarificationAbort?.abort();
+    const controller = new AbortController();
+    this.clarificationAbort = controller;
+    this.clarificationSubmittingLock = true;
+
+    this.setState({
+      submittingClarificationId: clarificationId,
+      error: null,
+    });
+
+    try {
+      const updated = await submitChatRunClarification(
+        runId,
+        {
+          clarification_id: clarificationId,
+          kind,
+          value: normalizedValue,
+        },
+        {
+          idempotencyKey,
+          csrfToken: this.csrfToken,
+          signal: controller.signal,
+        },
+      );
+      if (this.clarificationAbort === controller) {
+        this.clarificationAbort = null;
+        this.clarificationSubmittingLock = false;
+      }
+      if (
+        controller.signal.aborted ||
+        ep !== this.epoch ||
+        convEp !== this.conversationEpoch
+      ) {
+        if (this.state.submittingClarificationId === clarificationId) {
+          this.setState({ submittingClarificationId: null });
+        }
+        return false;
+      }
+
+      this.pendingClarificationAttempt = null;
+      const nextDraft = this.clearClarificationDraftIfStale(updated);
+
+      this.setState({
+        activeRun: updated,
+        runsById: this.recordRun(updated),
+        submittingClarificationId: null,
+        ...(nextDraft === null ? { clarificationDraft: null } : {}),
+        error: null,
+        progressLabel:
+          updated.status === "awaiting_approval"
+            ? updated.clarification && !updated.approval
+              ? "Chờ bạn làm rõ yêu cầu"
+              : "Tạm dừng chờ bạn xác nhận"
+            : null,
+      });
+
+      if (isTerminalRunStatus(updated.status)) {
+        await this.refreshConversationAfterRun(updated.conversation_id, {
+          settledRunId: updated.run_id,
+        });
+      } else if (updated.status !== "awaiting_approval") {
+        void this.watchRun(updated);
+      }
+      return true;
+    } catch (err: unknown) {
+      if (this.clarificationAbort === controller) {
+        this.clarificationAbort = null;
+        this.clarificationSubmittingLock = false;
+      }
+      if (
+        controller.signal.aborted ||
+        ep !== this.epoch ||
+        convEp !== this.conversationEpoch
+      ) {
+        if (this.state.submittingClarificationId === clarificationId) {
+          this.setState({ submittingClarificationId: null });
+        }
+        return false;
+      }
+      this.setState({ submittingClarificationId: null });
+      if (err instanceof ApiError) {
+        if (this.handleAuthFailure(err)) return false;
+        if (err.status === 409) {
+          this.pendingClarificationAttempt = null;
+          void this.refreshActiveRun();
+          this.setState({
+            toast:
+              err.message ||
+              "Trạng thái câu hỏi làm rõ đã thay đổi. Đang tải lại lượt chạy.",
+          });
+          return false;
+        }
+        if (err.status < 500) {
+          this.pendingClarificationAttempt = null;
+        }
+        this.setState({
+          error: { code: err.code, status: err.status, message: err.message },
+        });
+      } else {
+        // Keep pendingClarificationAttempt so retrying the exact same answer reuses Idempotency-Key.
+        this.setState({
+          error: {
+            code: "NETWORK_INTERRUPTED",
+            message:
+              "Mất kết nối khi gửi câu trả lời làm rõ. Kiểm tra mạng và thử lại.",
+            retryable: true,
+          },
+        });
+      }
+      return false;
     }
   }
 

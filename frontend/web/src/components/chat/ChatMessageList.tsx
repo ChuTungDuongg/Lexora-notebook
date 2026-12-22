@@ -31,7 +31,10 @@ import {
   type ChatMessageProposal,
   type ChatRun,
 } from "@/lib/chat-api";
-import type { ChatRunActivity } from "@/lib/chat-activity";
+import {
+  getVisibleActivitySteps,
+  type ChatRunActivity,
+} from "@/lib/chat-activity";
 import {
   isLocalOutgoingMessage,
   type ChatDraftQuote,
@@ -43,10 +46,6 @@ import { useLocale } from "@/lib/i18n";
 import { cn, formatTimestamp } from "@/lib/utils";
 import { ChatAttachmentImage } from "./ChatAttachmentImage";
 import { ChatBlockRenderer } from "./ChatBlockRenderer";
-import {
-  ChatCitationSourcesAccordion,
-  buildCompactCitationIndex,
-} from "./ChatCitationChip";
 import { parseFlashcardBlock } from "./ChatFlashcard";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatProposalCard } from "./ChatProposalCard";
@@ -83,7 +82,6 @@ export function ChatMessageList({
   loadingOlderMessages,
   onLoadOlder,
   activeRun,
-  runsById,
   runActivity,
   runActivityByRunId,
   practiceStateByKey,
@@ -226,18 +224,12 @@ export function ChatMessageList({
     setShowScrollBottom(false);
   }, []);
 
-  // Only auto-scroll if the user was ALREADY at the bottom (never hijack reading old messages!).
+  // Only auto-scroll on new messages if the user was ALREADY at the bottom (never scroll on activity events!).
   useEffect(() => {
     if (pinnedToBottomRef.current) {
       scrollToBottom(true);
     }
-  }, [
-    messages.length,
-    runActivity?.steps.length,
-    runActivity?.currentType,
-    activeRun?.status,
-    scrollToBottom,
-  ]);
+  }, [messages.length, scrollToBottom]);
 
   const handleCopyMessage = async (msg: ChatMessage) => {
     const text =
@@ -346,6 +338,7 @@ export function ChatMessageList({
   const renderResearchCallsCard = (run: ChatRun) => {
     const calls = run.usage?.calls;
     if (!Array.isArray(calls) || calls.length === 0) return null;
+    const isMultiStep = calls.length > 1;
     const hasPartialFailure =
       run.status === "failed" ||
       run.status === "insufficient_evidence" ||
@@ -367,11 +360,17 @@ export function ChatMessageList({
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="font-semibold text-ink">
-            {vi
-              ? `Nghiên cứu nhiều bước · ${calls.length} lượt gọi`
-              : `Multi-step research · ${calls.length} calls`}
-          </span>
+          {isMultiStep ? (
+            <span className="font-semibold text-ink">
+              {vi
+                ? `Nghiên cứu nhiều bước · ${calls.length} lượt gọi`
+                : `Multi-step research · ${calls.length} calls`}
+            </span>
+          ) : (
+            <span className="font-medium text-ink-secondary">
+              {vi ? "1 lượt gọi" : "1 call"}
+            </span>
+          )}
           <div className="flex flex-wrap items-center gap-1">
             {run.is_simulated ? (
               <Badge tone="warning">{vi ? "Mô phỏng" : "Simulated"}</Badge>
@@ -391,13 +390,14 @@ export function ChatMessageList({
             ) : null}
           </div>
         </div>
-        <ol className="space-y-1">
+        <ul className="list-none space-y-1">
           {calls.map((call, cIdx) => {
             const isStepIssue =
               call.billing_status === "released" ||
               call.billing_status === "unknown" ||
               call.billing_status === "failed" ||
               call.billing_status === "cancelled";
+            const cleanStep = call.step.replace(/^\d+\.\s*/, "");
             return (
               <li
                 key={`${run.run_id}-call-${cIdx}`}
@@ -405,7 +405,7 @@ export function ChatMessageList({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface px-2 py-1"
               >
                 <span className="min-w-0 truncate font-medium text-ink">
-                  {cIdx + 1}. {call.step}
+                  {isMultiStep ? `${cIdx + 1}. ${cleanStep}` : cleanStep}
                 </span>
                 <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px]">
                   <span
@@ -427,7 +427,7 @@ export function ChatMessageList({
               </li>
             );
           })}
-        </ol>
+        </ul>
       </div>
     );
   };
@@ -685,22 +685,17 @@ export function ChatMessageList({
                 // Assistant Message
                 const hasBlocks = Array.isArray(msg.blocks) && msg.blocks.length > 0;
                 const firstCitation = msg.citations[0] ?? null;
-                const associatedRun =
-                  (msg.run_id && runsById?.[msg.run_id]) ||
-                  (msg.run_id && activeRun?.run_id === msg.run_id
-                    ? activeRun
-                    : null);
-                const completedActivity =
+                const candidateActivity =
                   msg.run_id && runActivityByRunId?.[msg.run_id]
                     ? runActivityByRunId[msg.run_id]
                     : null;
-
-                // Deduplicate citations strictly by identical locator (version + page + label)
-                // and present them in a collapsed-by-default "N nguồn tham khảo ⌄" summary.
-                const compactCitationIndex = buildCompactCitationIndex(
-                  msg.citations,
-                );
-                const uniqueCitationEntries = compactCitationIndex.unique;
+                const completedActivity =
+                  candidateActivity &&
+                  candidateActivity.runId === msg.run_id &&
+                  (!conversation?.id ||
+                    candidateActivity.conversationId === conversation.id)
+                    ? candidateActivity
+                    : null;
 
                 const msgRev = msg.revision || 1;
                 const practiceKeyFor = (blockId: string) =>
@@ -764,22 +759,47 @@ export function ChatMessageList({
                   };
                 })();
 
+                const showCompletedActivity = Boolean(
+                  completedActivity &&
+                    isTerminalRunStatus(completedActivity.status) &&
+                    getVisibleActivitySteps(completedActivity).length > 0,
+                );
+                const formattedTimestamp = formatTimestamp(
+                  msg.created_at,
+                  locale,
+                );
+
                 return (
                   <article
                     key={msg.id}
                     data-testid="chat-message-assistant"
                     data-message-id={msg.id}
-                    onMouseUp={() => handleMouseUpOnMessage(msg)}
-                    className="group space-y-2.5"
+                    className="group flex w-full flex-col gap-1.5"
                   >
-                    {completedActivity &&
-                    completedActivity.endedAt !== null &&
-                    completedActivity.steps.length > 0 ? (
+                    {showCompletedActivity && completedActivity ? (
                       <ChatCompletedActivitySummary
                         activity={completedActivity}
                         vi={vi}
                       />
-                    ) : null}
+                    ) : (
+                      <div className="mb-1 flex justify-start">
+                        <span
+                          data-testid="chat-message-time"
+                          title={formattedTimestamp}
+                          className="font-mono text-[10px] leading-none text-ink-muted/75"
+                        >
+                          {formattedTimestamp}
+                        </span>
+                      </div>
+                    )}
+
+                    <div
+                      onMouseUp={() => handleMouseUpOnMessage(msg)}
+                      className={cn(
+                        "w-full space-y-2.5 rounded-2xl rounded-bl-md border border-border/75 bg-surface shadow-2xs",
+                        compact ? "px-3.5 py-3" : "px-4 py-3.5 sm:px-5 sm:py-4",
+                      )}
+                    >
 
                     {quickCheckSummary ? (
                       <div
@@ -939,22 +959,6 @@ export function ChatMessageList({
                       )}
                     </div>
 
-                    {/* Collapsible Sources Summary (default collapsed; deduplicated by locator) */}
-                    {uniqueCitationEntries.length > 0 ? (
-                      <ChatCitationSourcesAccordion
-                        messageId={msg.id}
-                        entries={uniqueCitationEntries}
-                        resolvingCitationKey={resolvingCitationKey}
-                        activeCitationId={activeCitationId}
-                        onOpenCitation={onOpenCitation}
-                        compact={compact}
-                        vi={vi}
-                      />
-                    ) : null}
-
-                    {/* Multi-step Research Calls Summary (if run has usage.calls) */}
-                    {associatedRun ? renderResearchCallsCard(associatedRun) : null}
-
                     {/* Assistant Tool Proposal Preview (explicit click only; never auto-executes) */}
                     {onTriggerProposal &&
                     msg.proposal &&
@@ -976,11 +980,36 @@ export function ChatMessageList({
                         onTrigger={() => onTriggerProposal(msg, msg.proposal!)}
                       />
                     ) : null}
+                    </div>
 
-                    {/* Compact Action Bar */}
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[11px] text-ink-muted">
+                    {/* Compact Action Bar (immediately below, outside the card) */}
+                    <div className="flex flex-wrap items-center gap-1 px-1 text-[11px] text-ink-muted">
+                      {capabilities.features.evidence && firstCitation ? (
+                        <button
+                          type="button"
+                          data-testid="chat-save-evidence-btn"
+                          aria-label={vi ? "Lưu nguồn" : "Save evidence"}
+                          onClick={() =>
+                            onSaveEvidence(msg.id, firstCitation.id)
+                          }
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-surface hover:text-ink"
+                        >
+                          <BookmarkPlus className="h-3 w-3" aria-hidden="true" />
+                          <span>{vi ? "Lưu nguồn" : "Save evidence"}</span>
+                        </button>
+                      ) : null}
+
                       <button
                         type="button"
+                        aria-label={
+                          copiedId === msg.id
+                            ? vi
+                              ? "Đã chép"
+                              : "Copied"
+                            : vi
+                              ? "Sao chép"
+                              : "Copy"
+                        }
                         onClick={() => void handleCopyMessage(msg)}
                         className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-surface hover:text-ink"
                       >
@@ -1000,6 +1029,7 @@ export function ChatMessageList({
                       <button
                         type="button"
                         data-testid="chat-quote-msg-btn"
+                        aria-label={vi ? "Hỏi tiếp" : "Follow up"}
                         onClick={() => {
                           const firstTextBlock =
                             msg.blocks.find((b) => b.kind === "text") ??
@@ -1033,25 +1063,12 @@ export function ChatMessageList({
                         <span>{vi ? "Hỏi tiếp" : "Follow up"}</span>
                       </button>
 
-                      {capabilities.features.evidence && firstCitation ? (
-                        <button
-                          type="button"
-                          data-testid="chat-save-evidence-btn"
-                          onClick={() =>
-                            onSaveEvidence(msg.id, firstCitation.id)
-                          }
-                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-surface hover:text-ink"
-                        >
-                          <BookmarkPlus className="h-3 w-3" aria-hidden="true" />
-                          <span>{vi ? "Lưu nguồn" : "Save evidence"}</span>
-                        </button>
-                      ) : null}
-
                       {capabilities.features.regenerate === true ? (
                         <button
                           type="button"
                           disabled={submitting || isRunActive}
                           data-testid="chat-regenerate-btn"
+                          aria-label={vi ? "Tạo lại" : "Regenerate"}
                           onClick={() => onRegenerate(msg)}
                           className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-surface hover:text-ink disabled:opacity-50"
                         >
@@ -1064,6 +1081,7 @@ export function ChatMessageList({
                         <button
                           type="button"
                           data-testid="chat-feedback-btn"
+                          aria-label={vi ? "Góp ý" : "Feedback"}
                           onClick={() => onOpenFeedback(msg.text.slice(0, 220))}
                           className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-surface hover:text-ink"
                         >
@@ -1071,29 +1089,25 @@ export function ChatMessageList({
                           <span>{vi ? "Góp ý" : "Feedback"}</span>
                         </button>
                       ) : null}
-
-                      <span className="ml-auto font-mono text-[10px] opacity-75">
-                        {formatTimestamp(msg.created_at, locale)}
-                      </span>
                     </div>
                   </article>
                 );
               })}
 
-              {/* Active Live SSE Activity (allowlisted server events only, never unvalidated deltas) */}
-              {(isRunActive || submitting) ? (
+              {/* Active Live SSE Activity (only renders once at least one allowlisted server event arrives) */}
+              {isRunActive &&
+              !submitting &&
+              activeRun &&
+              (!conversation?.id ||
+                activeRun.conversation_id === conversation.id) &&
+              runActivity?.runId === activeRun.run_id &&
+              runActivity.conversationId === activeRun.conversation_id &&
+              getVisibleActivitySteps(runActivity).length > 0 ? (
                 <ChatLiveActivityCard
-                  key={!submitting && activeRun ? activeRun.run_id : "submitting"}
-                  activity={
-                    !submitting &&
-                    activeRun &&
-                    runActivity?.runId === activeRun.run_id
-                      ? runActivity
-                      : null
-                  }
-                  status={!submitting && activeRun ? activeRun.status : null}
-                  submitting={submitting}
-                  isSimulated={!submitting ? activeRun?.is_simulated : false}
+                  key={activeRun.run_id}
+                  activity={runActivity}
+                  status={activeRun.status}
+                  isSimulated={activeRun.is_simulated}
                   vi={vi}
                   compact={compact}
                 />

@@ -4,7 +4,7 @@ import pytest
 
 from backend.chat.composition import request, validate, validate_blocks
 from backend.chat.content import safe_block
-from backend.chat.quantities import consistent
+from backend.chat.quantities import consistent, rc3_quantities, same_quantity, table_cells
 
 
 def test_keeps_natural_prose_with_multiple_exact_sources():
@@ -489,6 +489,250 @@ def test_rc21_adaptive_grounding_keeps_background_out_of_document_only_mode():
     answer["supplemental"] = [dict(kind="recommendation", text="Review the hardest concept first.")]
     state, blocks = validate_blocks(json.dumps(answer), {}, rc2=True, question=question)
     assert state == "completed" and blocks[0]["citation_ids"] == []
+
+
+def test_rc3_uses_admitted_table_rows_without_fabricating_quotes():
+    rows = {
+        "a": {"excerpt": "North | Region | Sales (USD) | Growth (%) | 120 | 10",
+              "spans": [{"block_id": "north"}, {"block_id": "sales"}]},
+        "b": {"excerpt": "South | Region | Sales (USD) | Growth (%) | 150 | 25",
+              "spans": [{"block_id": "south"}, {"block_id": "growth"}]},
+        "c": {"excerpt": "Operating costs were not reported."},
+    }
+    claim = dict(kind="fact", support="supported", text="North sold 120 USD and South sold 150 USD.",
+                 evidence=[dict(source="a", quote=None), dict(source="b", quote=None)],
+                 cells=[dict(source="a", column=1), dict(source="b", column=1)])
+    limitation = dict(kind="limitation", support="supported", text="Operating costs were not reported.",
+                      evidence=[dict(source="c", quote=rows["c"]["excerpt"])])
+    answer = dict(route="answer", language="en", follow_up="", requested_count=None, checks=[],
+                  claims=[claim, limitation])
+    _, blocks = validate_blocks(json.dumps(answer), rows, rc2=True, table_refs=True)
+    assert [b["citation_ids"] for b in blocks] == [["a", "b"], ["c"]]
+    assert blocks[0]["text"] == "North · Sales (USD) = 120\nSouth · Sales (USD) = 150"
+    _, blocks = validate_blocks(json.dumps(answer), rows, rc2=True)
+    assert [b["citation_ids"] for b in blocks] == [["c"]]
+    for text, evidence in (
+        ("South sold 170 USD.", claim["evidence"]),
+        ("South sold 150 kg.", claim["evidence"]),
+        (claim["text"], [dict(source="a", quote="South | Sales (USD) | 150")]),
+        ("Costs were reported.", [dict(source="c", quote=None)]),
+        (claim["text"], [dict(source="unadmitted", quote=None)]),
+    ):
+        answer["claims"][0] = dict(claim, text=text, evidence=evidence, cells=[])
+        diagnostics = {}
+        _, blocks = validate_blocks(json.dumps(answer), rows, diagnostics, rc2=True, table_refs=True)
+        assert [b["citation_ids"] for b in blocks] == [["c"]]
+        assert diagnostics["task_outcome"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "operation,text,first,last,expected",
+    [
+        ("difference", "The change was $300.", ("a", "$1,200"), ("b", "$1.500"), None),
+        ("difference", "Variation: -$300.", ("b", "$1,500"), ("a", "$1,200"), None),
+        ("percent_change", "The change was 25%.", ("a", "$1,200"), ("b", "$1,500"), None),
+        ("percent_change", "Variation: -20%.", ("b", "$1,500"), ("a", "$1,200"), None),
+        (None, "The depth was 2 kg.", None, None, "TABLE_CELL_REFERENCE_REQUIRED"),
+        (None, "The contribution was $7.", None, None, "TABLE_CELL_REFERENCE_REQUIRED"),
+        (None, "The budget was €1,200.", None, None, "TABLE_CELL_REFERENCE_REQUIRED"),
+        ("difference", "The change was $7.", ("a", "$1,200"), ("b", "$1,500"),
+         "CALCULATION_RESULT_MISMATCH"),
+        ("difference", "The change was $300.", ("a", "$1,200"), ("b", "$1,520"),
+         "AMBIGUOUS_OR_UNSUPPORTED_OPERAND"),
+        ("difference", "The change was $300.", ("a", "$1,200"), ("other", "$1,500"), "OPERAND_NOT_CITED"),
+        ("difference", "The change was $1,500.", ("a", "$1,200"), ("b", "$2,700"), "DIFFERENT_TABLE_COLUMNS"),
+        ("difference", "The change was $300.", ("a", "$1,200"), ("b", "2 m"), "DIFFERENT_TABLE_COLUMNS"),
+        ("difference", "The change was 300.", ("a", "$1,200"), ("b", "$1,500"),
+         "CALCULATION_RESULT_MISMATCH"),
+        ("percent_change", "The change was 10%.", ("a", "$0"), ("b", "$2,700"), "INVALID_PERCENT_BASE"),
+    ],
+)
+def test_rc3_validates_numeric_evidence_and_calculation(operation, text, first, last, expected):
+    rows = {
+        source: {"excerpt": row, "spans": [{"block_id": "label"}, {"block_id": "cell"}]}
+        for source, row in {
+            "a": "Alpha | Site | Budget in dollars | Costs in dollars | Contribution in dollars | Depth (m)"
+                 " | 1,200 | 0 | N/A | 2",
+            "b": "Beta | Site | Budget in dollars | Costs in dollars | Contribution in dollars | Depth (m)"
+                 " | 1,500 | 2,700 | N/A | 2",
+        }.items()
+    }
+    claim = dict(kind="fact", support="supported", text=text,
+                 evidence=[dict(source=key, quote=None) for key in rows])
+    if operation:
+        claim["calculation"] = dict(operation=operation, baseline=dict(zip(("source", "amount"), first, strict=True)),
+                                    comparison=dict(zip(("source", "amount"), last, strict=True)))
+    answer = dict(route="answer", language="en", follow_up="", requested_count=None, checks=[], claims=[claim])
+    diagnostics = {}
+    status, _ = validate_blocks(json.dumps(answer), rows, diagnostics, rc2=True, table_refs=True)
+    if expected:
+        assert status == "insufficient_evidence"
+        rejection = diagnostics["claim_rejections"][0]
+        assert rejection["id"] == "claim-1"
+        assert rejection["numeric"]["code"] == expected
+        assert rejection["numeric"]["evidence_ids"] == ["a", "b"]
+        assert "Alpha" not in json.dumps(rejection)
+    else:
+        assert status == "completed"
+        assert "claim_rejections" not in diagnostics
+
+
+def test_rc3_matches_table_period_labels_without_treating_them_as_measurements():
+    row = "October | Period | Output (kg) | 20"
+    cell = table_cells(row)[1]
+    admitted = [*rc3_quantities(cell.row), cell.quantity]
+    expected = rc3_quantities("Tháng 10 sản xuất 20 kg.")
+    assert all(any(same_quantity(value, source) for source in admitted) for value in expected)
+    assert not any(same_quantity(rc3_quantities("10")[0], source) for source in admitted)
+    assert not any(same_quantity(rc3_quantities("Tháng 9")[0], source) for source in admitted)
+    assert not same_quantity(rc3_quantities("10 dollars per basket")[0], rc3_quantities("10 dollars")[0])
+
+
+@pytest.mark.parametrize("text,operation", [
+    ("Doanh thu tháng 3 là $1,500, tháng 4 là $1,200.", None),
+    ("Doanh thu giảm 25%.", "percent_change"),
+    ("Lợi nhuận tăng $300.", "difference"),
+])
+def test_rc3_does_not_publish_unverified_table_relationships(text, operation):
+    rows = {
+        key: dict(excerpt=f"{month} | Period | Revenue in dollars | {amount}",
+                  spans=[dict(block_id=key), dict(block_id="column")])
+        for key, month, amount in [("a", "March", "1,200"), ("b", "April", "1,500")]
+    }
+    rows["c"] = dict(excerpt="Operating costs were not reported.")
+    claim = dict(kind="fact", support="supported", text=text,
+                 evidence=[dict(source=key, quote=None) for key in ("a", "b")])
+    if operation:
+        claim["calculation"] = dict(operation=operation, baseline=dict(source="a", amount="$1,200"),
+                                    comparison=dict(source="b", amount="$1,500"))
+    limitation = dict(kind="limitation", support="supported", text="Không có số liệu chi phí.",
+                      evidence=[dict(source="c", quote=rows["c"]["excerpt"])])
+    answer = dict(route="answer", language="vi", follow_up="", requested_count=None,
+                  checks=[], claims=[claim, limitation])
+    status, blocks = validate_blocks(json.dumps(answer), rows, rc2=True, table_refs=True)
+    assert status == "completed"
+    assert text not in [block["text"] for block in blocks]
+    assert blocks[-1]["text"] == limitation["text"]
+    if operation:
+        assert blocks[0]["citation_ids"] == ["a", "b"]
+        assert blocks[0]["text"] == (
+            "Revenue in dollars · March (1,200) → April (1,500). Thay đổi "
+            + ("+25 %." if operation == "percent_change" else "+300 $.")
+        )
+
+
+@pytest.mark.parametrize("operation,first,last,expected", [
+    ("difference", ("a", 1), ("b", 1), "−3 kg"),
+    ("difference", ("b", 1), ("a", 1), "+3 kg"),
+    ("percent_change", ("a", 1), ("b", 1), "−25 %"),
+    ("difference", ("a", 2), ("b", 2), "0 kg"),
+    ("difference", ("a", 1), ("b", 2), "DIFFERENT_TABLE_COLUMNS"),
+    ("percent_change", ("a", 3), ("b", 3), "INVALID_PERCENT_BASE"),
+    ("difference", ("a", 1), ("b", 4), "AMBIGUOUS_OR_UNSUPPORTED_OPERAND"),
+])
+def test_rc3_structured_comparison_uses_the_referenced_cells(operation, first, last, expected):
+    rows = {
+        key: dict(excerpt=row, spans=[dict(block_id=key), dict(block_id="column")])
+        for key, row in [
+            ("b", "South | Site | Input (kg) | Output (kg) | Waste (kg) | Loss (kg) | 9 | 12 | 2 | N/A"),
+            ("a", "North | Site | Input (kg) | Output (kg) | Waste (kg) | Loss (kg) | 12 | 12 | 0 | N/A"),
+        ]
+    }
+    claim = dict(kind="fact", support="supported", text="Khối lượng đầu ra tăng 999 kg.",
+                 evidence=[dict(source=key, quote=None) for key in rows], cells=[],
+                 calculation=dict(operation=operation,
+                                  baseline=dict(source=first[0], column=first[1]),
+                                  comparison=dict(source=last[0], column=last[1])))
+    answer = dict(route="answer", language="vi", follow_up="", requested_count=None, checks=[], claims=[claim])
+    diagnostics = {}
+    status, blocks = validate_blocks(json.dumps(answer), rows, diagnostics, rc2=True, table_refs=True)
+    if expected.isupper():
+        assert status == "insufficient_evidence"
+        assert diagnostics["claim_rejections"][0]["numeric"]["code"] == expected
+    else:
+        assert status == "completed"
+        assert blocks[0]["citation_ids"] == [first[0], last[0]]
+        assert "999" not in blocks[0]["text"]
+        assert f"Thay đổi {expected}." in blocks[0]["text"]
+
+
+def test_rc3_renders_shared_table_operands_once_and_keeps_distinct_metrics():
+    rows = {
+        key: dict(excerpt=row, spans=[dict(block_id=key), dict(block_id="columns")])
+        for key, row in [
+            ("a", "North | Site | Input (kg) | Output (kg) | 12 | 8"),
+            ("b", "South | Site | Input (kg) | Output (kg) | 9 | 8"),
+        ]
+    }
+    common = dict(kind="fact", support="supported", text="")
+    both = [dict(source=key, quote=None) for key in rows]
+    claims = [
+        dict(common, cells=[dict(source="a", column=1)], evidence=[both[0]]),
+        dict(common, cells=[dict(source="b", column=1)], evidence=[both[1]]),
+        dict(common, cells=[dict(source="a", column=2)], evidence=[both[0]]),
+    ]
+    for operation in ("difference", "percent_change"):
+        claims.append(dict(common, evidence=both, calculation=dict(
+            operation=operation, baseline=dict(source="a", column=1), comparison=dict(source="b", column=1),
+        )))
+    answer = dict(route="answer", language="vi", follow_up="", requested_count=None, checks=[], claims=claims)
+    status, blocks = validate_blocks(json.dumps(answer), rows, rc2=True, table_refs=True)
+    assert status == "completed"
+    assert [(block["text"], block["citation_ids"]) for block in blocks] == [
+        ("Input (kg) · North (12) → South (9). Thay đổi −3 kg, −25 %.", ["a", "b"]),
+        ("North · Output (kg) = 8", ["a"]),
+    ]
+
+
+def test_rc3_repair_preserves_citations_through_reader_block_decoding():
+    from backend.chat.content import plain, safe_block
+    from backend.chat.delivery import combine
+
+    previous = [plain("A verified original fact.", 1, ["old"])]
+    additions = [plain("A verified new fact.", 1, ["new"]), plain("A separate fact.", 2, ["another"])]
+    blocks = [safe_block(block) for block in combine(previous, additions)]
+    assert [block["block_id"] for block in blocks] == ["b1", "b3", "b2"]
+    assert [block["citation_ids"] for block in blocks] == [["old"], ["new"], ["another"]]
+
+
+def test_rc3_legacy_quiz_gate_cannot_discard_a_verified_study_plan():
+    answer = dict(
+        route="answer", language="en", claims=[], follow_up="", grounding="general",
+        requested_count=None, checks=[], needs_quiz_results=True,
+        study_plan=dict(steps=[dict(minutes=5, activity="Review the worked example.", evidence=[])]),
+    )
+    diagnostics = {}
+    _, blocks = validate_blocks(json.dumps(answer), {}, diagnostics, rc2=True, table_refs=True,
+                                question="I have 5 minutes to review.")
+    assert diagnostics["legacy_quiz_gate_ignored"] is True
+    assert any("Review the worked example." in block["text"] for block in blocks)
+    _, legacy = validate_blocks(json.dumps(answer), {}, rc2=True, question="I have 5 minutes to review.")
+    assert "don't have submitted quiz results" in legacy[0]["text"]
+
+
+def test_rc3_documents_only_study_plan_requires_citations_and_respects_time():
+    question = "Plan 10 minutes of practice using only this document."
+    quote = "The review starts with a worked example."
+    hits = {"a": {"excerpt": quote}}
+    answer = dict(route="answer", language="en", claims=[], follow_up="", grounding="strict",
+                  requested_count=None, checks=[], supplemental=[dict(kind="recommendation", text="Use external notes.")],
+                  study_plan=dict(steps=[dict(minutes=10, activity="Rework the solved example.",
+                                              evidence=[dict(source="a", quote=quote)])]))
+    diagnostics = {}
+    _, blocks = validate_blocks(json.dumps(answer), hits, diagnostics, rc2=True, table_refs=True,
+                                question=question, knowledge_scope="documents")
+    assert len(blocks) == 1 and blocks[0]["citation_ids"] == ["a"]
+    assert "10 min" in blocks[0]["text"]
+    for step in (
+        dict(minutes=11, evidence=[dict(source="a", quote=quote)]),
+        dict(minutes=10, evidence=[]),
+        dict(minutes=10, evidence=[dict(source="unauthorized", quote=quote)]),
+    ):
+        answer["study_plan"]["steps"][0].update(step)
+        status, blocks = validate_blocks(json.dumps(answer), hits, rc2=True, table_refs=True,
+                                        question=question, knowledge_scope="documents")
+        assert status == "insufficient_evidence"
+        assert not blocks[0]["citation_ids"]
 
 
 def test_scoped_reading_task_is_shared_and_ineligible_for_explicit_visuals():

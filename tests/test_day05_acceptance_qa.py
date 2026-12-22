@@ -512,6 +512,28 @@ def test_expired_sessions_all_endpoints(w):
     assert w.provider.call_count() == 0
 
 
+def test_daily_usage_is_scoped_to_plan_tokens_and_fills_empty_utc_days(w):
+    w.configure('daily-charged', actual=18)
+    assert w.create('daily-charged')['status'] == 'settled'
+    w.clock[0] += 2 * 24 * 60 * 60
+    w.configure('daily-hold', hold=30)
+    assert w.create('daily-hold', dispatch=False)['status'] == 'held'
+    path = '/api/user/usage/daily?days=3'
+    response = w.clients['a'].get(path)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        'timezone': 'UTC',
+        'days': [
+            {'date': '2026-12-19', 'tokens': 18},
+            {'date': '2026-12-20', 'tokens': 0},
+            {'date': '2026-12-21', 'tokens': 0},
+        ],
+    }
+    assert [day['tokens'] for day in w.clients['b'].get(path).json()['days']] == [0, 0, 0]
+    assert w.clients['admin'].get(path).status_code == 403
+    assert w.clients['a'].get('/api/user/usage/daily?days=367').status_code == 422
+
+
 @pytest.mark.parametrize('who,expected', [('a', 200), ('b', 200), ('admin', 403), ('staff', 403), ('expired', 401)])
 def test_operation_list_route_contract_and_isolation(w, who, expected):
     w.configure('list-owner')

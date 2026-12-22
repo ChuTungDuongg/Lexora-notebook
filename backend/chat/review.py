@@ -42,7 +42,7 @@ def prepare(model: str, data: Row, step: int = 1, approved: list[str] | None = N
     return body
 
 
-def reserve_step(chat: Any, ctx: Any, rid: str, step: int, body: bytes) -> None:
+def reserve_step(chat: Any, ctx: Any, rid: str, step: int, body: bytes, *, agentic: bool = False) -> None:
     with chat.db.transaction() as c:
         one(c, "SELECT id FROM users WHERE id=%s FOR NO KEY UPDATE", (ctx.user.id,))
         r = chat.validate(c, ctx, rid)
@@ -53,12 +53,14 @@ def reserve_step(chat: Any, ctx: Any, rid: str, step: int, body: bytes) -> None:
                      WHERE m.run_id=%s AND m.operation_id=%s AND o.owner_id=%s""",
             (rid, r["operation_id"], ctx.user.id),
         )
-        if prev["step"] != step - 1 or prev["status"] != "settled" or now - r["created_at"] >= 90:
+        timeout = 900 if agentic else 90
+        if prev["step"] != step - 1 or prev["status"] != "settled" or now - r["created_at"] >= timeout:
             raise fail("REVIEW_STOPPED", 409)
-        reserve = max(chat.settings.ai_default_qa_hold, len(body) + OUTPUT + 256)
+        output = json.loads(body)["max_output_tokens"] if agentic else OUTPUT
+        reserve = max(chat.settings.ai_default_qa_hold, len(body) + output + 256)
         totals = aggregate(c, rid, ctx.user.id)
         if (
-            reserve > RESEARCH_LIMIT // 3
+            not agentic and reserve > RESEARCH_LIMIT // 3
             or totals["provider_tokens"] is None
             or totals["provider_tokens"] + reserve > RESEARCH_LIMIT
         ):
@@ -83,7 +85,7 @@ def reserve_step(chat: Any, ctx: Any, rid: str, step: int, body: bytes) -> None:
         c.execute("UPDATE ai_operations SET is_simulated=%s WHERE id=%s", (int(r["simulated"]), op["id"]))
         c.execute(
             "INSERT INTO chat_meter(operation_id,model,prompt_version,run_id,step) VALUES(%s,%s,%s,%s,%s)",
-            (op["id"], r["model"], "review-1", rid, step),
+            (op["id"], r["model"], "reader-rc3" if agentic else "review-1", rid, step),
         )
         c.execute("UPDATE chat_runs SET operation_id=%s WHERE id=%s", (op["id"], rid))
 

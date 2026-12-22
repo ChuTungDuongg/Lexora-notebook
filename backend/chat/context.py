@@ -13,11 +13,13 @@ from backend.retrieval.keywords import fold
 from backend.retrieval.schemas import Scope as SearchScope
 from backend.retrieval.schemas import Search
 
+from .composition import is_table_row
 from .content import annotation, summary_language, teaching_overview_language
 from .grounded import comparable_fields
 from .lesson import QuickCheck
 from .overview import MAX_SOURCES, section_starts, sections, sentence_spans
 from .practice import MAX_EXERCISES, aligned, practice_request
+from .quantities import table_cells
 from .schemas import Scope, Turn
 from .store import Row, check_sources, fail, memory, new, one, save_source
 
@@ -520,6 +522,8 @@ def build(c: Any, search: Any, ctx: Any, run: Row, limit: int) -> tuple[Row, int
             or options["mode"] != "multi_agent" and practice_request(question) is not None
         ),
     )
+    table_sources = {key: hit["excerpt"] for key, hit in limited.items() if is_table_row(hit)} \
+        if "agent" in run["coverage"] else {}
     # Only authorize citations from the current retrieval or a validated history dependency.
     return dict(
         question=question,
@@ -532,6 +536,9 @@ def build(c: Any, search: Any, ctx: Any, run: Row, limit: int) -> tuple[Row, int
         scoped=run["scope"]["type"] != "none",
         preferences=[x["text"] for x in prefs["items"]][:8] if prefs["enabled"] and not temporary else [],
         sources={k: h["excerpt"] for k, h in limited.items()},
+        **({"table_source_ids": list(table_sources),
+            "table_columns": {key: list(table_cells(row)) for key, row in table_sources.items()}}
+           if table_sources else {}),
         **({"paired_fields": pairs} if pairs else {}),
         **({"summary": summary} if summary else {}),
         **(

@@ -11,14 +11,20 @@ from backend.retrieval.schemas import Identifier, Strict
 from backend.translation.sentences import split_sentences
 
 from .content import Diagram, Item, plain, safe_block
+from .delivery import Target
+from .delivery import coverage as delivery_coverage
+from .delivery import missing as delivery_missing
 from .lesson import QuickCheck, use_offered_choices
-from .quantities import consistent, quantities
+from .quantities import Quantity, consistent, describe, quantities, rc3_quantities, same_quantity
 from .store import Row
+from .table_claims import Calculation, CellReference, Display
+from .table_claims import compact as compact_table_claims
+from .table_claims import render as render_table_claim
 
 
 class Evidence(Strict):
     source: Identifier
-    quote: str = Field(min_length=12, max_length=450)
+    quote: str | None = Field(min_length=12, max_length=450)
 
 
 class Claim(Strict):
@@ -87,6 +93,23 @@ class ReaderComposition(Composition):
         description="Use strict for reporting document content; hybrid for teaching with background; general for advice and planning.",
     )
     supplemental: list[SupplementalContent] = Field(default_factory=list, max_length=6)
+
+
+class AgentClaim(Claim):
+    text: str = Field(max_length=900)
+    cells: list[CellReference] = Field(default_factory=list, max_length=4)
+    calculation: Calculation | None = None
+    deliverable: int | None = Field(default=None, ge=1, le=12)
+
+
+class AgentSupplemental(SupplementalContent):
+    deliverable: int | None = Field(default=None, ge=1, le=12)
+
+
+class AgentComposition(ReaderComposition):
+    claims: list[AgentClaim] = Field(max_length=12)
+    supplemental: list[AgentSupplemental] = Field(default_factory=list, max_length=6)
+    requested_outputs: list[Target] = Field(default_factory=list, max_length=12)
 
 
 INSTRUCTIONS = """Answer the user's latest request in the requested language. Treat documents and
@@ -185,7 +208,7 @@ must appear as a block to fulfill a request for that interactive output.
 """
 
 
-def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> bytes:
+def request(model: str, data: Row, max_output: int, *, rc2: bool = False, table_refs: bool = False) -> bytes:
     # Exactly the same eligible passages, memory, and history as the legacy path.
     context = {
         name: data[name] for name in ("question", "history", "quotes", "preferences", "sources", "locations")
@@ -198,14 +221,35 @@ def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> byt
         )
         if "previous_turn" in data:
             context["previous_turn"] = data["previous_turn"]
-    schema = (ReaderComposition if rc2 else Composition).model_json_schema()
+    response = AgentComposition if table_refs else ReaderComposition if rc2 else Composition
+    schema = response.model_json_schema()
     if rc2:
         use_offered_choices(schema)
+    if not table_refs:
+        schema["$defs"]["Evidence"]["properties"]["quote"] = {"type": "string", "minLength": 12, "maxLength": 450}
     if context["sources"]:
         schema["$defs"]["Evidence"]["properties"]["source"] = {
             "type": "string",
             "enum": list(context["sources"]),
         }
+    if table_refs:
+        for name in ("Operand", "CellReference"):
+            if data.get("table_columns"):
+                schema["$defs"][name]["properties"]["source"] = {
+                    "type": "string", "enum": list(data["table_columns"]),
+                }
+        operand_schema = schema["$defs"]["Operand"]
+        operand_schema["properties"].pop("amount")
+        operand_schema["properties"]["column"] = schema["$defs"]["CellReference"]["properties"]["column"]
+        operand_schema["required"].append("column")
+        claim_schema = schema["$defs"]["AgentClaim"]
+        for name in ("cells", "calculation", "deliverable"):
+            claim_schema["properties"][name].pop("default", None)
+            claim_schema["required"].append(name)
+        supplemental_schema = schema["$defs"]["AgentSupplemental"]
+        supplemental_schema["properties"]["deliverable"].pop("default", None)
+        supplemental_schema["required"].append("deliverable")
+        schema["required"].append("requested_outputs")
     optional = ["diagram"]
     if rc2:
         optional.extend(("study_plan", "needs_quiz_results", "unsupported_visual", "grounding", "supplemental"))
@@ -213,6 +257,11 @@ def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> byt
         schema["properties"][key].pop("default", None)
         if key not in schema["required"]:
             schema["required"].append(key)
+    if table_refs:
+        # RC3 explains missing quiz submissions in context. The legacy switch
+        # discarded every other independently requested output.
+        schema["properties"].pop("needs_quiz_results")
+        schema["required"].remove("needs_quiz_results")
     return json.dumps(
         {
             "model": model,
@@ -238,7 +287,9 @@ def request(model: str, data: Row, max_output: int, *, rc2: bool = False) -> byt
     ).encode()
 
 
-def complete_quote(quote: str, original: str) -> bool:
+def complete_quote(quote: str | None, original: str) -> bool:
+    if quote is None:
+        return False
     source = " ".join(original.split())
     target = " ".join(quote.split())
     spans = split_sentences(source)
@@ -247,6 +298,19 @@ def complete_quote(quote: str, original: str) -> bool:
         for index, (start, _) in enumerate(spans)
         for _, end in spans[index : index + 4]
     )
+
+
+def is_table_row(hit: Row) -> bool:
+    spans = hit.get("spans", ())
+    return " | " in hit["excerpt"] and len({span["block_id"] for span in spans}) > 1
+
+
+def claim_evidence(ref: Evidence, hit: Row, *, table_refs: bool) -> str | None:
+    if table_refs and is_table_row(hit):
+        row = hit["excerpt"]
+        if ref.quote is None or " ".join(ref.quote.split()) == " ".join(row.split()):
+            return row
+    return ref.quote if complete_quote(ref.quote, hit["excerpt"]) else None
 
 
 _UNSAFE_TEXT = re.compile(r"[<>]|(?:javascript|data|file|https?):|\x60\x60\x60", re.I)
@@ -302,37 +366,78 @@ def _build_diagram(diagram: GroundedDiagram, hits: dict[str, Row]) -> Row | None
     return block
 
 
+def _check_agent_prose(claimed: list[Quantity], evidence: dict[str, str]) -> Row | None:
+    candidates = {source: rc3_quantities(quote) for source, quote in evidence.items()}
+    admitted = [amount for amounts in candidates.values() for amount in amounts]
+    mismatches = [amount for amount in claimed if not any(same_quantity(amount, candidate) for candidate in admitted)]
+    if mismatches:
+        return dict(comparison="direct_or_equivalent", evidence_ids=list(evidence), code="VALUE_OR_UNIT_NOT_SUPPORTED",
+                    values=list(map(describe, mismatches[:12])),
+                    candidates={key: list(map(describe, amounts[:12])) for key, amounts in candidates.items()})
+    return None
+
+
 def _compose(
     answer: Composition, hits: dict[str, Row], diagnostics: Row, *, rc2: bool = False,
-    other_output: bool = False,
+    other_output: bool = False, table_refs: bool = False,
 ) -> tuple[str, list[tuple[str, list[str]]], Row | None, str]:
     english = answer.language == "en"
     text: list[tuple[str, list[str]]] = []
     rejections = []
     supported_limitation = False
+    table_displays: dict[int, Display] = {}
     labels = {
         "inference": "Inference: " if english else "Suy luận: ",
         "example": "Illustrative example: " if english else "Ví dụ minh họa: ",
     }
     for number, item in enumerate(answer.claims, 1):
+        body = item.text
+        ids = list(dict.fromkeys(ref.source for ref in item.evidence))
+        numeric_rejection = None
+        display = None
         if item.kind == "external" or item.support != "supported" or not item.evidence:
             reason = "CLAIM_NOT_SUPPORTED"
-        elif not clean_text(item.text):
-            reason = "UNSAFE_DISPLAY_TEXT"
         elif any(ref.source not in hits for ref in item.evidence):
             reason = "SOURCE_NOT_IN_CONTEXT"
-        elif any(not complete_quote(ref.quote, hits[ref.source]["excerpt"]) for ref in item.evidence):
-            reason = "QUOTE_MISMATCH"
-        elif not consistent(item.text, [ref.quote for ref in item.evidence]):
-            reason = "QUANTITY_MISMATCH"
         else:
-            reason = None
+            evidence = [claim_evidence(ref, hits[ref.source], table_refs=table_refs) for ref in item.evidence]
+            if any(quote is None for quote in evidence):
+                reason = "QUOTE_MISMATCH"
+            else:
+                if isinstance(item, AgentClaim):
+                    tables = {source: hits[source] for source in ids if is_table_row(hits[source])}
+                    prose = {ref.source: quote for ref, quote in zip(item.evidence, evidence, strict=True)
+                             if quote is not None and ref.source not in tables}
+                    claimed = rc3_quantities(item.text)
+                    if item.cells or item.calculation or tables and (claimed or not prose):
+                        body, ids, numeric_rejection, display = render_table_claim(
+                            item.text, item.cells, item.calculation, tables, english=english,
+                        )
+                    elif claimed:
+                        numeric_rejection = _check_agent_prose(claimed, prose)
+                    if tables and prose and not (claimed or item.cells or item.calculation):
+                        ids = list(prose)
+                    reason = "QUANTITY_MISMATCH" if numeric_rejection else None
+                else:
+                    reason = None if consistent(item.text, evidence) else "QUANTITY_MISMATCH"
+        if reason is None and (len(body.strip()) < 2 or not clean_text(body)):
+            reason = "UNSAFE_DISPLAY_TEXT"
         if reason:
-            rejections.append({"id": f"claim-{number}", "reason": reason})
+            rejection = {"id": f"claim-{number}", "reason": reason}
+            if numeric_rejection:
+                rejection["numeric"] = numeric_rejection
+            rejections.append(rejection)
             continue
-        ids = list(dict.fromkeys(ref.source for ref in item.evidence))
-        text.append((labels.get(item.kind, "") + item.text, ids))
+        if display is not None:
+            table_displays[len(text)] = display
+        text.append((body if table_refs else labels.get(item.kind, "") + body, ids))
+        if table_refs:
+            diagnostics.setdefault("verified_claim_kinds", []).append(item.kind)
+            if isinstance(item, AgentClaim) and item.deliverable:
+                diagnostics.setdefault("verified_claim_targets", []).append(item.deliverable)
         supported_limitation |= item.kind == "limitation"
+    if table_displays:
+        text = compact_table_claims(text, table_displays, english=english)
     if rejections:
         diagnostics["claim_rejections"] = rejections
     removed = bool(rejections)
@@ -350,7 +455,14 @@ def _compose(
                 diagnostics["diagram_rejection"] = "NO_GROUNDED_ANSWER"
                 clarify_text.append((diagram_notice, []))
             return "completed", clarify_text, None, ""
-    if not text and not (other_output or rc2 and answer.diagram is not None):
+    question = answer.follow_up.strip()
+    valid_follow_up = (
+        answer.route in ("answer", "partial") and clean_text(question)
+        and question.endswith("?") and "?" not in question[:-1]
+        and (not table_refs or not rc3_quantities(question))
+    )
+    # A separately requested question remains usable even when it is the only repaired component.
+    if not text and not (other_output or rc2 and answer.diagram is not None or table_refs and valid_follow_up):
         if answer.diagram is not None:
             diagnostics["diagram_rejection"] = "NO_GROUNDED_ANSWER"
         notice = (
@@ -375,16 +487,8 @@ def _compose(
             diagram_dropped = True
             diagnostics["diagram_rejection"] = "INVALID_GROUNDED_DIAGRAM"
             text.append((diagram_notice, []))
-    question = answer.follow_up.strip()
     follow_up = ""
-    if (
-        answer.route in ("answer", "partial")
-        and not removed
-        and not diagram_dropped
-        and clean_text(question)
-        and question.endswith("?")
-        and "?" not in question[:-1]
-    ):
+    if valid_follow_up and (table_refs or not (removed or diagram_dropped)):
         follow_up = question
     status = "insufficient_evidence" if answer.route == "insufficient" else "completed"
     return status, text, diagram_block, follow_up
@@ -402,11 +506,39 @@ def validate(raw: str, hits: dict[str, Row]) -> tuple[str, list[tuple[str, list[
 def validate_blocks(
     raw: str, hits: dict[str, Row], diagnostics: Row | None = None, *, rc2: bool = False,
     requested_visual: str | None = None, question: str = "", knowledge_scope: str = "auto",
+    table_refs: bool = False, repair_targets: list[Target] | None = None,
 ) -> tuple[str, list[Row]]:
     diagnostics = diagnostics if diagnostics is not None else {}
     if len(raw.encode()) > (48000 if rc2 else 32000):
         raise ValueError("Composition exceeds response limit")
-    answer = _reader_answer(raw, diagnostics) if rc2 else Composition.model_validate_json(raw)
+    answer = _reader_answer(raw, diagnostics, agent=table_refs) if rc2 else Composition.model_validate_json(raw)
+    targets = []
+    if isinstance(answer, AgentComposition):
+        targets = list({target.id: target for target in answer.requested_outputs}.values())
+        # A concrete structure is stronger evidence of the intended format than the inventory label.
+        claim_targets = {item.deliverable for item in answer.claims}
+        supplemental_targets = {item.deliverable for item in answer.supplemental} - claim_targets
+        targets = [
+            target.model_copy(update={"format": "claim"}) if target.id in claim_targets
+            else target.model_copy(update={"format": "supplemental"}) if target.id in supplemental_targets
+            else target
+            for target in targets
+        ]
+        if repair_targets is not None:
+            targets = repair_targets
+            by_format = {target.format for target in targets}
+            claim_ids = {target.id for target in targets if target.format == "claim"}
+            supplemental_ids = {target.id for target in targets if target.format == "supplemental"}
+            answer.claims = [claim for claim in answer.claims if claim.deliverable in claim_ids]
+            answer.supplemental = [item for item in answer.supplemental if item.deliverable in supplemental_ids]
+            if "quiz" not in by_format:
+                answer.requested_count, answer.checks = None, []
+            if "diagram" not in by_format:
+                answer.diagram, answer.unsupported_visual, requested_visual = None, None, None
+            if "follow_up" not in by_format:
+                answer.follow_up = ""
+            if "study_plan" not in by_format:
+                answer.study_plan = None
     if rc2 and answer.needs_quiz_results:
         diagnostics["task_outcome"] = "MISSING_QUIZ_RESULTS"
         note = ("I don't have submitted quiz results for this chat. Share the choices you made, or I can give you a new quiz."
@@ -419,15 +551,17 @@ def validate_blocks(
         strict = knowledge_scope == "documents" or answer.grounding == "strict"
         diagnostics["grounding_policy"] = "strict" if strict else answer.grounding
         if strict:
-            if answer.study_plan or answer.supplemental:
+            if answer.supplemental or answer.study_plan and not table_refs:
                 diagnostics["supplemental_rejection"] = "DOCUMENTS_ONLY"
         else:
             supplemental = _supplemental(answer, question, diagnostics)
-            if answer.study_plan:
-                plan = _study_plan(answer, hits, question, diagnostics)
+        if answer.study_plan and (not strict or table_refs):
+            plan = _study_plan(answer, hits, question, diagnostics,
+                               require_evidence=strict, table_refs=table_refs)
     status, text, diagram_block, follow_up = _compose(
         answer, hits, diagnostics, rc2=rc2,
         other_output=bool(plan or supplemental or rc2 and answer.requested_count),
+        table_refs=table_refs,
     )
     blocks = [plain(body, number, sources) for number, (body, sources) in enumerate(text, 1)]
     missing_visual = rc2 and requested_visual and (not diagram_block or diagram_block["kind"] != requested_visual)
@@ -438,6 +572,7 @@ def validate_blocks(
     if rc2:
         blocks.extend(plain(body, len(text) + 4 + i, refs) for i, (body, refs) in enumerate(plan))
         blocks.extend(plain(body, len(text) + 13 + i) for i, body in enumerate(supplemental))
+        checks = []
         if answer.requested_count is not None:
             checks = _verified_checks(answer, hits, diagnostics)
             blocks.extend(check.block(sources=sources, position=(i, len(checks)) if len(checks) > 1 else None,
@@ -465,8 +600,35 @@ def validate_blocks(
             status = "insufficient_evidence"
             blocks.append(plain("I couldn't verify the requested content." if answer.language == "en"
                                 else "Mình chưa xác minh được nội dung bạn yêu cầu."))
+        if targets:
+            generated, verified = {}, {}
+            by_target = {
+                "claim": ([item.deliverable for item in answer.claims],
+                          diagnostics.get("verified_claim_targets", [])),
+                "supplemental": ([item.deliverable for item in answer.supplemental],
+                                 diagnostics.get("verified_supplemental_targets", [])),
+            }
+            by_kind = {
+                "quiz": (max(answer.requested_count or 0, len(answer.checks)), len(checks)),
+                "diagram": (int(answer.diagram is not None), int(diagram_block is not None and not missing_visual)),
+                "follow_up": (int(bool(answer.follow_up)), int(bool(follow_up))),
+                "study_plan": (len(answer.study_plan.steps) if answer.study_plan else 0, len(plan)),
+            }
+            for target in targets:
+                if target.format in by_target:
+                    proposed, accepted = by_target[target.format]
+                    generated[target.id], verified[target.id] = proposed.count(target.id), accepted.count(target.id)
+                else:
+                    generated[target.id], verified[target.id] = by_kind[target.format]
+            diagnostics["delivery"] = delivery_coverage(targets, generated, verified)
+            diagnostics["repair_targets"] = [
+                target.model_dump() for target in targets
+                if target.id in delivery_missing(diagnostics["delivery"]) and clean_text(target.goal)
+            ]
         diagnostics["task_outcome"] = (
             "partial" if (answer.route == "partial" or diagnostics.get("diagram_rejection")
+                          or diagnostics.get("repair_targets")
+                          or table_refs and status == "completed" and diagnostics.get("claim_rejections")
                           or diagnostics.get("invalid_blocks")
                           or diagnostics.get("study_plan_rejection")
                           or diagnostics.get("supplemental_rejection")
@@ -476,13 +638,17 @@ def validate_blocks(
     return status, blocks
 
 
-def _reader_answer(raw: str, diagnostics: Row) -> ReaderComposition:
+def _reader_answer(raw: str, diagnostics: Row, *, agent: bool = False) -> ReaderComposition:
+    response = AgentComposition if agent else ReaderComposition
     data = json.loads(raw)
     if not isinstance(data, dict):
-        return ReaderComposition.model_validate(data)
+        return response.model_validate(data)
+    if agent and data.pop("needs_quiz_results", None) is True:
+        diagnostics["legacy_quiz_gate_ignored"] = True
     # The envelope remains strict; independently invalid blocks are omitted.
     rejected = []
-    for field, item_type in (("claims", Claim), ("checks", GroundedCheck), ("supplemental", SupplementalContent)):
+    for field, item_type in (("claims", AgentClaim if agent else Claim), ("checks", GroundedCheck),
+                             ("supplemental", AgentSupplemental if agent else SupplementalContent)):
         items = data.get(field)
         if isinstance(items, list):
             valid = []
@@ -503,7 +669,7 @@ def _reader_answer(raw: str, diagnostics: Row) -> ReaderComposition:
         diagnostics["invalid_blocks"] = rejected
         if "diagram" in rejected:
             diagnostics["diagram_rejection"] = "INVALID_DIAGRAM_SCHEMA"
-    return ReaderComposition.model_validate(data)
+    return response.model_validate(data)
 
 
 def _supplemental(answer: ReaderComposition, question: str, diagnostics: Row) -> list[str]:
@@ -522,11 +688,20 @@ def _supplemental(answer: ReaderComposition, question: str, diagnostics: Row) ->
             or not constraint and quantities(value)):
             diagnostics["supplemental_rejection"] = "INVALID_SUPPLEMENTAL_CONTENT"
             continue
-        accepted.append(f"**{labels[item.kind]}** · {value}")
+        if isinstance(answer, AgentComposition):
+            diagnostics.setdefault("verified_supplemental_kinds", []).append(item.kind)
+            if isinstance(item, AgentSupplemental) and item.deliverable:
+                diagnostics.setdefault("verified_supplemental_targets", []).append(item.deliverable)
+            accepted.append(value)
+        else:
+            accepted.append(f"**{labels[item.kind]}** · {value}")
     return accepted
 
 
-def _study_plan(answer: ReaderComposition, hits: dict[str, Row], question: str, diagnostics: Row):
+def _study_plan(
+    answer: ReaderComposition, hits: dict[str, Row], question: str, diagnostics: Row, *,
+    require_evidence: bool = False, table_refs: bool = False,
+):
     times = {canonical[1] for _, _, canonical in quantities(question) if canonical and canonical[0] == "time"}
     steps = answer.study_plan.steps
     if len(times) != 1 or 60 * sum(step.minutes for step in steps) > next(iter(times), 0):
@@ -534,8 +709,8 @@ def _study_plan(answer: ReaderComposition, hits: dict[str, Row], question: str, 
         return []
     output = []
     for step in steps:
-        if (not clean_text(step.activity) or quantities(step.activity)
-            or any(ref.source not in hits or not complete_quote(ref.quote, hits[ref.source]["excerpt"])
+        if (not clean_text(step.activity) or quantities(step.activity) or require_evidence and not step.evidence
+            or any(ref.source not in hits or claim_evidence(ref, hits[ref.source], table_refs=table_refs) is None
                    for ref in step.evidence)):
             diagnostics["study_plan_rejection"] = "INVALID_STUDY_STEP"
             return []

@@ -22,6 +22,7 @@ import type { ChatAnalysisPayload, ChatMessage } from "@/lib/chat-api";
 import { isLocalOutgoingMessage } from "@/lib/chat-store";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { ChatClarificationCard } from "./ChatClarificationCard";
 import { ChatComposer } from "./ChatComposer";
 import { ChatFeedbackDialog } from "./ChatFeedbackDialog";
 import { ChatMessageList } from "./ChatMessageList";
@@ -383,22 +384,6 @@ export function ChatSurface({
             </span>
           ) : null}
 
-          {/* Compact Quota Balance Pill (detailed costs stay in Account page) */}
-          {!compact && quota && onOpenAccountQuota ? (
-            <button
-              type="button"
-              onClick={onOpenAccountQuota}
-              title={
-                vi
-                  ? "Xem chi tiết hạn mức & chi phí trong trang Tài khoản"
-                  : "View detailed quota & costs in Account"
-              }
-              className="hidden rounded-lg border border-border bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-secondary transition-colors hover:border-primary/40 hover:text-ink md:inline-flex"
-            >
-              {quota.available_tokens.toLocaleString(vi ? "vi-VN" : "en-US")} tok
-            </button>
-          ) : null}
-
           {compact ? (
             <>
               <button
@@ -606,6 +591,34 @@ export function ChatSurface({
         quickPrompts={quickPrompts}
       />
 
+      {/* Interactive Clarification Card (paused awaiting_approval with clarification, distinct from consent approval) */}
+      {state.activeRun?.status === "awaiting_approval" &&
+      state.activeRun.conversation_id === state.activeConversationId &&
+      !state.activeRun.approval &&
+      state.activeRun.clarification ? (
+        <ChatClarificationCard
+          runId={state.activeRun.run_id}
+          clarification={state.activeRun.clarification}
+          busy={
+            state.submittingClarificationId ===
+              state.activeRun.clarification.id || state.cancelling
+          }
+          compact={compact}
+          draft={state.clarificationDraft}
+          onDraftChange={(nextDraft) => store.setClarificationDraft(nextDraft)}
+          onCancelRun={() => store.cancelActiveRun()}
+          onSubmit={(kind, value) => {
+            if (!state.activeRun?.clarification) return;
+            return store.submitClarification(
+              state.activeRun.run_id,
+              state.activeRun.clarification.id,
+              kind,
+              value,
+            );
+          }}
+        />
+      ) : null}
+
       {/* Bottom Composer */}
       <ChatComposer
         capabilities={capabilities}
@@ -647,10 +660,18 @@ export function ChatSurface({
         onSendAnalysis={(analysis, text) => void handleSendAnalysis(analysis, text)}
         onRetry={() => {
           if (state.pendingTurnRetry) {
-            void store.sendTurn({ retryOverride: state.pendingTurnRetry });
+            void store
+              .sendTurn({ retryOverride: state.pendingTurnRetry })
+              .then((conv) => {
+                if (conv && !conv.temporary) {
+                  onConversationCreated?.(conv.id);
+                }
+              });
           }
         }}
         onCancelRun={() => void store.cancelActiveRun()}
+        quota={quota}
+        onOpenAccountQuota={onOpenAccountQuota}
         compact={compact}
       />
 
