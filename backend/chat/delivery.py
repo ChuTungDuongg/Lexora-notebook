@@ -33,14 +33,20 @@ def combine(previous: list[Row], additions: list[Row]) -> list[Row]:
     result = list(previous)
     keys = {(block["kind"], block["fallback"]) for block in result}
     ids = {block["block_id"] for block in result}
-    for number, block in enumerate(additions, 1):
+    next_text_id = max(
+        (int(block["block_id"][1:]) for block in (*previous, *additions)
+         if block["kind"] == "text" and block["block_id"].startswith("b") and block["block_id"][1:].isdigit()),
+        default=0,
+    ) + 1
+    for block in additions:
         key = (block["kind"], block["fallback"])
         if key in keys:
             continue
         if block["block_id"] in ids:
             if block["kind"] != "text":
                 continue
-            block = dict(block, block_id=f"repair-{number}-{block['block_id']}")
+            block = dict(block, block_id=f"b{next_text_id}")
+            next_text_id += 1
         keys.add(key)
         ids.add(block["block_id"])
         result.append(block)

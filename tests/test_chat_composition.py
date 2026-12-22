@@ -684,6 +684,17 @@ def test_rc3_renders_shared_table_operands_once_and_keeps_distinct_metrics():
     ]
 
 
+def test_rc3_repair_preserves_citations_through_reader_block_decoding():
+    from backend.chat.content import plain, safe_block
+    from backend.chat.delivery import combine
+
+    previous = [plain("A verified original fact.", 1, ["old"])]
+    additions = [plain("A verified new fact.", 1, ["new"]), plain("A separate fact.", 2, ["another"])]
+    blocks = [safe_block(block) for block in combine(previous, additions)]
+    assert [block["block_id"] for block in blocks] == ["b1", "b3", "b2"]
+    assert [block["citation_ids"] for block in blocks] == [["old"], ["new"], ["another"]]
+
+
 def test_rc3_legacy_quiz_gate_cannot_discard_a_verified_study_plan():
     answer = dict(
         route="answer", language="en", claims=[], follow_up="", grounding="general",
